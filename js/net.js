@@ -780,7 +780,7 @@ const Net = (() => {
   // 客人在等房主開始：主選單換成朋友的畫面（只能等或離開房間）
   function showLobby() {
     if (mode !== 'title' || !el('friends').classList.contains('hidden')) return;
-    for (const id of ['title', 'help', 'book', 'bulbBook', 'transfer', 'diffPick', 'worldPick']) el(id).classList.add('hidden');
+    for (const id of ['title', 'help', 'book', 'bulbBook', 'transfer', 'diffPick', 'worldPick', 'saves', 'dex2', 'soon2']) el(id).classList.add('hidden');
     S.panelFrom = 'title';
     el('friends').classList.remove('hidden');
     refreshUI('');

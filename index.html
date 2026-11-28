@@ -106,25 +106,33 @@
 
   <!-- 主選單 -->
   <div id="title" class="screen">
+    <!-- 第一到第五世界都解鎖後出現「完」：點了進第二大世界「生存12夜2」；在那邊點「回」回來 -->
+    <button id="btnBig2" class="circle t1only hidden" title="第二大世界">完</button>
+    <button id="btnBig1" class="circle t2only" title="回第一大世界">回</button>
     <div class="panel title-panel">
       <div class="logo">🏠</div>
-      <h1>在家生存 <span class="num">12</span> 夜</h1>
-      <p class="sub">停電了。屋子裡有東西。<br>白天找燈泡，晚上拿好手電筒。撐過 12 個夜晚！</p>
+      <h1>在家生存 <span class="num">12</span> 夜<span class="num2 t2only"> 2</span></h1>
+      <p class="sub t2only">第二大世界。<br>之前玩過的紀錄都在「存檔」裡，可以接著玩。</p>
+      <p class="sub t1only">停電了。屋子裡有東西。<br>白天找燈泡，晚上拿好手電筒。撐過 12 個夜晚！</p>
       <p class="tag">3D 第一人稱</p>
       <div class="btns">
-        <button id="btnContinue">繼續遊戲</button>
-        <button id="btnNew">新遊戲</button>
+        <!-- 生存12夜2（第二大世界，設計師第八次紙條）：存檔、開始、圖鑑；其他按鈕兩個大世界共用 -->
+        <button id="btnSaves" class="t2only">存檔</button>
+        <button id="btnStart2" class="t2only">開始</button>
+        <button id="btnDex" class="ghost t2only">圖鑑</button>
+        <button id="btnContinue" class="t1only">繼續遊戲</button>
+        <button id="btnNew" class="t1only">新遊戲</button>
         <button id="btnFriends" class="ghost">👥 朋友</button>
         <button id="btnRank" class="ghost">🏆 排行榜</button>
         <button id="btnHelp" class="ghost">玩法說明</button>
-        <button id="btnBook" class="ghost">生物圖鑑</button>
-        <button id="btnBulbs" class="ghost">燈泡圖鑑</button>
+        <button id="btnBook" class="ghost t1only">生物圖鑑</button>
+        <button id="btnBulbs" class="ghost t1only">燈泡圖鑑</button>
         <button id="btnTransfer" class="ghost">存檔轉移</button>
       </div>
-      <p id="w2Badge" class="w2badge hidden">🌸 第二世界：夢核花園 已解鎖</p>
-      <p id="w3Badge" class="w2badge w3badge hidden">🚂 第三世界：末班列車 已解鎖</p>
-      <p id="w4Badge" class="w2badge w4badge hidden">🏬 第四世界：無盡賣場 已解鎖</p>
-      <p id="w5Badge" class="w2badge w5badge hidden">🌫️ 第五世界：世界夾層 已解鎖</p>
+      <p id="w2Badge" class="t1only w2badge hidden">🌸 第二世界：夢核花園 已解鎖</p>
+      <p id="w3Badge" class="t1only w2badge w3badge hidden">🚂 第三世界：末班列車 已解鎖</p>
+      <p id="w4Badge" class="t1only w2badge w4badge hidden">🏬 第四世界：無盡賣場 已解鎖</p>
+      <p id="w5Badge" class="t1only w2badge w5badge hidden">🌫️ 第五世界：世界夾層 已解鎖</p>
       <p id="netNote" class="w2badge netbadge hidden"></p>
       <p id="testBadge" class="w2badge testbadge hidden">🧪 測試版：所有世界和怪物都開著，新遊戲可以從任一夜開始</p>
       <p id="saveInfo" class="small"></p>
@@ -324,6 +332,39 @@
       <div class="btns"><button id="btnRankBack">返回</button></div>
     </div>
   </div>
+
+  <!-- 生存12夜2：存檔清單（之前玩的紀錄：場景的照片、第幾關、第幾天、幾秒） -->
+  <div id="saves" class="screen hidden">
+    <div class="panel">
+      <h2>存檔</h2>
+      <p id="savesNote" class="small book-note"></p>
+      <div id="savesList" class="saves-list"></div>
+      <div class="btns"><button id="btnSavesBack">返回</button></div>
+    </div>
+  </div>
+  <!-- 生存12夜2：圖鑑（四種：怪物、燈泡、手電筒、牆壁） -->
+  <div id="dex2" class="screen hidden">
+    <div class="panel small-panel">
+      <h2>圖鑑</h2>
+      <div class="btns dex-grid">
+        <button data-dex="book">👹<small>怪物</small></button>
+        <button data-dex="bulb">💡<small>燈泡</small></button>
+        <button data-dex="flash">🔦<small>手電筒</small></button>
+        <button data-dex="plank">🧱<small>牆壁（板子）</small></button>
+      </div>
+      <div class="btns"><button id="btnDexBack" class="ghost">返回</button></div>
+    </div>
+  </div>
+  <!-- 生存12夜2：「開始」（新的世界還沒做好） -->
+  <div id="soon2" class="screen hidden">
+    <div class="panel small-panel">
+      <h2>第二大世界</h2>
+      <p>新的世界還在準備中，敬請期待！<br><span class="small">之前玩過的紀錄在「存檔」裡，可以接著玩；按「回」可以回第一大世界開新遊戲。</span></p>
+      <div class="btns"><button id="btnSoonBack">返回</button></div>
+    </div>
+  </div>
+  <!-- 進入第二大世界的動畫 -->
+  <div id="big2Anim" class="hidden"><div class="b2-title">在家生存 <b>12</b> 夜<span class="b2-two">2</span></div><div class="b2-sub">第二大世界</div><div class="b2-skip">點一下畫面跳過</div></div>
 
   <!-- 暫停 -->
   <div id="pause" class="screen hidden">

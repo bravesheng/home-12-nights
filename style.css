@@ -545,3 +545,37 @@ body.phone .slot .hl { font-size: 7px; }
 .slot.sel > svg, .slot.sel > span:not([class]) { display: inline-block; transform: translateY(-13px) scale(1.22); filter: drop-shadow(0 6px 5px rgba(0, 0, 0, .55)); }
 .slot.sel { overflow: visible; }
 .slot .tm { position: absolute; left: 2px; bottom: 1px; font-size: 9px; color: #ffcf8a; }
+
+/* ===== 生存12夜2（第二大世界）的主選單：同一個 #title，加上 .big2 換一套按鈕 ===== */
+#title .t2only { display: none; }
+#title.big2 .t2only { display: revert; }
+#title.big2 .t1only { display: none !important; }
+#title.big2 { background: radial-gradient(ellipse at 50% 45%, rgba(46, 12, 10, .45) 0%, rgba(16, 5, 6, .8) 60%, rgba(4, 1, 2, .96) 100%); }
+#title.big2 h1 { color: #ff7a3c; text-shadow: 0 0 22px rgba(255, 90, 40, .55); }
+#title .num2 { color: #ffd166; font-size: 1.25em; }
+#title.big2 .btns > #btnSaves { order: 1; } #title.big2 .btns > #btnStart2 { order: 2; } #title.big2 .btns > #btnDex { order: 3; }
+#title.big2 .btns > #btnRank { order: 4; } #title.big2 .btns > #btnFriends { order: 5; } #title.big2 .btns > #btnHelp { order: 6; } #title.big2 .btns > #btnTransfer { order: 7; }
+#title .circle { position: absolute; right: max(22px, env(safe-area-inset-right)); bottom: 22px; width: 62px; height: 62px; padding: 0; border-radius: 50%; font-size: 24px; font-weight: 900;
+  background: rgba(20, 16, 28, .85); color: #ffd166; border: 3px solid #ffd166; box-shadow: 0 0 18px rgba(255, 209, 102, .45); }
+#title .circle.hidden { display: none; }
+body.phone #title .circle { width: 46px; height: 46px; font-size: 18px; right: 12px; bottom: 12px; }
+/* 存檔清單 */
+.saves-list { display: flex; flex-direction: column; gap: 8px; min-width: min(520px, 84vw); max-height: 56vh; overflow-y: auto; margin-bottom: 12px; text-align: left; }
+.save-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, .06); }
+.save-row.cur { outline: 1px solid rgba(255, 209, 102, .55); }
+.save-shot { width: 128px; height: 72px; border-radius: 8px; object-fit: cover; background: #17151c; flex: none; display: flex; align-items: center; justify-content: center; font-size: 36px; }
+.save-tx { flex: 1; min-width: 0; font-size: 15px; } .save-tx b { color: #ffd166; } .save-tx small { display: block; opacity: .7; font-size: 12px; margin-top: 2px; }
+.save-row button { padding: 8px 14px; font-size: 14px; } .save-row button.del { padding: 8px 10px; background: rgba(255, 255, 255, .08); color: #f0b0b0; }
+.dex-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .dex-grid button { font-size: 34px; padding: 14px 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; background: rgba(255, 255, 255, .08); color: #eee; }
+.dex-grid small { font-size: 14px; font-weight: 700; }
+/* 進入第二大世界的動畫 */
+#big2Anim { position: fixed; inset: 0; z-index: 60; background: #050203; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; animation: b2bg 3.4s forwards; }
+#big2Anim.hidden { display: none; }
+.b2-title { font-size: min(9vw, 64px); font-weight: 900; color: #f2ece0; letter-spacing: 2px; opacity: 0; animation: b2in .8s .25s forwards; }
+.b2-title b { color: #ffd166; }
+.b2-two { display: inline-block; margin-left: .18em; color: #ff5a28; font-size: 1.5em; opacity: 0; transform: scale(5) rotate(-18deg); text-shadow: 0 0 40px rgba(255, 90, 40, .9); animation: b2two .5s 1.25s cubic-bezier(.2, 1.6, .4, 1) forwards; }
+.b2-sub { font-size: min(4.4vw, 26px); color: #ff9a6a; letter-spacing: 8px; opacity: 0; animation: b2in .7s 1.9s forwards; }
+.b2-skip { position: absolute; bottom: 22px; font-size: 13px; opacity: .45; }
+@keyframes b2in { to { opacity: 1; } }
+@keyframes b2two { to { opacity: 1; transform: scale(1) rotate(0); } }
+@keyframes b2bg { 0% { opacity: 0; } 8% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; } }
