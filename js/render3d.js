@@ -17950,7 +17950,9 @@ function init() {
   buildExtras();
   glowPts = makePoints(0.07, THREE.AdditiveBlending);
   smokePts = makePoints(0.3, THREE.NormalBlending);
-  window.Renderer = { render, resize, setWorld, furn4: furnChanged4, tree5: setTree5, dbg: () => ({ scene, camera, THREE }), book: { ok: bookOk, show: bookShow, stats: book.stats, aim: o => { book.aim = o; } }, pax: paxStats, friends: friendStats, photos: () => ({ loaded: Object.keys(photos), total: PHOTO_TEX.length }), bake5, tvShow: tvShowTex, tvShows: TV_SHOWS, whistle: () => ({ ...whistleStat }), m5: () => Object.fromEntries(Object.entries(m5Texs).map(([k, t]) => [k, t.image && t.image.tagName === 'IMG' ? 'file' : t.image === m5Blank ? 'wait' : 'paint'])) };
+  // 把現在的畫面縮成一張小照片（存檔清單用）：先畫一次再馬上複製（不用 preserveDrawingBuffer）
+  const snap = (w = 192, h = 108) => { try { render(0); const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(renderer.domElement, 0, 0, w, h); return c.toDataURL('image/jpeg', 0.6); } catch (e) { return ''; } };
+  window.Renderer = { render, resize, setWorld, snap, furn4: furnChanged4, tree5: setTree5, dbg: () => ({ scene, camera, THREE }), book: { ok: bookOk, show: bookShow, stats: book.stats, aim: o => { book.aim = o; } }, pax: paxStats, friends: friendStats, photos: () => ({ loaded: Object.keys(photos), total: PHOTO_TEX.length }), bake5, tvShow: tvShowTex, tvShows: TV_SHOWS, whistle: () => ({ ...whistleStat }), m5: () => Object.fromEntries(Object.entries(m5Texs).map(([k, t]) => [k, t.image && t.image.tagName === 'IMG' ? 'file' : t.image === m5Blank ? 'wait' : 'paint'])) };
   resize();
 }
 loadPhotos().then(init);   // 照片貼圖載入好才開始（最多等 5 秒）

@@ -283,7 +283,7 @@ function startPlay() {
   mode = 'play';
   flow = null; ride = null;
   invDirty = true;
-  for (const id of ['title', 'help', 'pause', 'gameover', 'book', 'bulbBook', 'transfer', 'diffPick', 'worldPick']) $(id).classList.add('hidden');
+  for (const id of ['title', 'help', 'pause', 'gameover', 'book', 'bulbBook', 'transfer', 'diffPick', 'worldPick', 'saves', 'dex2', 'soon2']) $(id).classList.add('hidden');
   $('hud').classList.remove('hidden');
   lockPointer();
 }
@@ -291,12 +291,36 @@ function startPlay() {
 // ====================================================================
 // 存檔
 // ====================================================================
+// ====================================================================
+// 存檔清單（設計師第八次紙條：「生存12夜2」的「存檔」：之前的遊玩記錄都會在裡面、可以繼續玩，每一筆有關卡場景的照片、第幾關、第幾天、幾秒）。
+// 每一局（開新遊戲、破關換世界都是新的一局）一筆紀錄，每天早上自動存檔時更新：{ id, at, world, day, secs, diff, shot（小照片）, save（整份存檔）}。
+// 最多 SAVES_MAX 筆，放在 localStorage 的 home99_saves_v1；「繼續遊戲」用的還是原本的 home99_save_v1（最後玩的那一局）
+// ====================================================================
+const SAVES_KEY = 'home99_saves_v1', SAVES_MAX = 5;
+const newRunId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function readSaves() {
+  if (TEST_MODE) return [];
+  try { const l = JSON.parse(localStorage.getItem(SAVES_KEY) || '[]'); return Array.isArray(l) ? l.filter(r => r && r.id && r.save) : []; } catch (e) { return []; }
+}
+function writeSaves(list) {
+  if (TEST_MODE) return;
+  for (let n = list.length; n >= 0; n--) {   // 放不下（空間滿了）：從最舊的開始丟，還是放不下就不要照片
+    try { localStorage.setItem(SAVES_KEY, JSON.stringify(list.slice(0, n))); return; } catch (e) { if (n === 1) list = list.map(r => ({ ...r, shot: '' })), n = 2; }
+  }
+}
+function recordSave(s, shot) {
+  if (TEST_MODE || !s || !s.run) return;
+  const list = readSaves(), old = list.find(r => r.id === s.run);
+  const rec = { id: s.run, at: Date.now(), world: worldOf(s.world), day: s.day, secs: Math.floor((s.stats && s.stats.secs) || 0), diff: s.diff, shot: shot || (old && old.shot) || '', save: s };
+  writeSaves([rec, ...list.filter(r => r.id !== s.run)].slice(0, SAVES_MAX));
+}
 function saveGame() {
   if (TEST_MODE || isGuest()) return;   // 測試版不存檔；跟朋友一起玩的客人也不存（玩的是房主的世界，自己的存檔不變）
   const s = {
     v: 1, day: G.day, diff: G.diff, world: G.world || 1,
     p: { x: G.p.x, y: G.p.y, hp: G.p.hp, san: G.p.san, hunger: G.p.hunger, bat: G.p.bat, flashLv: G.p.flashLv, candleLeft: G.p.candleLeft },   // candleLeft：手上那根蠟燭還能燒幾秒
     deaths: G.deathN || 0,   // 倒下過幾次（結束畫面寫「死掉第幾次」）
+    run: G.run || (G.run = newRunId()),   // 這一局的編號（存檔清單的一筆紀錄；開新遊戲、換世界就是新的一局）
     inv: G.inv, selId: G.selId,
     sockets: G.sockets.map(s => s.bulb), socketIds: G.sockets.map(s => s.id),   // 燈座用 id 對，地圖改版燈泡才不會裝錯位置
     lamps: G.lamps.map(l => ({ type: l.type, x: l.x, y: l.y, bulb: l.bulb, free: l.free ? 1 : undefined, face: l.face, h: l.h || undefined })),   // h：第四世界放在家具、貨架、屋頂上的燈
@@ -310,6 +334,7 @@ function saveGame() {
     w4: isW4() ? save4() : undefined,   // 第四世界：自己蓋的牆、屋頂、搬過的家具、家、天氣
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 無法存檔時忽略 */ }
+  recordSave(s, mode !== 'title' && window.Renderer && Renderer.snap ? Renderer.snap() : '');   // 存檔清單（第二大世界的「存檔」）
 }
 function readSave() {
   if (TEST_MODE) return null;   // 測試版不碰正式版的存檔
@@ -325,7 +350,7 @@ function loadGame() {
   G.diff = DIFFS[s.diff] ? s.diff : 'normal'; // 舊存檔沒有難度，當成普通
   G.day = Math.min(s.day, LAST_NIGHT);
   Object.assign(G.p, s.p);
-  G.deathN = s.deaths || 0;
+  G.deathN = s.deaths || 0; G.run = s.run || 'legacy';
   if (world >= 4) load4(s.w4 || null);   // 先把搬過的家具放回去，下面檢查位置和燈才準
   // 地圖改版過（第三世界）的舊存檔：位置不在地板上就回到起點；放在牆裡的燈和掉落物就不要了
   // 存檔時坐在椅子上、站在桌子上：先找旁邊的地板
@@ -3792,6 +3817,7 @@ function update(dt) {
   updateEnemies(dt);
   solidBodies();
   updateCandle(dt);
+  G.stats.secs = (G.stats.secs || 0) + dt;   // 這一局玩了幾秒（存檔清單上寫的）
   for (const c of G.candles) c.life -= dt;
   G.candles = G.candles.filter(c => c.life > 0);
   updateFx(dt);
@@ -4578,7 +4604,74 @@ function refreshTitle() {
   $('w5Badge').classList.toggle('hidden', TEST_MODE || !w5Unlocked());
   $('testBadge').classList.toggle('hidden', !TEST_MODE);
   $('btnTransfer').classList.toggle('hidden', TEST_MODE);   // 測試版沒有存檔可以轉移
+  // 第二大世界「生存12夜2」：第一到第五世界都解鎖了才有「完」
+  const big2 = OPTS.big === 2 && allUnlocked();
+  $('title').classList.toggle('big2', big2);
+  $('btnBig2').classList.toggle('hidden', !allUnlocked());
+  if (big2) $('saveInfo').textContent = TEST_MODE ? '測試版不會存檔' : `存檔裡有 ${readSaves().length} 筆紀錄`;
 }
+// ====================================================================
+// 第二大世界「生存12夜2」（設計師第八次紙條 IMG_7616）：第一到第五世界都解鎖後，主選單右下角出現「完」，點了播一段動畫進去；
+// 選單是：存檔（之前玩的紀錄）、開始（新遊戲：新的世界還沒做，先寫準備中）、圖鑑（怪物、燈泡、手電筒、牆壁四種）、排行榜、朋友、玩法說明、存檔轉移；
+// 右下角的「回」回第一大世界。兩個選單是同一個 #title（.big2 換按鈕），記在 OPTS.big
+// ====================================================================
+const allUnlocked = () => w2Unlocked() && w3Unlocked() && w4Unlocked() && w5Unlocked();
+const WORLD_ICON = ['', '🏠', '🌸', '🚂', '🏬', '🌫️'];
+let big2Timer = 0;
+function setBig(n) { OPTS.big = n; saveOpts(); refreshTitle(); }
+function endBig2Anim() { clearTimeout(big2Timer); $('big2Anim').classList.add('hidden'); }
+function enterBig2() {
+  if (!allUnlocked()) return;
+  Sound.init();
+  const a = $('big2Anim');
+  a.classList.remove('hidden');
+  Sound.play('dusk'); setTimeout(() => { if (!a.classList.contains('hidden')) Sound.play('stompBig', 0.7); }, 1250);
+  setBig(2);
+  clearTimeout(big2Timer); big2Timer = setTimeout(endBig2Anim, 3400);
+}
+const curRun = () => { const s = readSave(); return s ? s.run || 'legacy' : ''; };   // 「繼續遊戲」那一局在清單裡的編號
+function renderSaves() {
+  const list = readSaves(), cur = curRun();
+  $('savesNote').textContent = TEST_MODE ? '測試版不會存檔，所以這裡是空的。' : list.length ? `之前玩的紀錄（每天早上自動存檔，最多留 ${SAVES_MAX} 筆）。按「繼續」接著玩。` : '還沒有紀錄。回第一大世界開新遊戲，玩到隔天早上就會出現在這裡。';
+  $('savesList').innerHTML = list.map(r => {
+    const d = new Date(r.at), when = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    return `<div class="save-row${r.id === cur ? ' cur' : ''}" data-id="${r.id}">` +
+      (r.shot ? `<img class="save-shot" src="${r.shot}" alt="">` : `<div class="save-shot">${WORLD_ICON[r.world] || '🏠'}</div>`) +
+      `<div class="save-tx"><b>第 ${r.world} 關</b>　${WORLD_NAMES[r.world] || ''}<br>第 ${Math.min(r.day, LAST_NIGHT)} 天　${r.secs} 秒<small>${diffName(r.diff)}・${when}</small></div>` +
+      `<button data-act="go">繼續</button><button class="del" data-act="del">🗑</button></div>`;
+  }).join('');
+}
+$('btnBig2').onclick = enterBig2;
+$('btnBig1').onclick = () => { Sound.init(); Sound.play('click'); setBig(1); };
+$('big2Anim').addEventListener('pointerdown', endBig2Anim);
+$('btnSaves').onclick = () => { $('title').classList.add('hidden'); $('saves').classList.remove('hidden'); renderSaves(); };
+$('btnSavesBack').onclick = () => { $('saves').classList.add('hidden'); $('title').classList.remove('hidden'); refreshTitle(); };
+$('savesList').addEventListener('click', e => {
+  const b = e.target.closest('button'), row = e.target.closest('.save-row');
+  if (!b || !row) return;
+  const list = readSaves(), rec = list.find(r => r.id === row.dataset.id);
+  if (!rec) return;
+  if (b.dataset.act === 'del') {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '再按一次刪除'; return; }   // 按兩次才刪
+    writeSaves(list.filter(r => r !== rec));
+    if (curRun() === rec.id) { try { localStorage.removeItem(SAVE_KEY); } catch (err) { /* 刪不掉就算了 */ } }   // 刪的是「繼續遊戲」那一局：一起拿掉
+    renderSaves();
+    return;
+  }
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(rec.save)); } catch (err) { return; }
+  $('saves').classList.add('hidden');
+  $('btnContinue').onclick();
+});
+$('btnStart2').onclick = () => { $('title').classList.add('hidden'); $('soon2').classList.remove('hidden'); };
+$('btnSoonBack').onclick = () => { $('soon2').classList.add('hidden'); $('title').classList.remove('hidden'); };
+$('btnDex').onclick = () => { $('title').classList.add('hidden'); $('dex2').classList.remove('hidden'); };
+$('btnDexBack').onclick = () => { $('dex2').classList.add('hidden'); $('title').classList.remove('hidden'); };
+for (const b of document.querySelectorAll('#dex2 [data-dex]')) b.onclick = () => {
+  if (b.dataset.dex === 'book') openBook('dex2'); else { openBulbBook('dex2'); showBulbPage(b.dataset.dex); }
+};
+// 舊玩家：原本那一份存檔也放進存檔清單（沒有照片）
+// （不改原本那一份存檔：沒有編號的舊存檔在清單裡叫 'legacy'，接著玩、再存檔的時候才會寫進編號）
+(() => { const s0 = readSave(); if (!s0) return; const id = s0.run || 'legacy'; if (!readSaves().some(r => r.id === id)) recordSave({ ...s0, run: id }, ''); })();
 function toTitle() {
   mode = 'title';
   if (NET_OK) Net.onTitle();   // 先跟朋友說（客人回主選單就是離開房間；房主的房間還開著），蓋主選單的場景要一點時間，朋友那邊才會馬上看不到你的人物
@@ -4587,7 +4680,7 @@ function toTitle() {
   if (CUT) { CUT = null; $('cutscene').classList.add('hidden'); }
   applyWorld(1);   // 主選單的背景永遠是第一世界的客廳
   G = demoState();
-  for (const id of ['pause', 'gameover', 'help', 'book', 'bulbBook', 'diffPick', 'worldPick']) $(id).classList.add('hidden');
+  for (const id of ['pause', 'gameover', 'help', 'book', 'bulbBook', 'diffPick', 'worldPick', 'saves', 'dex2', 'soon2']) $(id).classList.add('hidden');
   $('hud').classList.add('hidden');
   $('title').classList.remove('hidden');
   refreshTitle();

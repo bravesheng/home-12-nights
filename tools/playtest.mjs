@@ -1657,6 +1657,84 @@ await scenario('n8', '設計師第八次紙條：樓上也能跳、跳到板子�
   await shot('4-w3-tv');
 });
 
+await scenario('big2', '第二大世界「生存12夜2」（設計師第八次紙條）：五個世界都解鎖才有「完」、進去的動畫、選單（存檔、開始、圖鑑四種、排行榜、朋友、玩法說明、存檔轉移、回）、存檔清單（照片、第幾關、第幾天、幾秒，繼續、刪除）', {}, async ({ page, shot, check }) => {
+  await page.goto(BASE, { waitUntil: 'load' });
+  await page.waitForFunction(() => typeof refreshTitle === 'function' && window.Renderer);
+  await page.evaluate(() => { for (const k of ['home99_save_v1', 'home99_saves_v1', 'home99_progress_v1', 'home99_opts_v1']) localStorage.removeItem(k); });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => typeof refreshTitle === 'function' && window.Renderer);
+  const vis = ids => page.evaluate(l => l.map(id => (getComputedStyle(document.getElementById(id)).display !== 'none' ? 1 : 0)).join(''), ids);
+  const a = await page.evaluate(() => {
+    const h0 = document.getElementById('btnBig2').classList.contains('hidden');
+    localStorage.setItem('home99_progress_v1', JSON.stringify({ w2: 1, w3: 1, w4: 1 }));
+    refreshTitle(); const h1 = document.getElementById('btnBig2').classList.contains('hidden');
+    localStorage.setItem('home99_progress_v1', JSON.stringify({ w2: 1, w3: 1, w4: 1, w5: 1 }));
+    refreshTitle(); const h2 = document.getElementById('btnBig2').classList.contains('hidden');
+    return { h0, h1, h2 };
+  });
+  check(a.h0 && a.h1 && !a.h2, `第一到第五世界都解鎖了才有「完」（${JSON.stringify(a)}）`);
+  // 玩兩局（第一世界到第 4 天、第三世界第 1 天），每一局一筆紀錄、有照片
+  const recs = await page.evaluate(async () => {
+    newGame('easy', 1); startPlay(); mode = 'play'; await new Promise(r => setTimeout(r, 700));
+    G.stats.secs = 44; G.day = 4; saveGame();
+    newGame('normal', 3); startPlay(); mode = 'play'; await new Promise(r => setTimeout(r, 700));
+    G.stats.secs = 130; saveGame(); G.stats.secs = 150; saveGame();
+    const l = readSaves();
+    toTitle();
+    return l.map(r => [r.world, r.day, r.secs, (r.shot || '').length > 800 ? 1 : 0]);
+  });
+  check(JSON.stringify(recs) === '[[3,1,150,1],[1,4,44,1]]', `每一局一筆紀錄（同一局更新同一筆）、有場景的照片（${JSON.stringify(recs)}）`);
+  // 點「完」：動畫、換成生存12夜2 的選單
+  await page.click('#btnBig2');
+  const b = await page.evaluate(() => ({ anim: !document.getElementById('big2Anim').classList.contains('hidden'), big2: document.getElementById('title').classList.contains('big2'), opt: OPTS.big }));
+  check(b.anim && b.big2 && b.opt === 2, `點「完」要播動畫、進第二大世界的選單（${JSON.stringify(b)}）`);
+  await sleep(1900);
+  await shot('1-anim');
+  await page.click('#big2Anim');
+  check(await page.evaluate(() => document.getElementById('big2Anim').classList.contains('hidden')), '點一下畫面要跳過動畫');
+  const v2 = await vis(['btnSaves', 'btnStart2', 'btnDex', 'btnRank', 'btnFriends', 'btnHelp', 'btnTransfer', 'btnBig1', 'btnContinue', 'btnNew', 'btnBook', 'btnBulbs', 'btnBig2']);
+  check(v2 === '1111111100000', `生存12夜2 的選單：存檔、開始、圖鑑、排行榜、朋友、玩法說明、存檔轉移、回（${v2}）`);
+  await sleep(400);
+  await shot('2-menu');
+  // 圖鑑四種
+  await page.click('#btnDex');
+  const dex = await page.evaluate(() => [...document.querySelectorAll('#dex2 [data-dex]')].map(x => x.dataset.dex).join());
+  await page.click('#dex2 [data-dex="flash"]');
+  const fl = await page.evaluate(() => ({ book: !document.getElementById('bulbBook').classList.contains('hidden'), tab: (document.querySelector('#bulbTabs button.on') || {}).dataset?.t }));
+  await page.click('#btnBulbsBack');
+  const backDex = await page.evaluate(() => !document.getElementById('dex2').classList.contains('hidden'));
+  await page.click('#dex2 [data-dex="book"]');
+  const bk = await page.evaluate(() => !document.getElementById('book').classList.contains('hidden'));
+  await page.click('#btnBookBack'); await page.click('#btnDexBack');
+  check(dex === 'book,bulb,flash,plank' && fl.book && fl.tab === 'flash' && backDex && bk, `圖鑑有四種（怪物、燈泡、手電筒、牆壁），看完按返回回到圖鑑（${JSON.stringify({ dex, fl, backDex, bk })}）`);
+  // 開始：新的世界還在準備中
+  await page.click('#btnStart2');
+  check(await page.evaluate(() => !document.getElementById('soon2').classList.contains('hidden')), '「開始」要寫新的世界還在準備中');
+  await page.click('#btnSoonBack');
+  // 存檔清單：兩筆，選第一世界那一筆繼續
+  await page.click('#btnSaves');
+  const rows = await page.evaluate(() => [...document.querySelectorAll('#savesList .save-row')].map(r => r.querySelector('.save-tx').innerText.replace(/\s+/g, ' ')));
+  check(rows.length === 2 && rows[0].includes('第 3 關') && rows[1].includes('第 1 關') && rows[1].includes('第 4 天') && rows[1].includes('44 秒'), `存檔清單要寫第幾關、第幾天、幾秒（${JSON.stringify(rows)}）`);
+  await sleep(300);
+  await shot('3-saves');
+  await page.click('#savesList .save-row:nth-child(2) [data-act="go"]');
+  await page.waitForFunction(() => mode !== 'title', null, { timeout: 20000 });
+  const cont = await page.evaluate(() => ({ world: curWorld, day: G.day, saves: document.getElementById('saves').classList.contains('hidden') }));
+  check(cont.world === 1 && cont.day === 4 && cont.saves, `按「繼續」要接著玩那一局（${JSON.stringify(cont)}）`);
+  // 回主選單還是生存12夜2；刪一筆（要按兩次）；按「回」回第一大世界
+  await page.evaluate(() => toTitle());
+  await page.click('#btnSaves');
+  await page.click('#savesList .save-row:nth-child(2) [data-act="del"]');
+  const n1 = await page.evaluate(() => readSaves().length);
+  await page.click('#savesList .save-row:nth-child(2) [data-act="del"]');
+  const n2 = await page.evaluate(() => readSaves().length);
+  await page.click('#btnSavesBack');
+  const still = await page.evaluate(() => document.getElementById('title').classList.contains('big2'));
+  await page.click('#btnBig1');
+  const v1 = await vis(['btnContinue', 'btnNew', 'btnBook', 'btnBulbs', 'btnBig2', 'btnSaves', 'btnStart2', 'btnDex', 'btnBig1']);
+  check(n1 === 2 && n2 === 1 && still && v1 === '111110000', `刪除要按兩次；按「回」回第一大世界的選單（${JSON.stringify({ n1, n2, still, v1 })}）`);
+});
+
 await scenario('w4wx', '第四世界的天氣（寒寂之境下雪、酸雨、紅月長草）、燈泡圖鑑（燈泡、手電筒 1～7 級、板子五級）、生物圖鑑的第四世界', {}, async ({ page, shot, check }) => {
   await page.goto(BASE + '?world=4&night=3&kit=1&cold', { waitUntil: 'load' });
   await page.waitForFunction(() => mode === 'play');
