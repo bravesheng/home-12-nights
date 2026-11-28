@@ -259,7 +259,7 @@ const NetMon = (() => {
 
   return {
     tick, remote, hit,
-    set cur(e) { S.cur = e; },
+    get cur() { return S.cur; }, set cur(e) { S.cur = e; },   // 讀：game.js 的 damage 記是誰打的（結束畫面的照片）
     id: e => e.nid || (e.nid = newId()),
     // 朋友越多，怪物的數量上限越高一點：一個朋友 1.5 倍、兩個 2 倍、三個 2.5 倍
     crowd: () => 1 + 0.5 * here().length,

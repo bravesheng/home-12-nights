@@ -223,10 +223,37 @@ function surf4(x, y, above) {
   return h;
 }
 
-// 頭上的屋頂：在屋頂底下跳，頭會撞到（回傳腳最高能到哪裡；頭頂比腳高 1.8 公尺）
+// 設計師第八次紙條：「跳這個技能在任何東西 or 地點都能跳，如天花板上 or 第二層地板」。兩層天花板只隔 2 公尺、人 1.8 公尺高，
+// 以前在第二層只跳得起來 0.12 公尺 → 跳的時候當成縮著身體（1.15 公尺），在兩層中間也跳得起來 0.8 公尺；鏡頭不會穿過上面那一層（ceil4）
+const HEAD_JUMP = 1.15;
+// 腳在 z 的時候，頭上最低的那片屋頂的底面有多高（沒有就 Infinity；render3d.js 擺鏡頭用）
+function ceil4(x, y, z) {
+  if (!G.b4 || !G.b4.roofs.size) return Infinity;
+  for (const r of roofsAt4(Math.floor(x), Math.floor(y))) if (z < roofH4(r) - 0.3) return roofH4(r) - 0.04;
+  return Infinity;
+}
+// 攀上去（設計師第八次紙條：板子放高了跳不上去要改）：跳起來的時候，前面（走的方向，沒在走就是看的方向）0.55 公尺有一片屋頂、
+// 腳離它的頂面不到 MANTLE_REACH，就抓住邊緣爬上去（回傳要站上去的位置，沒有就 null）。你自己不能在那片屋頂底下、它上面要站得下人
+const MANTLE_REACH = 0.95;
+function mantle4(p, dx, dy) {
+  if (!G.b4 || !G.b4.roofs.size) return null;
+  const m = Math.hypot(dx, dy), ux = m > 0.05 ? dx / m : Math.cos(p.face), uy = m > 0.05 ? dy / m : Math.sin(p.face);
+  const qx = p.x + ux * 0.55, qy = p.y + uy * 0.55, tx = Math.floor(qx), ty = Math.floor(qy), z = p.z || 0;
+  if (!inMap(tx, ty)) return null;
+  const here = roofsAt4(Math.floor(p.x), Math.floor(p.y)), there = roofsAt4(tx, ty);
+  for (const r of there) {
+    const top = roofH4(r) + 0.04;
+    if (z >= top || z < top - MANTLE_REACH) continue;
+    if (here.some(o => roofH4(o) > z + 0.3 && roofH4(o) <= roofH4(r))) continue;       // 你頭上有屋頂擋著（包括就是這一片）
+    if (there.some(o => roofH4(o) > roofH4(r) && roofH4(o) < roofH4(r) + 1.3)) continue;   // 上面太矮，站不下
+    return { x: clamp(qx, tx + 0.3, tx + 0.7), y: clamp(qy, ty + 0.3, ty + 0.7), z: top };
+  }
+  return null;
+}
+// 頭上的屋頂：在屋頂底下跳，頭會撞到（回傳腳最高能到哪裡；跳的時候縮著身體，頭頂比腳高 HEAD_JUMP）
 function headroom4(x, y, z) {
   let top = Infinity;
-  if (G.b4 && G.b4.roofs.size) for (const r of roofsAt4(Math.floor(x), Math.floor(y))) if (z < roofH4(r) - 0.3) { top = Math.max(0, roofH4(r) - 0.04 - 1.8); break; }   // 頭上最低的那一片
+  if (G.b4 && G.b4.roofs.size) for (const r of roofsAt4(Math.floor(x), Math.floor(y))) if (z < roofH4(r) - 0.3) { top = Math.max(0, roofH4(r) - 0.04 - HEAD_JUMP); break; }   // 頭上最低的那一片
   if (curWorld === 4) top = Math.min(top, W4_TOP_H - 1.8);   // 賣場真正的天花板（2024 studs）
   top = Math.min(top, voxHead5(x, y, z));   // 第五世界：頭上的方塊
   const dk = deckAt(Math.floor(x), Math.floor(y), z);   // 在貨架的某一層裡：頭上是上面那一層的層板
@@ -394,15 +421,16 @@ function pillarAt4(x, y) {
 }
 // 蓋天花板的樓層（設計師第七次紙條：有按鈕，點了輸入 1～5 就放到對應的那一層）：0 是自動（照旁邊的牆多高）
 function setRoofLevel4(n) {
-  if (!G.hand || G.hand.k !== 'plank') return;
-  const b = bld(); b.lvl = clamp(n | 0, 0, ROOF_LEVELS);
-  if (b.lvl && !asRoof(G.hand, b)) { b.rx = 90; b.rz = 0; }   // 選了樓層：板子自動躺平當天花板
+  if (!G.hand || G.hand.k === 'item') return;
+  const b = bld(), plank = G.hand.k === 'plank' && !G.hand.door; b.lvl = clamp(n | 0, 0, ROOF_LEVELS);
+  if (plank && b.lvl && !asRoof(G.hand, b)) { b.rx = 90; b.rz = 0; }   // 選了樓層：板子自動躺平當天花板
   Sound.play('click'); invDirty = true;
-  const floor = Math.floor(((G.p.z || 0) + 0.2) / ROOF4_H) * ROOF4_H;
-  toast(b.lvl ? `🏠 天花板放在第 ${b.lvl} 層（離你站的地方 ${b.lvl * ROOF4_H} 公尺高${floor ? `，離地 ${floor + b.lvl * ROOF4_H} 公尺` : ''}）。` : '🏠 天花板的高度：自動（照旁邊的牆疊多高）。');
+  const floor = Math.floor(((G.p.z || 0) + 0.2) / ROOF4_H) * ROOF4_H, h = `離你站的地方 ${b.lvl * ROOF4_H} 公尺高${floor ? `，離地 ${floor + b.lvl * ROOF4_H} 公尺` : ''}`;
+  if (plank) toast(b.lvl ? `🏠 天花板放在第 ${b.lvl} 層（${h}）。` : '🏠 天花板的高度：自動（照旁邊的牆疊多高）。');
+  else toast(b.lvl ? `📌 貼著柱子放，就會黏在柱子上第 ${b.lvl} 層的高度（${h}）。` : '📌 放在地上（或你站的那一層上）。');
 }
 function askRoofLevel4() {
-  if (!G.hand || G.hand.k !== 'plank' || G.hand.door) { toast('🏠 拿著板子才能選天花板要放在第幾層。'); return; }
+  if (!G.hand || G.hand.k === 'item') { toast('🏠 拿著板子或家具才能選要放在第幾層。'); return; }
   const el = $('lvl4');
   if (!el) return;
   el.classList.toggle('hidden');
@@ -502,13 +530,28 @@ function ghost4() {
   const g = { kind: 'furn', x, y, w, h: hh, side: rotSide(f.side0, q), yaw: b.ry - q * 90, ok: true };
   if (f.type !== 'lad4') { g.tx = b.rx % 360; g.tz = b.rz % 360; }   // 繞 X、Z 轉：斜著放、橫著放（設計師第六次紙條：所有物品都可以直斜橫；佔的格子不變）
   if (f.type === 'lad4') { g.side = rotSide(Math.abs(fx) > Math.abs(fy) ? (fx > 0 ? 'w' : 'e') : fy > 0 ? 'n' : 's', q); g.yaw = 0; g.lean = f.lean ?? 15; }   // 長鋁梯：正面朝你，往你看的方向靠
-  // 設計師第七次紙條：站在天花板上也可以架梯子，爬上去再蓋下一層 → 長鋁梯記著腳的高度（f.z），架在樓上的不佔地上的格子
-  const up = f.type === 'lad4' && (p.z || 0) > 1.5 ? Math.round(surf4(x + 0.5, y + 0.5, (p.z || 0) + 0.3) * 100) / 100 : 0;
-  if (f.type === 'lad4' && (p.z || 0) > 1.5) {
-    if (!inMap(x, y) || Math.abs(up - (p.z || 0)) > 0.6) { g.ok = false; g.why = '梯子的腳要放在你站的這一層上'; return g; }
-    if (FURN.some(o => o !== f && !o.held && o.type === 'lad4' && o.x === x && o.y === y && Math.abs((o.z || 0) - up) < 1)) { g.ok = false; g.why = '那裡已經有梯子了'; return g; }
-    g.z = up;
-    return g;
+  // 設計師第七、八次紙條：東西不一定要放地板，只要有支撐、或像木板一樣黏在柱子上都可以 →
+  // 站在天花板上：家具（和長鋁梯）放在你站的那一層上；選了「樓層」1～5 又貼著柱子：黏在柱子上、離你站的那一層往上幾層的高度。
+  // 放在高處的家具記著高度（f.z），不佔地上的格子（不擋路、怪物不會撞到）
+  {
+    const pz = p.z || 0, floor = Math.floor((pz + 0.2) / ROOF4_H) * ROOF4_H, cs = [];
+    for (let ty = y; ty < y + hh; ty++) for (let tx = x; tx < x + w; tx++) cs.push([tx, ty]);
+    const stick = b.lvl > 0;
+    if (stick || pz > 1.5) {
+      let z = 0;
+      if (cs.some(([cx, cy]) => !inMap(cx, cy) || tiles[cy][cx] !== 1)) { g.ok = false; g.why = '這裡放不下'; return g; }
+      if (stick) {
+        if (!cs.some(([cx, cy]) => DIRS4.some(([dx, dy]) => pillarAt4(cx + dx, cy + dy)))) { g.ok = false; g.why = '選了樓層：要貼著柱子才能黏在半空中（「樓層」選自動就放在地上）'; return g; }
+        z = floor + b.lvl * ROOF4_H;
+      } else {
+        z = Math.round(surf4(x + 0.5, y + 0.5, pz + 0.3) * 100) / 100;
+        if (cs.some(([cx, cy]) => Math.abs(surf4(cx + 0.5, cy + 0.5, pz + 0.3) - pz) > 0.6)) { g.ok = false; g.why = f.type === 'lad4' ? '梯子的腳要放在你站的這一層上' : '要整件都放在你站的這一層上'; return g; }
+      }
+      if (z > ROOF4_MAX) { g.ok = false; g.why = '太高了'; return g; }
+      if (FURN.some(o => o !== f && !o.held && (o.z || 0) > 0 && Math.abs(o.z - z) < 1 && o.x < x + w && o.x + o.w > x && o.y < y + hh && o.y + o.h > y)) { g.ok = false; g.why = '那裡已經有東西了'; return g; }
+      g.z = z;
+      return g;
+    }
   }
   const solidF = f.solid !== false;
   for (let ty = y; ty < y + hh && g.ok; ty++) for (let tx = x; tx < x + w; tx++) {
@@ -1147,7 +1190,7 @@ function addTargets4(cands) {
     if (f.held) continue;
     const rd = rectDist(p.x, p.y, f);
     if (rd > 1.25) continue;
-    if (f.type === 'lad4' && Math.abs((f.z || 0) - (p.z || 0)) > 1.6) continue;   // 架在別的樓層的梯子拿不到
+    if ((f.z || 0) > 0 && Math.abs(f.z - (p.z || 0)) > 1.6) continue;   // 放在別的樓層、黏在柱子高處的東西拿不到（爬到那個高度才拿得到）
     const a = Math.min(lookAngle(clamp(p.x, f.x, f.x + f.w), clamp(p.y, f.y, f.y + f.h)), lookAngle(f.x + f.w / 2, f.y + f.h / 2));
     if (a > 1.0 && rd > 0.35) continue;
     const d = rd + a * 0.9, spec = FURN4[f.type] || {};
@@ -1156,8 +1199,8 @@ function addTargets4(cands) {
     if (!f.move) continue;   // 搬不動的家具（櫃台、貨架）照 game.js 原本的搜索
     const lift = () => takeFurn4(f), sub = '按住 E：拿起來搬走';
     if (spec.store) cands.push({ d, id: 'f4:' + f.id, label: `打開${f.name}`, sub, hold: 0.6, tap: () => openStore4(f), action: lift });
-    else if (FURN_LIE[f.type] && !airborne(p)) cands.push({ d, id: 'f4:' + f.id, label: '躺下（點一下）', sub: (G.phase === 'day' && G.t < DAY_LEN - 25 ? '躺著按住 E 睡到傍晚・' : '') + sub, hold: 0.6, tap: () => lieDown(f), action: lift });
-    else if (FURN_SIT[f.type] && seatSpots(f).length && !airborne(p)) cands.push({ d, id: 'f4:' + f.id, label: '坐下（點一下）', sub, hold: 0.6, tap: () => sitDown(f), action: lift });
+    else if (FURN_LIE[f.type] && !airborne(p) && !(f.z > 0)) cands.push({ d, id: 'f4:' + f.id, label: '躺下（點一下）', sub: (G.phase === 'day' && G.t < DAY_LEN - 25 ? '躺著按住 E 睡到傍晚・' : '') + sub, hold: 0.6, tap: () => lieDown(f), action: lift });
+    else if (FURN_SIT[f.type] && !(f.z > 0) && seatSpots(f).length && !airborne(p)) cands.push({ d, id: 'f4:' + f.id, label: '坐下（點一下）', sub, hold: 0.6, tap: () => sitDown(f), action: lift });
     else if (spec.fn === 'fire') {
       const sel = G.selId && ITEMS[G.selId].kind === 'fuel' ? G.selId : worstFuel(), left = Math.round((f.fuel || []).reduce((s, q) => s + q.left, 0));
       cands.push({ d, id: 'f4:' + f.id, label: sel ? `丟${ITEMS[sel].name}進火爐` : `火爐：還能燒 ${left} 秒`, sub: (sel ? `還能燒 ${left} 秒・` : '背包裡沒有木柴或煤炭・') + sub, hold: 0.6, tap: () => sel && fuelFire4(f, sel), action: lift });
@@ -2559,7 +2602,7 @@ function endVictory4() {
     nextCarry = { inv: { ...G.inv }, coins: G.coins, flashLv: G.p.flashLv, diff: G.diff, stats: G.stats, to: 5 };
     $('btnNextWorld').textContent = '🌫️ 走進白霧（第五世界）'; $('btnNextWorld').classList.remove('hidden');
   }
-  $('gameover').classList.remove('hidden');
+  showGameover(false);
 }
 
 // ====================================================================

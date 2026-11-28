@@ -12994,6 +12994,37 @@ function syncHandCandle(t) {
   glow.material.opacity = 0.55 + 0.25 * Math.sin(t * 9);
   handCandle.position.y = -0.2 + Math.abs(Math.sin(bobPh * 0.5)) * 0.008 * bobAmt;
 }
+// 左手拿著的東西（設計師第八次紙條：拿東西要有樣子、吃東西也要有樣子，右手就是手電筒）：物品列選著哪一格，左手就拿著那個東西的 3D 模型；
+// 再點一下那一格就收回書包（game.js 的 pickSlot）。吃東西、喝東西的時候（G.eat）拿到嘴邊再不見。
+// 蠟燭有自己的模型（syncHandCandle）；第四世界拿著板子、家具的時候左手是那片板子（syncHand4）
+let handItem = null;
+function syncHandItem(t, dt) {
+  const play = mode === 'play' && G;
+  if (play && G.eat) { G.eat.t -= dt; if (G.eat.t <= 0) G.eat = null; }
+  const big = play && isW4() && G.hand && G.hand.k !== 'item';
+  const id = !play || big ? '' : G.eat ? G.eat.id : G.selId && G.inv[G.selId] > 0 && G.selId !== 'candle' && ITEMS[G.selId] ? G.selId : '';
+  if (!handItem && !id) return;
+  if (!handItem) { handItem = new THREE.Group(); camera.add(handItem); }
+  if (handItem.userData.id !== id) {
+    handItem.userData.id = id;
+    while (handItem.children.length) handItem.remove(handItem.children[0]);
+    if (id) {
+      const skin = lm('#c99a7a');
+      sph(handItem, 0.045, 0, -0.035, 0.01, skin, 1.1, 0.75, 1, 10);                                             // 手
+      for (let i = 0; i < 4; i++) sph(handItem, 0.014, -0.03 + i * 0.02, -0.012, -0.035, skin, 1, 1, 1, 6);    // 手指
+      const m = item3D(id), bb = new THREE.Box3().setFromObject(m), sz = bb.getSize(new THREE.Vector3()), k = 0.11 / Math.max(sz.x, sz.y, sz.z, 0.01);
+      m.scale.multiplyScalar(k); m.position.set(-(bb.min.x + bb.max.x) / 2 * k, -bb.min.y * k - 0.005, -(bb.min.z + bb.max.z) / 2 * k);
+      m.traverse(o => { o.castShadow = false; o.receiveShadow = false; });
+      handItem.add(m);
+    }
+  }
+  handItem.visible = !!id;
+  if (!id) return;
+  const e = play && G.eat ? clamp(1 - G.eat.t / 0.7, 0, 1) : 0, up = Math.sin(Math.min(1, e * 1.5) * Math.PI / 2);   // 吃：拿到嘴邊
+  handItem.position.set(-0.2 + 0.17 * up, -0.2 + 0.1 * up + Math.abs(Math.sin(bobPh * 0.5)) * 0.008 * bobAmt, -0.44 + 0.14 * up);
+  handItem.rotation.set(0.1 - 0.5 * up, 0.3, 0.05);
+  handItem.scale.setScalar(e > 0.75 ? Math.max(0.01, 1 - (e - 0.75) * 4) : 1);
+}
 const yawOf = f => Math.atan2(-Math.cos(f), -Math.sin(f));
 function updateCamera(dt, t) {
   let x, y, z, face, pitch, roll = 0;
@@ -13013,6 +13044,7 @@ function updateCamera(dt, t) {
     crouchK += ((isW4() && p.crouch ? 1 : 0) - crouchK) * Math.min(1, dt * 10);   // 第四世界可以蹲下
     poseDrop += ((p.camDrop || 0) - poseDrop) * Math.min(1, dt * 8);             // 坐下、躺下：鏡頭慢慢降下去
     x = p.x; z = p.y; y = EYE + (p.z || 0) + floorH(p.x, p.y) + Math.sin(bobPh) * 0.035 * bobAmt - crouchK * 0.6 - poseDrop;   // 車頂比較高；站在家具上 p.z 就是家具的高度
+    if (isW4() && !isW5()) y = Math.min(y, ceil4(p.x, p.y, p.z || 0) - 0.12);   // 在兩層天花板中間跳：鏡頭不穿過上面那一層
     face = p.face; pitch = p.pitch;
     // 被草叢人抓住：鏡頭往下看、抖動
     if (p.grabbed) { pitch -= 0.1; y -= 0.12; x += (Math.random() - 0.5) * 0.02; }
@@ -13033,6 +13065,7 @@ function updateCamera(dt, t) {
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   viewFlash.visible = mode !== 'title' && mode !== 'cutscene';
   syncHandCandle(t);
+  syncHandItem(t, dt);
   const on = mode !== 'title' && mode !== 'cutscene' && flashOn();
   let k = on ? 1 : 0;
   if (on && G.p.bat < 15 && Math.random() < 0.15) k = 0.3;
@@ -16029,13 +16062,13 @@ function syncGhost4() {
     ghostMesh4.rotation.set(Math.PI / 4, { e: -Math.PI / 2, w: Math.PI / 2, s: Math.PI, n: 0 }[g.dir], 0, 'YXZ');
     ghostMesh4.position.set(g.x + W / 2, g.lv + W / 2, g.y + W / 2); ghostMesh4.scale.set(W - 0.04, 0.06, W * Math.SQRT2);
   } else if (g.kind === 'roof') { ghostMesh4.position.set(g.x + PLANK4 / 2, g.h || ROOF4_H, g.y + PLANK4 / 2); ghostMesh4.scale.set(PLANK4, 0.08, PLANK4); if (g.tilt) ghostMesh4.rotation[g.tax === 'z' ? 'z' : 'x'] = g.tilt * Math.PI / 180; }
-  else { const fh = G.hand.f.solid === false ? 0.05 : 1.0; ghostMesh4.position.set(g.x + g.w / 2, fh / 2, g.y + g.h / 2); ghostMesh4.scale.set(g.w, fh, g.h); ghostMesh4.rotation.set((g.tx || 0) * Math.PI / 180, -(g.yaw || 0) * Math.PI / 180, (g.tz || 0) * Math.PI / 180, 'YXZ'); }
+  else { const fh = G.hand.f.solid === false ? 0.05 : 1.0; ghostMesh4.position.set(g.x + g.w / 2, fh / 2 + (g.z || 0), g.y + g.h / 2); ghostMesh4.scale.set(g.w, fh, g.h); ghostMesh4.rotation.set((g.tx || 0) * Math.PI / 180, -(g.yaw || 0) * Math.PI / 180, (g.tz || 0) * Math.PI / 180, 'YXZ'); }
 }
-// 手上拿的板子（畫面右下角）
+// 手上拿的板子（畫面左下角）
 function syncHand4() {
   if (!handPlank4) {
     handPlank4 = new THREE.Group(); camera.add(handPlank4);
-    handPlank4.position.set(0.32, -0.42, -0.62); handPlank4.rotation.set(0.15, -0.5, 0.1);
+    handPlank4.position.set(-0.32, -0.42, -0.62); handPlank4.rotation.set(0.15, 0.5, -0.1);   // 左手拿東西（右手是手電筒；設計師第七、八次紙條）
   }
   const h = mode === 'play' && isW4() && G.hand && G.hand.k !== 'item' ? G.hand : null;
   const key = h ? (h.k === 'plank' ? 'p' + h.tier + (h.door ? 'd' : '') : 'f') : '';
@@ -16711,8 +16744,11 @@ function store4Furniture(f, g, r, W, D, side, len, cabinet) {
 }
 // 電視展示的畫面：天空和山、海邊的夕陽、賣場的廣告（寫實一點的漸層和光暈）
 const tvShows = [];
+// 「神仙藥草」廣告用的圖（設計師給的）：載入好之後把那一張電視畫面重畫一次
+let adHerbImg = null;
+if (typeof Image !== 'undefined') { adHerbImg = new Image(); adHerbImg.onload = () => { if (tvShows[11]) { tvShows[11].dispose(); tvShows[11] = null; } }; adHerbImg.src = 'tex/ad-herb.webp?v=1'; }
 // 電視播的畫面：3 張風景和廣告，加上 6 張梗圖（設計師第六次紙條：「電視加入一些迷因梗圖」；圖是自己畫的，講的都是這個遊戲裡的事）
-const TV_SHOWS = 9, TV_SHOW_SECS = 9;
+const TV_SHOWS = 12, TV_SHOW_SECS = 9;   // 3 張原本的＋6 張梗圖＋3 張設計師第八次紙條畫的廣告
 function tvMemeText(c, w, top, bottom, y0 = 22, y1 = 134) {
   c.textAlign = 'center'; c.lineJoin = 'round';
   for (const [txt, y] of [[top, y0], [bottom, y1]]) {
@@ -16785,6 +16821,45 @@ function tvShowTex(k) {
       c.fillStyle = 'rgba(255,240,180,.35)'; c.beginPath(); c.moveTo(160, 78); c.lineTo(178, 72); c.lineTo(178, 84); c.fill(); c.fillStyle = '#888'; c.fillRect(140, 72, 22, 12);
       c.fillStyle = '#c8262a'; c.fillRect(196, 70, 30, 14); c.fillStyle = '#0c0e14'; c.fillRect(200, 73, 22, 8); c.fillStyle = '#c8262a'; c.fillRect(200, 73, 4, 8);
       tvMemeText(c, w, '剛換電池　　　　晚上十點', '');
+    } else if (k === 9) {
+      // 設計師第八次紙條的廣告：「小恩跟小芯」頻道——紫色斜線的背景、彩色的字、左邊紅色的播放鍵，中間一張披著長黑髮、咧嘴笑的臉
+      c.fillStyle = '#e9def2'; c.fillRect(0, 0, w, h);
+      c.strokeStyle = 'rgba(150,110,180,.55)'; c.lineWidth = 2; for (let i = -h; i < w; i += 9) { c.beginPath(); c.moveTo(i, h); c.lineTo(i + h, 0); c.stroke(); }
+      c.font = '900 24px sans-serif'; c.textAlign = 'center'; c.lineJoin = 'round';
+      [['小', '#e2332f'], ['恩', '#f08a1c'], ['跟', '#e0b81a'], ['小', '#3aa84a'], ['芯', '#3a78d8']].forEach(([ch, col], i) => { c.strokeStyle = '#fff'; c.lineWidth = 5; c.strokeText(ch, 76 + i * 27, 30); c.fillStyle = col; c.fillText(ch, 76 + i * 27, 30); });
+      c.fillStyle = '#e2332f'; c.fillRect(22, 62, 40, 30); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(36, 68); c.lineTo(52, 77); c.lineTo(36, 86); c.fill();
+      // 臉：蒼白的鵝蛋臉、兩邊垂下來的長黑髮、一隻黑眼睛被頭髮蓋住一半、紅眼眶、咧到耳朵的笑和一排黃牙
+      const fx = 146, fy = 92;
+      c.fillStyle = '#16131a'; c.beginPath(); c.moveTo(fx - 62, h); c.quadraticCurveTo(fx - 58, fy - 62, fx, fy - 58); c.quadraticCurveTo(fx + 60, fy - 62, fx + 66, h); c.fill();
+      c.fillStyle = '#efe3d6'; c.beginPath(); c.ellipse(fx, fy, 34, 44, 0, 0, 6.3); c.fill();
+      c.fillStyle = '#16131a'; c.beginPath(); c.moveTo(fx - 40, fy - 40); c.quadraticCurveTo(fx - 6, fy - 60, fx - 2, fy - 4); c.quadraticCurveTo(fx - 30, fy - 16, fx - 44, fy + 30); c.fill();   // 蓋住左半邊臉的頭髮
+      c.fillStyle = '#b8262a'; c.beginPath(); c.ellipse(fx + 14, fy - 10, 13, 11, 0, 0, 6.3); c.fill();
+      c.fillStyle = '#0c0a0e'; c.beginPath(); c.ellipse(fx + 14, fy - 10, 10, 8.5, 0, 0, 6.3); c.fill();
+      c.fillStyle = '#5a5560'; c.beginPath(); c.arc(fx + 17, fy - 13, 2.2, 0, 6.3); c.fill();
+      c.fillStyle = '#b8262a'; c.beginPath(); c.moveTo(fx - 30, fy + 10); c.quadraticCurveTo(fx, fy + 44, fx + 32, fy + 8); c.quadraticCurveTo(fx, fy + 24, fx - 30, fy + 10); c.fill();
+      c.fillStyle = '#f0c84a'; for (let i = 0; i < 9; i++) { const u = i / 8, x = fx - 24 + u * 48, y = fy + 14 + Math.sin(u * Math.PI) * 9; c.fillRect(x - 2.4, y, 4.8, 8 + Math.sin(u * Math.PI) * 3); }
+      c.strokeStyle = '#16131a'; c.lineWidth = 1.5; for (let i = 0; i < 8; i++) { c.beginPath(); c.moveTo(fx + 30 + i * 3, fy - 44 + i * 4); c.lineTo(fx + 40 + i * 3, h); c.stroke(); }
+    } else if (k === 10) {
+      // 設計師第八次紙條的廣告：灰色直條紋的背景，兩顆黑色的蛋形頭、每一顆都有一雙紅眼睛盯著你
+      c.fillStyle = '#b9b6b2'; c.fillRect(0, 0, w, h);
+      c.strokeStyle = 'rgba(70,66,64,.5)'; c.lineWidth = 1.5; for (let x = 6; x < w; x += 11) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x + (x % 3) - 1, h); c.stroke(); }
+      for (const ex of [84, 172]) {
+        c.fillStyle = '#121013'; c.beginPath(); c.ellipse(ex, 72, 38, 56, 0, 0, 6.3); c.fill();
+        c.strokeStyle = 'rgba(60,56,62,.9)'; c.lineWidth = 1; for (let i = 0; i < 40; i++) { const a = i * 2.4, r = 20 + (i * 13) % 34; c.beginPath(); c.moveTo(ex + Math.cos(a) * r * 0.66, 72 + Math.sin(a) * r); c.lineTo(ex + Math.cos(a + 0.5) * r * 0.5, 72 + Math.sin(a + 0.5) * r * 0.9); c.stroke(); }
+        for (const s of [-1, 1]) { c.fillStyle = '#d4484c'; c.beginPath(); c.moveTo(ex + s * 4, 78); c.quadraticCurveTo(ex + s * 16, 62, ex + s * 28, 74); c.quadraticCurveTo(ex + s * 16, 86, ex + s * 4, 78); c.fill(); c.fillStyle = '#0a0809'; c.fillRect(ex + s * 15 - 1.5, 68, 3, 14); }
+        c.strokeStyle = '#0a0809'; c.lineWidth = 2; c.beginPath(); c.moveTo(ex, 82); c.lineTo(ex, 98); c.stroke();
+      }
+    } else if (k === 11) {
+      // 設計師第八次紙條的廣告：「神仙藥草　快去尋找」（設計師給的圖 docs/sketches/52036.jpg → tex/ad-herb.webp；圖還沒載入時先畫一株發光的草）
+      const g = c.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#2a1f3e'); g.addColorStop(1, '#0e1a16'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+      const herb = () => {
+        if (adHerbImg && adHerbImg.complete && adHerbImg.naturalWidth) { const ih = adHerbImg.naturalHeight * 0.78, iw = ih * 0.76; c.drawImage(adHerbImg, (adHerbImg.naturalWidth - iw) / 2, adHerbImg.naturalHeight * 0.06, iw, ih, 6, 4, 104, 136); }
+        else { c.fillStyle = '#7ad88a'; for (let i = 0; i < 5; i++) { c.save(); c.translate(58, 96); c.rotate(-1.1 + i * 0.55); c.beginPath(); c.ellipse(0, -30, 9, 30, 0, 0, 6.3); c.fill(); c.restore(); } c.fillStyle = '#f2d86a'; c.beginPath(); c.arc(58, 96, 13, 0, 6.3); c.fill(); }
+      };
+      herb();
+      c.textAlign = 'center'; c.lineJoin = 'round'; c.font = '900 30px serif'; c.strokeStyle = '#3a2a08'; c.lineWidth = 6;
+      for (const [t, y] of [['神仙', 54], ['藥草', 90]]) { c.strokeText(t, 182, y); c.fillStyle = '#f4d98a'; c.fillText(t, 182, y); }
+      c.font = 'bold 15px sans-serif'; c.lineWidth = 4; c.strokeText('— 快去尋找！—', 182, 122); c.fillStyle = '#fff3c8'; c.fillText('— 快去尋找！—', 182, 122);
     } else {
       // 梗圖：板子的四種用法
       c.fillStyle = '#f4efe2'; c.fillRect(0, 0, w, h); c.strokeStyle = '#333'; c.lineWidth = 2; c.strokeRect(1, 1, w - 2, h - 2);

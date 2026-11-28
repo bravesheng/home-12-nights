@@ -202,6 +202,7 @@ const ITEMS = {
   lamp_desk:  { name: '檯燈',   kind: 'lamp', lamp: 'desk',  desc: '可放在地上的小燈，照明範圍 ×0.75。放好後裝上燈泡。' },
   lamp_floor: { name: '落地燈', kind: 'lamp', lamp: 'floor', desc: '可放在地上的大燈，照明範圍 ×1.0。' },
   lamp_chand: { name: '水晶吊燈', kind: 'lamp', lamp: 'chand', desc: '稀有的吊燈，照明範圍 ×1.3。' },
+  lamp_tv:    { name: '電視', kind: 'lamp', lamp: 'tv', desc: '第三世界開始找得到（設計師第八次紙條）。放在地上、裝上燈泡，螢幕就會亮起來播廣告和梗圖。' },
   battery:  { name: '電池',   kind: 'battery', icon: '🔋', desc: '手電筒電量 +50。' },
   candle:   { name: '蠟燭',   kind: 'candle',  icon: '🕯️', desc: '放在腳下，燒 90 秒。停電時也能用。' },
   snack:    { name: '零食',   kind: 'food', icon: '🍪', hunger: 20, desc: '飽食 +20' },
@@ -262,12 +263,14 @@ const ITEM_ORDER = [
   'pan', 'slingshot', 'watergun', 'firecracker', 'salt', 'marble', 'holywater', 'strongflash', 'megaflash', 'flash4', 'flash5', 'flash6', 'flash7', 'amulet',
   'bulb' + BAYMAX_TIER, 'bulb' + HEAL_TIER, 'bulb' + SLIME_TIER, 'bulb' + ANGEL_TIER,
   ...Array.from({ length: NORMAL_MAX }, (_, i) => 'bulb' + (NORMAL_MAX - i)),
-  'key', 'blk1', 'blk2', 'blk3', 'blk4', 'blk5', 'bathbomb', 'rod5', 'lamp_chand', 'lamp_floor', 'lamp_desk', 'battery', 'candle',
+  'key', 'blk1', 'blk2', 'blk3', 'blk4', 'blk5', 'bathbomb', 'rod5', 'lamp_chand', 'lamp_tv', 'lamp_floor', 'lamp_desk', 'battery', 'candle',
   'charcoal', 'wood', 'cushion', 'newspaper',
   'cocoa', 'chocolate', 'milk', 'pizza', 'meatball', 'hotdog', 'cake', 'fries', 'soda', 'canned', 'noodles', 'snack', 'fishc5', 'apple5', 'grape5', 'fish5', 'medkit', 'bandage',
 ];
 
 // 物資表（權重）
+// 蠟燭燒多久（設計師第八次紙條）：第一、二世界 90 秒，第三世界 60 秒，第四世界開始只有 35 秒。拿在手上才燒，收回書包就停、剩幾秒會記著
+const CANDLE_SECS = { 1: 90, 2: 90, 3: 60, 4: 35, 5: 35 };
 const LOOT = {
   general:  { bulb: 4, battery: 2.5, candle: 2, snack: 2.5, lamp_desk: 1.2, lamp_floor: 0.5, noodles: 1.5, coin: 3, key: 0.25, chocolate: 2, cocoa: 1, marble: 1.5, firecracker: 0.8, slingshot: 0.4 },
   food:     { snack: 4, canned: 3, noodles: 3, cocoa: 3, chocolate: 3, milk: 3, salt: 1.5, pan: 0.5, coin: 1 },
@@ -276,12 +279,12 @@ const LOOT = {
   antique:  { bulb: 5, lamp_chand: 1, lamp_floor: 1.5, candle: 1, medkit: 0.8, coin: 3, key: 0.6, amulet: 0.5, holywater: 1, strongflash: 0.3 },
   clothes:  { battery: 2, candle: 2, snack: 1.5, bulb: 2, bandage: 1, cocoa: 1.5, chocolate: 1.5, milk: 1, coin: 3, marble: 1.5, slingshot: 0.5, amulet: 0.2 },
   // 第三世界：車站的物資、燃料堆、煤袋、椅墊堆、吧台、行李
-  station:  { bulb: 3, battery: 2, snack: 2, wood: 3, candle: 1.5, coin: 3, newspaper: 1.5, marble: 1, firecracker: 0.8, key: 0.25, chocolate: 1.5, cocoa: 1.5, milk: 1 },
+  station:  { bulb: 3, lamp_tv: 0.7, battery: 2, snack: 2, wood: 3, candle: 1.5, coin: 3, newspaper: 1.5, marble: 1, firecracker: 0.8, key: 0.25, chocolate: 1.5, cocoa: 1.5, milk: 1 },
   fuel:     { wood: 10, newspaper: 1.5, coin: 1 },
   coal:     { charcoal: 8, wood: 2, coin: 1 },
   cushions: { cushion: 6, newspaper: 5, coin: 1, battery: 0.8 },
-  bar:      { bulb: 3, cocoa: 2, milk: 2, chocolate: 2, coin: 3, candle: 1, key: 0.3, holywater: 1, lamp_desk: 1, battery: 1 },
-  luggage:  { bulb: 3, battery: 2, candle: 1.5, bandage: 1, cocoa: 1.5, chocolate: 1.5, coin: 3, marble: 1.5, newspaper: 1, amulet: 0.2, slingshot: 0.4 },
+  bar:      { bulb: 3, lamp_tv: 0.7, cocoa: 2, milk: 2, chocolate: 2, coin: 3, candle: 1, key: 0.3, holywater: 1, lamp_desk: 1, battery: 1 },
+  luggage:  { bulb: 3, lamp_tv: 0.7, battery: 2, candle: 1.5, bandage: 1, cocoa: 1.5, chocolate: 1.5, coin: 3, marble: 1.5, newspaper: 1, amulet: 0.2, slingshot: 0.4 },
   // 第四世界：賣場的美食區、飲料機、雜貨架、燈具架、寢具和衣櫃、倉儲區的紙箱、玩具箱、浴室的櫃子
   food4:    { hotdog: 3, meatball: 3, pizza: 2, fries: 3, soda: 2, cake: 1.5, snack: 2, canned: 1, coin: 1 },
   drink4:   { soda: 5, milk: 2, cocoa: 2, coin: 1 },
@@ -656,12 +659,12 @@ const W4_ROOMS_TMPL = {
 };
 // 賣場的大小和十字主走道的位置（設計師：地圖太小，一下就走到邊邊了 → 100×76，大約是原本的三倍大）
 const W4W = 100, W4H = 76, W4AX = 49, W4AY = 37;   // 主走道：x 49～50（南北向）、y 37～38（東西向）
-const W4_MAP_VER = 4;   // 賣場的格局改版就加 1：舊存檔蓋的房子沒辦法放回新的地圖（見 world4.js 的 load4）
+const W4_MAP_VER = 5;   // 賣場的格局改版就加 1：舊存檔蓋的房子沒辦法放回新的地圖（見 world4.js 的 load4）
 // 設計師第七次紙條（照 3008）：賣場的天花板在 2040 studs（1 stud = 0.28 公尺 → 571.2 公尺）。往上爬：
 // 350 studs（98 公尺）起畫面變暗變窄、有心跳聲；1000、1900 studs（280、532 公尺）背景音樂會變；
 // 1742 studs（487.8 公尺）有一層懸浮的金屬網格；2024 studs（566.7 公尺）頭撞到天花板
 const W4_STUD = 0.28, W4_SKY = 2040 * W4_STUD, W4_DIM_H = 350 * W4_STUD, W4_MUSIC_H = [1000 * W4_STUD, 1900 * W4_STUD], W4_GRID_H = 1742 * W4_STUD, W4_TOP_H = 2024 * W4_STUD;
-const W4_PILLAR = 6;   // 柱子有幾格寬（6 公尺）
+const W4_PILLAR = 6, W4_PILLARS = [[17, 14], [62, 29], [84, 41], [34, 66], [84, 63]];   // 柱子有幾格寬（6 公尺）
 const W4MAP = (() => {
   const rooms = [
     { id: 'store', name: '賣場', x: 1, y: 1, w: W4W - 2, h: W4H - 2, floor: 'store4', level: 1 },
@@ -785,15 +788,15 @@ const W4MAP = (() => {
   const freeAt = (x, y) => !wallSet.has(x + ',' + y) && !used.has(x + ',' + y) && x > 0 && y > 0 && x < W4W - 1 && y < W4H - 1 && x !== W4AX && x !== W4AX + 1 && y !== W4AY && y !== W4AY + 1 && !doors.some(d => d.x === x && d.y === y);
   // 設計師第七次紙條：柱子粗點（5.6～8.4 公尺）→ 6×6 格的大柱子，一直通到 571 公尺高的天花板；數量少很多（彼此至少隔 22 格），
   // 四周留一格空地。板子可以一半插進柱子裡固定（world4.js 的 ghost4）
-  const pillars = [];
-  const blockFree = (x, y) => { for (let dy = -1; dy <= W4_PILLAR; dy++) for (let dx = -1; dx <= W4_PILLAR; dx++) if (!freeAt(x + dx, y + dy)) return false; return true; };
-  for (let y = 2; y < W4H - W4_PILLAR - 2; y++) for (let x = 2; x < W4W - W4_PILLAR - 2; x++) {
-    if (pillars.some(p => Math.abs(p[0] - x) < 22 && Math.abs(p[1] - y) < 22)) continue;
-    if (x + W4_PILLAR >= W4AX - 8 && x <= W4AX + 9 && y + W4_PILLAR >= W4H - 12) continue;   // 入口前面留空
-    if (!blockFree(x, y)) continue;
-    pillars.push([x, y, W4_PILLAR]);
-    for (let dy = 0; dy < W4_PILLAR; dy++) for (let dx = 0; dx < W4_PILLAR; dx++) W(x + dx, y + dy);
+  // 設計師第八次紙條：柱子太少，要有 4～5 根，但不要讓地圖太擠 → 固定 5 根，分散在倉儲區、沙發區、美食區、樣品間旁邊和東南角；
+  // 柱子佔的地方（連旁邊一格）原本擺的家具拿掉（倉儲區少一座貨架、沙發區少一組沙發），板材堆跟著那座貨架一起拿掉
+  const pillars = W4_PILLARS.map(([x, y]) => [x, y, W4_PILLAR]);
+  const gone = new Set();
+  for (const [px, py, n] of pillars) {
+    for (let i = furn.length - 1; i >= 0; i--) { const f = furn[i]; if (f.x + f.w > px - 1 && f.x < px + n + 1 && f.y + f.h > py - 1 && f.y < py + n + 1) { gone.add(f.id); furn.splice(i, 1); } }
+    for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) W(px + dx, py + dy);
   }
+  for (let i = furn.length - 1; i >= 0; i--) if (furn[i].on && gone.has(furn[i].on)) furn.splice(i, 1);
   const walls = [...wallSet].map(k => k.split(',').map(Number));
   return { rooms, walls, doors, furn, zones, floors, cubes, pillars };
 })();

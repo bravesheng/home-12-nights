@@ -531,3 +531,17 @@ body.touch.phone .bb small { font-size: 8px; }
 .slot.hand.rh { border-color: rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .06); }
 .slot.hand.rh.lit { border-color: rgba(255, 224, 130, .9); background: rgba(255, 224, 130, .16); }
 body.phone .slot .hl { font-size: 7px; }
+
+/* 設計師第八次紙條：死掉的畫面（灰色背景、生存幾天幾秒、死掉第幾次、被什麼怪打倒的照片） */
+#gameover.dead { background: rgba(92, 92, 96, .93); }
+#gameover.dead .panel { background: rgba(58, 58, 62, .96); border-color: rgba(255, 255, 255, .18); }
+.go-line { font-size: 17px; margin: 4px 0; color: #ecebf0; }
+.go-line b { color: #ffd166; font-size: 20px; }
+.go-photo { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 10px 0 6px; }
+.go-photo canvas { width: 132px; height: 132px; border-radius: 10px; border: 3px solid #d8d8dc; background: #17151c; }
+.go-photo span { font-size: 14px; color: #f0d0d0; }
+#netDownInfo .go-line { font-size: 15px; } #netDownInfo .go-photo canvas { width: 96px; height: 96px; }
+/* 拿在手上的那一格：東西從格子裡冒出來（再點一下收回去） */
+.slot.sel > svg, .slot.sel > span:not([class]) { display: inline-block; transform: translateY(-13px) scale(1.22); filter: drop-shadow(0 6px 5px rgba(0, 0, 0, .55)); }
+.slot.sel { overflow: visible; }
+.slot .tm { position: absolute; left: 2px; bottom: 1px; font-size: 9px; color: #ffcf8a; }
