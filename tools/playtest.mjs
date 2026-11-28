@@ -1274,7 +1274,7 @@ await scenario('w4', '第四世界第 1 天（?world=4&kit=1）：100×76 的大
   });
   check(JSON.stringify(sq.lvs) === '[0,2]' && sq.low && sq.over && !sq.above, `2×2 公尺的板子要往上疊（${JSON.stringify(sq.lvs)}）、跟人一樣高：跳起來也越不過去、站在 2 公尺高的地方才過得去（地上 ${sq.low}、跳起來 ${sq.over}、2 公尺 ${sq.above}）`);
   check(JSON.stringify(sq.ramps) === '[0,"roof",2]' && sq.top > 3.9, `45° 的斜坡要接到屋頂、屋頂上再接斜坡（${JSON.stringify(sq.ramps)}），走得上去（最高 ${sq.top.toFixed(2)} 公尺）`);
-  check(sq.head < 0.3, `在屋頂底下跳，頭要撞到屋頂（腳最高 ${sq.head.toFixed(2)} 公尺）`);
+  check(sq.head < 0.9, `在屋頂底下跳，頭要撞到屋頂（跳的時候縮著身體，腳最高 0.81 公尺；現在 ${sq.head.toFixed(2)} 公尺）`);
   check(sq.climb && sq.climb.includes('抓住梯子') && sq.idle.on && sq.idle.z < 0.05 && sq.mid > 1, `梯子要自己爬：按 E 抓住、不推就停著、往前推才往上爬（「${sq.climb}」、停著 ${JSON.stringify(sq.idle)}、爬了 ${sq.mid.toFixed(2)} 公尺）`);
   check(sq.letGo && sq.fell < 0.05, `抓著梯子按跳要放手、掉下來（放手 ${sq.letGo}、高度 ${sq.fell.toFixed(2)}）`);
   check(sq.noLad && sq.take === '拿長鋁梯' && sq.held === 'lad4' && sq.ladLeft === 0, `貨架沒有擺好的梯子，要從貨架拿長鋁梯出來自己架（${JSON.stringify({ noLad: sq.noLad, take: sq.take, held: sq.held, left: sq.ladLeft })}）`);
@@ -1319,7 +1319,7 @@ await scenario('w4', '第四世界第 1 天（?world=4&kit=1）：100×76 的大
     Object.assign(G.p, keep.p); G.hand = keep.hand; G.home = keep.home;
     return out;
   });
-  check(b6.roof && b6.roof.kind === 'roof' && b6.roof.h === 4 && b6.roof.ok && JSON.stringify(b6.at) === '[4]' && Math.abs(b6.head - 2.16) < 0.01 && b6.shelter && b6.again === false && b6.saved === 4, `牆疊兩片高，屋頂要放在 4 公尺、存檔記得高度（${JSON.stringify(b6)}）`);
+  check(b6.roof && b6.roof.kind === 'roof' && b6.roof.h === 4 && b6.roof.ok && JSON.stringify(b6.at) === '[4]' && Math.abs(b6.head - 2.81) < 0.01 && b6.shelter && b6.again === false && b6.saved === 4, `牆疊兩片高，屋頂要放在 4 公尺、存檔記得高度（${JSON.stringify(b6)}）`);
   check(b6.thick && b6.thick.kind === 'thick' && b6.thick.ok && b6.ply && b6.ply.ply === 2 && b6.ply.hp === 140 && JSON.stringify(b6.savedPly) === '[2]' && b6.back && b6.back.tier === 2 && b6.back.ply === 1 && b6.back.n === 1, `板子要可以加厚：耐打加起來、存檔記得、拆的時候先拆外面那一層（${JSON.stringify(b6)}）`);
   check(Math.abs(b6.lamp - 0.77) < 0.01, `燈要可以放在桌上（高度 ${b6.lamp}）`);
   check(sq.tv.endsWith('電視') && sq.lamp.endsWith('檯燈'), `第 6 級以上的燈泡在第四世界是電視、以下是檯燈（${sq.tv}、${sq.lamp}）`);
@@ -1543,6 +1543,118 @@ await scenario('n7', '設計師第七次紙條：板子放在貨架上、拿出�
   await page.evaluate(() => { const f = FURN.find(o => o.type === 'tree5' && o.ore && !o.cut); Object.assign(G.p, { x: f.x + 0.5, y: f.y + 3.2, z: 0, face: -Math.PI / 2, pitch: 0.15 }); });
   await sleep(1200);
   await shot('3-ore-tree');
+});
+
+await scenario('n8', '設計師第八次紙條：樓上也能跳、跳到板子邊緣會攀上去、5 根柱子、家具放樓上和黏在柱子上、再點一下那一格就收回書包、蠟燭的秒數（收回去不燒）、吃東西的樣子、第三世界找得到電視、三個新的電視廣告、死掉的畫面', {}, async ({ page, shot, check }) => {
+  await page.goto(BASE + '?world=4&kit=1', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play' && curWorld === 4, null, { timeout: 60000 });
+  const w4 = await page.evaluate(() => {
+    const out = {};
+    G.enemies = []; const x0 = W4AX - 12, y0 = W4H - 14;
+    for (const f of [...FURN]) if (!f.held && f.move && Math.abs(f.x - x0) < 7 && Math.abs(f.y - y0) < 7) liftFurn4(f);
+    setRoof4({ x: x0, y: y0, h: 2, tier: 1, hp: 40 });
+    const sim = (n, fwd) => { const zs = []; for (let i = 0; i < n; i++) { keys.w = fwd; update(0.03); zs.push(G.p.z); } keys.w = false; return zs; };
+    // 站在板子旁邊往它跳：攀上去；站在正下方跳：頭撞到、上不去
+    Object.assign(G.p, { x: x0 - 0.45, y: y0 + 1, z: 0, vz: 0, face: 0, pitch: 0 }); tryJump();
+    out.mantle = Math.max(...sim(22, true));
+    Object.assign(G.p, { x: x0 + 1, y: y0 + 1, z: 0, vz: 0, face: 0 }); tryJump();
+    out.under = Math.max(...sim(25, false));
+    // 兩層天花板中間也跳得起來
+    setRoof4({ x: x0, y: y0, h: 4, tier: 1, hp: 40 });
+    Object.assign(G.p, { x: x0 + 1, y: y0 + 1, z: 2.04, vz: 0 }); tryJump();
+    out.between = Math.max(...sim(30, false)) - 2.04;
+    // 家具放在樓上（不佔地上的格子）
+    const ch = FURN.find(f => f.type === 'chair4' && !f.held);
+    Object.assign(G.p, { x: x0 + 0.5, y: y0 + 1, z: 2.04, vz: 0, face: 0 });
+    takeFurn4(ch); bld().dist = 1.0;
+    const g = ghost4(); place4();
+    out.up = { ok: !!(g && g.ok), z: ch.z, grid: furnGrid[ch.y][ch.x] === ch, saved: (save4().furn.find(q => q.id === ch.id) || {}).z };
+    // 貼著柱子、選第 2 層：黏在柱子上 4 公尺高的地方；沒貼著柱子就不行
+    const [px, py] = W4MAP.pillars[2];
+    for (const f of [...FURN]) if (!f.held && f.move && f.x >= px - 3 && f.x < px + 9 && f.y >= py - 3 && f.y < py + 9) liftFurn4(f);
+    Object.assign(G.p, { x: px - 1.6, y: py + 2.5, z: 0, vz: 0, face: 0 });
+    const tb = FURN.find(f => f.type === 'chair4' && !f.held && f !== ch);
+    takeFurn4(tb); bld().dist = 1.0; setRoofLevel4(2);
+    const g2 = ghost4(); place4();
+    out.stick = { ok: !!(g2 && g2.ok), z: tb.z };
+    Object.assign(G.p, { x: px - 6, y: py + 2.5 });
+    takeFurn4(FURN.find(f => f.type === 'chair4' && !f.held && f !== ch && f !== tb)); setRoofLevel4(2);
+    const g3 = ghost4(); out.noPillar = g3 && g3.ok; G.hand.f.held = true; G.hand = null;
+    out.pillars = W4MAP.pillars.length;
+    out.spread = W4MAP.pillars.some(p => p[0] < 30 && p[1] < 30) && W4MAP.pillars.some(p => p[0] > 70);
+    return out;
+  });
+  check(w4.mantle > 2 && w4.under < 1, `站在板子旁邊往它跳要攀得上 2 公尺的板子；站在正下方跳會撞到頭（${JSON.stringify(w4)}）`);
+  check(w4.between > 0.6, `兩層天花板中間（第二層地板）也要跳得起來（跳了 ${w4.between.toFixed(2)} 公尺）`);
+  check(w4.up.ok && w4.up.z > 1.9 && !w4.up.grid && w4.up.saved > 1.9, `家具可以放在樓上，不佔地上的格子、存檔記得高度（${JSON.stringify(w4.up)}）`);
+  check(w4.stick.ok && w4.stick.z === 4 && w4.noPillar === false, `貼著柱子選第 2 層：家具黏在柱子上 4 公尺高；沒貼著柱子不行（${JSON.stringify(w4)}）`);
+  check(w4.pillars === 5 && w4.spread, `柱子要有 5 根、分散在賣場各處（${JSON.stringify(w4)}）`);
+  // 電視的三個新廣告
+  await page.evaluate(() => {
+    G.enemies = []; G.hand = null; G.lamps = G.lamps.filter(l => !l.n8);
+    const y = W4H - 8;
+    [9, 10, 11].forEach((k, i) => { const x = W4AX - 2 + i * 2; G.lamps.push({ kind: 'lamp', type: 'tv', x, y, h: 0, room: roomGrid[y][x], bulb: 7, dying: 0, free: true, face: Math.PI / 2, n8: 1 }); });
+    Object.assign(G.p, { x: W4AX + 0.5, y: W4H - 5.2, z: 0, face: -Math.PI / 2, pitch: -0.12 });
+    const real = Renderer.tvShow; G.n8show = [9, 10, 11];
+  });
+  const shows = await page.evaluate(() => ({ n: Renderer.tvShows, herb: !!(performance.getEntriesByName ? performance.getEntriesByType('resource').some(e => e.name.includes('ad-herb.webp')) : true) }));
+  check(shows.n === 12 && shows.herb, `電視的畫面要有 12 張（多了 3 張廣告），神仙藥草的圖要載入（${JSON.stringify(shows)}）`);
+  await sleep(1200);
+  await shot('1-tv-ads');
+  // 第一世界：收回書包、蠟燭、吃東西、死掉的畫面
+  await page.goto(BASE + '?world=2&night=4', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play');
+  const it = await page.evaluate(() => {
+    const out = {};
+    G.enemies = []; G.inv = {}; G.selId = null; G.handEmpty = false;
+    addItem('candle', 2); addItem('snack', 2);
+    out.auto = G.selId;
+    pickSlot('snack'); pickSlot('candle'); out.sel = G.selId; out.full = candleFull();
+    for (let i = 0; i < 20; i++) updateCandle(0.5);
+    out.left = G.p.candleLeft;
+    pickSlot('candle'); out.away = G.selId; out.empty = G.handEmpty;
+    for (let i = 0; i < 20; i++) updateCandle(0.5);
+    out.leftAway = G.p.candleLeft;
+    addItem('battery', 1); out.stay = G.selId;
+    pickSlot('candle'); for (let i = 0; i < 4; i++) updateCandle(0.5);
+    const n0 = G.inv.candle; useSelected();
+    out.placed = { life: G.candles[G.candles.length - 1].life, used: n0 - (G.inv.candle || 0), left: G.p.candleLeft ?? null };
+    pickSlot('snack'); renderHotbar();
+    out.raised = getComputedStyle(document.querySelector('.slot.sel > span:not([class])')).transform !== 'none';
+    return out;
+  });
+  check(it.auto === 'candle' && it.sel === 'candle' && it.away === null && it.empty && it.stay === null, `再點一下拿著的那一格要收回書包，撿到新東西也不會自動拿出來（${JSON.stringify(it)}）`);
+  check(it.full === 90 && it.left === 80 && it.leftAway === 80 && it.placed.life === 78 && it.placed.used === 1 && it.placed.left === null && it.raised, `蠟燭第二世界 90 秒：拿著才燒、收回去不燒、放地上只燒剩下的秒數（${JSON.stringify(it)}）`);
+  await sleep(700);
+  await shot('2-holding-snack');
+  const eat = await page.evaluate(() => { useSelected(); return G.eat && G.eat.id; });
+  check(eat === 'snack', `吃東西時左手要把它拿到嘴邊（G.eat：${eat}）`);
+  const secs = await page.evaluate(() => [1, 2, 3, 4, 5].map(w => CANDLE_SECS[w]).join());
+  check(secs === '90,90,60,35,35', `蠟燭：第一、二世界 90 秒、第三世界 60 秒、第四世界開始 35 秒（${secs}）`);
+  const dead = await page.evaluate(() => {
+    const e = spawnEnemy('tall', { x: G.p.x + 0.4, y: G.p.y }); e.spawn = 0;
+    NetMon.cur = e; damage(10, 5); NetMon.cur = null;
+    G.p.hp = 0; G.t = 44; gameOver();
+    const cv = document.querySelector('#goInfo canvas'), d = cv.getContext('2d').getImageData(0, 0, 160, 160).data;
+    let lit = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 0x17) + Math.abs(d[i + 1] - 0x15) + Math.abs(d[i + 2] - 0x1c) > 24) lit++;   // 不是底色的點
+    return { mode, text: document.getElementById('goInfo').innerText.replace(/\s+/g, ' '), grey: document.getElementById('gameover').classList.contains('dead'), lit, n: G.deathN };
+  });
+  check(dead.mode === 'over' && dead.grey && dead.text.includes('生存 4 天 44 秒') && dead.text.includes('第 2 關') && dead.text.includes('死掉第 1 次') && dead.text.includes('它') && dead.lit > 400, `死掉的畫面：灰色背景、生存幾天幾秒、第幾關、死掉第幾次、被什麼怪打倒的照片（${JSON.stringify(dead)}）`);
+  await sleep(500);
+  await shot('3-death');
+  // 第三世界：找得到電視，放下來裝燈泡會亮
+  await page.goto(BASE + '?world=3', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play' && curWorld === 3);
+  const tv = await page.evaluate(() => {
+    const roll = Array.from({ length: 800 }, () => rollItem('luggage', 1, 3)).filter(k => k === 'lamp_tv').length, stock = (G.stock || []).some(s => s.id === 'lamp_tv');
+    G.enemies = []; addItem('lamp_tv', 1); G.selId = 'lamp_tv'; useSelected();
+    const o = G.lamps.find(l => l.type === 'tv');
+    if (o) { addItem('bulb3', 1); installBulb(o, 3); Object.assign(G.p, { x: o.x + 0.5 + Math.cos(o.face) * 1.5, y: o.y + 0.5 + Math.sin(o.face) * 1.5, face: o.face + Math.PI, pitch: -0.25 }); G.selId = null; G.handEmpty = true; }
+    return { roll, stock, tv: o && o.bulb, item: lampItemId('tv') };
+  });
+  check(tv.roll > 5 && tv.roll < 200 && tv.stock && tv.tv === 3 && tv.item === 'lamp_tv', `第三世界搜得到電視、商人也賣，放下來裝上燈泡（${JSON.stringify(tv)}）`);
+  await sleep(1200);
+  await shot('4-w3-tv');
 });
 
 await scenario('w4wx', '第四世界的天氣（寒寂之境下雪、酸雨、紅月長草）、燈泡圖鑑（燈泡、手電筒 1～7 級、板子五級）、生物圖鑑的第四世界', {}, async ({ page, shot, check }) => {

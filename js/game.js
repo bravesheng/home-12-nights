@@ -295,7 +295,8 @@ function saveGame() {
   if (TEST_MODE || isGuest()) return;   // 測試版不存檔；跟朋友一起玩的客人也不存（玩的是房主的世界，自己的存檔不變）
   const s = {
     v: 1, day: G.day, diff: G.diff, world: G.world || 1,
-    p: { x: G.p.x, y: G.p.y, hp: G.p.hp, san: G.p.san, hunger: G.p.hunger, bat: G.p.bat, flashLv: G.p.flashLv },
+    p: { x: G.p.x, y: G.p.y, hp: G.p.hp, san: G.p.san, hunger: G.p.hunger, bat: G.p.bat, flashLv: G.p.flashLv, candleLeft: G.p.candleLeft },   // candleLeft：手上那根蠟燭還能燒幾秒
+    deaths: G.deathN || 0,   // 倒下過幾次（結束畫面寫「死掉第幾次」）
     inv: G.inv, selId: G.selId,
     sockets: G.sockets.map(s => s.bulb), socketIds: G.sockets.map(s => s.id),   // 燈座用 id 對，地圖改版燈泡才不會裝錯位置
     lamps: G.lamps.map(l => ({ type: l.type, x: l.x, y: l.y, bulb: l.bulb, free: l.free ? 1 : undefined, face: l.face, h: l.h || undefined })),   // h：第四世界放在家具、貨架、屋頂上的燈
@@ -324,6 +325,7 @@ function loadGame() {
   G.diff = DIFFS[s.diff] ? s.diff : 'normal'; // 舊存檔沒有難度，當成普通
   G.day = Math.min(s.day, LAST_NIGHT);
   Object.assign(G.p, s.p);
+  G.deathN = s.deaths || 0;
   if (world >= 4) load4(s.w4 || null);   // 先把搬過的家具放回去，下面檢查位置和燈才準
   // 地圖改版過（第三世界）的舊存檔：位置不在地板上就回到起點；放在牆裡的燈和掉落物就不要了
   // 存檔時坐在椅子上、站在桌子上：先找旁邊的地板
@@ -333,7 +335,7 @@ function loadGame() {
   }
   if (!walkable(G.p.x, G.p.y)) Object.assign(G.p, world === 5 ? W5.start : world === 4 ? W4.start : world === 3 ? W3.start : { x: 19.5, y: 23, face: -Math.PI / 2 });
   G.inv = s.inv || {};
-  G.selId = s.selId;
+  G.selId = s.selId; G.handEmpty = !s.selId;
   // 燈座裡的燈泡：新存檔有燈座的 id；2026/10/11 以前的第三世界存檔（21 個燈座的舊地圖）照舊的順序對 id。
   // 對不到的燈座（拿掉的車廂）上面的燈泡收回背包，不會不見
   const OLD_W3 = ['s_engine', 's_baggage', 's_coach1', 's_coach2', 's_dining1', 's_dining2', 's_lounge', 's_lounge2', 's_business', 's_comp1', 's_comp2', 's_comp3', 's_sleeper', 's_berth1', 's_berth2', 's_berth3', 's_wash', 's_platform1', 's_platform2', 's_waiting', 's_office'];
@@ -392,6 +394,7 @@ function rollItem(table, level, day) {
   const T = LOOT[table];
   // 第三世界的電池比較多（BATTERY_BOOST_W3）：設計師說手電筒的電不夠用
   const k = weighted(isW3() && T.battery ? { ...T, battery: T.battery * BATTERY_BOOST_W3 } : T);
+  if (k === 'lamp_tv' && curWorld !== 3) return 'battery';   // 電視（可以放的那種）只有第三世界；第四世界開始是第 6 級以上的燈泡變電視
   return k === 'bulb' ? 'bulb' + rollTier(level, day) : k;
 }
 function refillContainers(chance = 0.35) {
@@ -447,7 +450,7 @@ function nextCard() {
 function addItem(id, n = 1) {
   G.inv[id] = (G.inv[id] || 0) + n;
   if (ITEMS[id].kind === 'bulb') markBulb(ITEMS[id].tier);   // 燈泡圖鑑：拿過一次就記住
-  if (!G.selId || !G.inv[G.selId]) G.selId = id;
+  if ((!G.selId || !G.inv[G.selId]) && !G.handEmpty) G.selId = id;   // 手上空著（自己收回去的）就不自動拿出來
   if (id === 'bulb' + BAYMAX_TIER) G.baymaxGot = (G.baymaxGot || 0) + n;   // 整個遊戲最多拿到 2 顆
   const it = ITEMS[id];
   if (it.kind === 'bulb' && it.tier > G.stats.bestTier) G.stats.bestTier = it.tier;
@@ -515,7 +518,7 @@ function gainAll(list) {
   for (const [id, n] of list) got.push(...gainItem(id, n));
   return got;
 }
-const lampItemId = type => ({ desk: 'lamp_desk', floor: 'lamp_floor', chand: 'lamp_chand' })[type];
+const lampItemId = type => ({ desk: 'lamp_desk', floor: 'lamp_floor', chand: 'lamp_chand', tv: 'lamp_tv' })[type];
 
 function search(f) {
   const c = G.containers[f.id];
@@ -568,6 +571,10 @@ function buildLights() {
   for (const c of G.candles) {
     const k = c.life < 10 ? c.life / 10 : 1;
     L.push({ x: c.x, y: c.y, r: 2.6 * (0.6 + 0.4 * k), tier: 0, room: c.room, f: (0.85 + 0.12 * Math.random()) * k, candle: true });
+  }
+  if (candleHeld()) {   // 拿在手上的蠟燭也會照亮身邊
+    const hp = G.p, hr = inMap(Math.floor(hp.x), Math.floor(hp.y)) ? roomGrid[Math.floor(hp.y)][Math.floor(hp.x)] : null, k = (hp.candleLeft ?? 99) < 8 ? (hp.candleLeft ?? 8) / 8 : 1;
+    if (hr) L.push({ x: hp.x, y: hp.y, r: 2.4 * (0.6 + 0.4 * k), tier: 0, room: hr, f: (0.8 + 0.1 * Math.random()) * k, candle: true });
   }
   // 列車停下來的時候，所有車廂的燈都變暗
   if (isW3() && G.train && (G.train.state === 'stopped' || G.train.state === 'starting')) for (const l of L) if (!l.fire) l.f *= 0.45;
@@ -984,6 +991,7 @@ function hurtPlayer(e) {
 // caught：算不算「被抓到」（會影響早晨禮物）；被種子打到之類的小傷不算
 function damage(hp, san, caught = true) {
   const p = G.p;
+  if (NetMon.cur && NetMon.cur.kind) G.killer = { kind: NetMon.cur.kind, at: G.time };   // 結束畫面要放「被什麼怪殺的照片」
   p.hp -= hp * D().dmg * (G.inv.amulet ? 0.5 : 1) * (G.hugged ? 0.5 : 1); // 護身符、被大白抱著：只扣一半的血（可以疊）
   p.san -= san * D().san;
   p.hurt = caught ? 1 : Math.max(p.hurt, 0.5); G.shake = Math.max(G.shake, caught ? 0.4 : 0.15);
@@ -2573,6 +2581,7 @@ function makeStock() {
     { id: 'battery', price: 2, qty: isW3() ? 5 : 2 }, ...(isW4() ? [] : [{ id: 'key', price: 8, qty: 1 }]),   // 第四、五世界沒有寶箱，不賣鑰匙（設計師第七次紙條）   // 第三世界的商人多賣一點電池
     { id: 'medkit', price: 6, qty: 1 }, { id: 'cocoa', price: 2, qty: 2 }, { id: 'chocolate', price: 1, qty: 3 },
   ];
+  if (isW3()) G.stock.push({ id: 'lamp_tv', price: 6, qty: 1 });   // 第三世界開始有電視（設計師第八次紙條）
   // 第三世界第 5 天起，商人會賣大白燈（很貴）
   if ((isW3() || isW4()) && d >= 5 && (G.baymaxGot || 0) < BAYMAX_MAX) G.stock.splice(tiers.length, 0, { id: 'bulb' + BAYMAX_TIER, price: BULB_PRICE[BAYMAX_TIER], qty: 1 });
   // 第四世界：神秘店員另外賣板子（拿在手上帶走）、下一級的手電筒、木柴和煤炭；沒有檯燈（燈泡直接變檯燈）
@@ -3141,6 +3150,8 @@ function updatePlayer(dt) {
   if (p.stunT > 0) { p.stunT -= dt; fwd = 0; str = 0; }   // 被震倒、被打飛：動不了
   if (ride) { if (ride.climb) updateClimb4(dt, fwd); else updateSlide(dt); fwd = 0; str = 0; }   // 正在玩溜滑梯（照固定路線走）、抓著梯子（第四世界：往前推往上爬、往後拉往下爬）
   if (p.pose) { if (moving || p.stunT > 0) standUp(); fwd = 0; str = 0; }   // 坐著、躺著：一走動（或被打飛）就起來
+  const wantX = Math.cos(p.face) * fwd - Math.sin(p.face) * str, wantY = Math.sin(p.face) * fwd + Math.cos(p.face) * str;   // 想往哪邊走（攀上板子用）
+  if (p.mantle) { fwd = 0; str = 0; }   // 正在攀上板子
   if (sprint) p.stam -= 28 * dt; else p.stam = Math.min(100, p.stam + 16 * dt);
   const c = Math.cos(p.face), s = Math.sin(p.face);
   const mx = c * fwd - s * str, my = s * fwd + c * str;
@@ -3149,10 +3160,24 @@ function updatePlayer(dt) {
   p.moved = Math.hypot(p.x - ox, p.y - oy);
   const spd = p.moved / Math.max(dt, 1e-4);
   // 跳：往上跳、再落下來；落地會發出聲音。腳下是家具的話落在家具上面（站在桌子、椅子、床、乘客的頭上），走出家具就掉下來
-  const gnd = ride ? p.z : groundUnder(p.x, p.y);
-  if (!ride && (p.z > gnd + 0.001 || p.vz > 0)) {
+  if (p.mantle) {   // 攀上板子的邊緣（0.3 秒，world4.js 的 mantle4）：先往上、再往前
+    const m = p.mantle; m.t = Math.min(1, m.t + dt / 0.3);
+    const ku = Math.min(1, m.t * 1.7), kf = clamp((m.t - 0.35) / 0.65, 0, 1);
+    Object.assign(p, { x: m.x0 + (m.x1 - m.x0) * kf, y: m.y0 + (m.y1 - m.y0) * kf, z: m.z0 + (m.z1 - m.z0) * ku, vz: 0 });
+    if (m.t >= 1) p.mantle = null;
+  }
+  const held = ride || p.mantle;
+  const gnd = held ? p.z : groundUnder(p.x, p.y);
+  if (!held && (p.z > gnd + 0.001 || p.vz > 0)) {
     p.vz -= JUMP_G * dt;
     p.z += p.vz * dt;
+    if (w4) {
+      const mt = mantle4(p, wantX, wantY);
+      if (mt) {
+        p.mantle = { t: 0, x0: p.x, y0: p.y, z0: p.z, x1: mt.x, y1: mt.y, z1: mt.z }; p.vz = 0; Sound.play('step');
+        if (!G.ev.mantleTip) { G.ev.mantleTip = 1; toast('🧗 抓住板子的邊緣爬上去了！站在板子旁邊（不是正下方）往它跳，就攀得上 2 公尺高的板子。', 'good'); }
+      }
+    }
     if (w4) { const top = headroom4(p.x, p.y, p.z); if (p.z > top) { p.z = top; if (p.vz > 0) p.vz = 0; } }   // 第四世界：在屋頂底下跳，頭會撞到屋頂
     if (p.z <= gnd) {
       const fall = -p.vz;
@@ -3160,7 +3185,7 @@ function updatePlayer(dt) {
       if (fall > 2) { makeNoise(6); Sound.play('land'); }
       if (gnd > 0.3 && !G.ev.standTip) { G.ev.standTip = 1; toast('⤒ 站上去了！走出邊緣就會掉下來。', 'good'); }
     }
-  } else if (!ride && p.z < gnd) p.z = gnd;   // 被放到家具上（坐下、讀檔）
+  } else if (!held && p.z < gnd) p.z = gnd;   // 被放到家具上（坐下、讀檔）
   p.air = p.z > gnd + 0.01;
   p.noise = p.air || (w4 && p.crouch) ? 0 : spd > 4 ? 12 : spd > 2.2 ? 5 : spd > 0.3 ? 1.5 : 0;
   p.noiseBurst = Math.max(0, (p.noiseBurst || 0) - dt * 12);
@@ -3452,6 +3477,19 @@ function openFrontDoor() {
   else toast('門外被濃霧包圍，什麼都看不見。還是待在家裡吧。');
 }
 
+// 蠟燭（設計師第八次紙條）：第一、二世界一根燒 90 秒、第三世界 60 秒、第四世界開始 35 秒（data.js 的 CANDLE_SECS）。
+// 選著蠟燭那一格＝拿在左手點著，會發光、會燒；收回書包就熄掉，剩幾秒記著（p.candleLeft，存檔也記），再拿出來接著燒，不會重來
+const candleFull = () => CANDLE_SECS[curWorld] || 90;
+function updateCandle(dt) {
+  const p = G.p;
+  if (!candleHeld()) return;
+  const before = Math.ceil(p.candleLeft ?? candleFull());
+  p.candleLeft = (p.candleLeft ?? candleFull()) - dt;
+  if (p.candleLeft <= 0) {
+    p.candleLeft = undefined; removeItem('candle');
+    toast(G.inv.candle ? `🕯️ 手上的蠟燭燒完了，換上新的一根（還有 ${G.inv.candle} 根）。` : '🕯️ 手上的蠟燭燒完了……', 'warn');
+  } else if (Math.ceil(p.candleLeft) !== before) invDirty = true;   // 物品列上的秒數
+}
 function useSelected() {
   const id = G.selId;
   if (!id || !G.inv[id]) return;
@@ -3463,6 +3501,7 @@ function useSelected() {
       if (it.san) p.san = Math.min(100, p.san + it.san);
       if (it.warm && (isW3() || isW4())) p.temp = Math.min(100, p.temp + it.warm);
       if (it.hp) p.hp = Math.min(100, p.hp + it.hp);
+      G.eat = { id, t: 0.7 };   // 3D 畫面：左手把它拿到嘴邊（render3d.js 的 syncHandItem）
       removeItem(id); Sound.play('eat'); toast(`使用了${it.name}（${it.desc}）`);
       break;
     }
@@ -3473,8 +3512,10 @@ function useSelected() {
     case 'candle': {
       const room = roomGrid[Math.floor(p.y)][Math.floor(p.x)];
       if (!room) { toast('這裡不能放蠟燭。'); return; }
-      G.candles.push({ x: p.x, y: p.y + 0.1, room, life: 90 });
-      removeItem(id); Sound.play('place'); toast('🕯️ 點了一根蠟燭。');
+      const life = Math.max(3, p.candleLeft ?? candleFull());   // 手上那根燒到剩幾秒，放在地上就只能再燒幾秒
+      G.candles.push({ x: p.x, y: p.y + 0.1, room, life });
+      p.candleLeft = undefined;
+      removeItem(id); Sound.play('place'); toast(`🕯️ 把蠟燭放在地上（還能燒 ${Math.ceil(life)} 秒）。`);
       break;
     }
     case 'lamp': placeLamp(it.lamp, id); break;
@@ -3534,7 +3575,7 @@ function lampTile() {
 function placeLamp(type, id) {
   const t = lampTile();
   if (!t) { toast('這裡放不下。'); return; }
-  G.lamps.push({ kind: 'lamp', type, x: t.x, y: t.y, h: t.h || 0, room: roomGrid[t.y][t.x], bulb: 0, dying: 0 });
+  G.lamps.push({ kind: 'lamp', type, x: t.x, y: t.y, h: t.h || 0, room: roomGrid[t.y][t.x], bulb: 0, dying: 0, ...(type === 'tv' ? { face: Math.round((G.p.face + Math.PI) * 100) / 100 } : {}) });   // 電視的螢幕朝向你
   removeItem(id); Sound.play('place');
   toast(`放下了${ITEMS[id].name}。選擇燈泡後看著它按 E 裝上。`);
   const bulbs = invList().filter(i => ITEMS[i].kind === 'bulb');
@@ -3750,6 +3791,7 @@ function update(dt) {
   updateSpawns(dt);
   updateEnemies(dt);
   solidBodies();
+  updateCandle(dt);
   for (const c of G.candles) c.life -= dt;
   G.candles = G.candles.filter(c => c.life > 0);
   updateFx(dt);
@@ -3799,8 +3841,34 @@ function bulbPos(o) {
 // 結束
 // ====================================================================
 const WORLD_PREFIX = () => (isW5() ? '第五世界・' : isW4() ? '第四世界・' : isW3() ? '第三世界・' : isW2() ? '第二世界・' : '');
+// 設計師第八次紙條：死掉時的畫面——灰色的背景，寫「生存 ? 天 ? 秒、第 ? 關」「死掉第 ? 次（一起玩的晚上：+5 秒）」，下面放打倒你的怪物的照片。
+// 自己玩的結束畫面（#goInfo）和一起玩時倒下的畫面（#netDownInfo）共用
+const CAUSE_PHOTO = { train: ['🚂', '列車停了'], cold: ['❄️', '寒寂之境'], acid: ['🌧️', '酸雨'], bolt: ['⚡', '閃電'] };
+function deathInfo(box, cause, coop) {
+  if (!box) return;
+  const s = !coop && !isGuest() ? readSave() : null;
+  G.deathN = Math.max(G.deathN || 0, (s && s.deaths) || 0) + 1;
+  if (s) { s.deaths = G.deathN; try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 存不了就算了 */ } }   // 重來是讀早上的存檔：次數要先記進去
+  const secs = Math.floor(G.phase === 'night' ? DAY_LEN + G.t : G.t);
+  const k = G.killer && G.time - G.killer.at < 12 ? G.killer.kind : '', b = !CAUSE_PHOTO[cause] && k ? BESTIARY.find(o => o.kind === k) : null;
+  const who = CAUSE_PHOTO[cause] ? CAUSE_PHOTO[cause][1] : b ? b.name : '';
+  box.innerHTML = `<div class="go-line">生存 <b>${G.day}</b> 天 <b>${secs}</b> 秒　第 <b>${curWorld}</b> 關</div>` +
+    `<div class="go-line">死掉第 <b>${G.deathN}</b> 次${coop && G.phase === 'night' ? `　<b>+${NET_DIE_SECS} 秒</b>` : ''}</div>` +
+    `<div class="go-photo"><canvas width="160" height="160"></canvas>${who ? `<span>${CAUSE_PHOTO[cause] ? who : '被「' + who + '」打倒了'}</span>` : ''}</div>`;
+  const c = box.querySelector('canvas').getContext('2d');
+  c.fillStyle = '#17151c'; c.fillRect(0, 0, 160, 160);
+  try {
+    if (b && b.draw) b.draw(c, 160);
+    else { c.font = '84px serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(CAUSE_PHOTO[cause] ? CAUSE_PHOTO[cause][0] : '💀', 80, 86); }
+  } catch (e) { /* 畫不出來就留黑的 */ }
+}
+function showGameover(dead, cause) {
+  $('gameover').classList.toggle('dead', !!dead);
+  if (dead) deathInfo($('goInfo'), cause, false); else $('goInfo').innerHTML = '';
+  $('gameover').classList.remove('hidden');
+}
 function gameOver(cause = '') {
-  if (NET_OK && Net.shared) { Net.down(cause); return; }   // 跟朋友一起玩（房主也一樣）：倒下不用重來，天亮時醒過來、朋友也可以扶（net.js）
+  if (NET_OK && Net.shared) { deathInfo($('netDownInfo'), cause, true); Net.down(cause); return; }   // 跟朋友一起玩（房主也一樣）：倒下不用重來，天亮時醒過來、朋友也可以扶（net.js）
   mode = 'over';
   Sound.setDrone(0);
   G.p.grabbed = null;
@@ -3812,7 +3880,7 @@ function gameOver(cause = '') {
   $('btnRetry').classList.toggle('hidden', !s);
   $('btnNextWorld').classList.add('hidden');
   if (s) $('btnRetry').textContent = `從第 ${s.day} 天早上重來`;
-  $('gameover').classList.remove('hidden');
+  showGameover(true, cause);
 }
 function victory() {
   // 第一世界破關：播開門動畫，走進第二世界；第二世界破關：坐上末班列車；第三世界：列車到站
@@ -4111,6 +4179,7 @@ function bulbSVG(t) {
   return `<svg viewBox="0 0 36 36">${defs}<circle cx="18" cy="15" r="16" fill="url(#gl${t})"/>${body}${base}</svg>`;
 }
 function lampSVG(type) {
+  if (type === 'tv') return tierTvSVG(1);
   if (type === 'desk') return `<svg viewBox="0 0 36 36"><ellipse cx="16" cy="30" rx="8" ry="3" fill="#8a8f96"/><path d="M16 29 L12 18 L20 11" stroke="#8a8f96" stroke-width="2.5" fill="none"/><path d="M14 13 L28 13 L24 4 L17 4Z" fill="#e8d7b0" stroke="#a88f5f"/></svg>`;
   if (type === 'floor') return `<svg viewBox="0 0 36 36"><ellipse cx="18" cy="32" rx="7" ry="2.5" fill="#8a8f96"/><path d="M18 32 L18 12" stroke="#8a8f96" stroke-width="2.5"/><path d="M9 13 L27 13 L23 3 L13 3Z" fill="#f0e6cf" stroke="#a88f5f"/></svg>`;
   return `<svg viewBox="0 0 36 36"><path d="M18 3 L18 12" stroke="#d4a93a" stroke-width="2"/><path d="M5 18 Q18 28 31 18" stroke="#d4a93a" stroke-width="2" fill="none"/><circle cx="18" cy="14" r="4" fill="#f2c14e"/>${[5, 11.5, 18, 24.5, 31].map((x, i) => `<path d="M${x} ${18 + (i % 2) * 3} l2 4 l-2 4 l-2 -4z" fill="#cdf3ff" stroke="#7ec8e8" stroke-width=".6"/>`).join('')}</svg>`;
@@ -4130,7 +4199,7 @@ function renderHotbar() {
       (i < 10 ? `<span class="key">${(i + 1) % 10}</span>` : '') +
       itemIcon(id) +
       (it.tier ? `<span class="tier">${isSpecialBulb(it.tier) ? '★' : it.tier}</span>` : '') +
-      `<span class="cnt">${G.inv[id] > 1 ? G.inv[id] : ''}</span></div>`;
+      `<span class="cnt">${G.inv[id] > 1 ? G.inv[id] : ''}</span>${id === 'candle' && G.p.candleLeft !== undefined ? `<span class="tm">${Math.ceil(G.p.candleLeft)}秒</span>` : ''}</div>`;
   }).join('') + (isW4() && G.hand ? handSlot4() : '');   // 第四世界：手上拿的那一格（✋）
   const it = G.selId && ITEMS[G.selId];
   let hint = '';
@@ -4279,15 +4348,25 @@ function look(dx, dy) {
   p.face += dx;
   p.pitch = clamp(p.pitch - dy, -1.2, 1.2);
 }
+// 設計師第八次紙條：「拿東西要可以收回！再點一下手上拿東西本來的格子就可以收回」：選一格＝左手拿著它（3D 畫面看得到），
+// 再點（或再按一次那個數字鍵）同一格＝收回書包，左手空著（G.handEmpty，撿到新東西也不會自動拿出來）
+function pickSlot(id) {
+  if (!id || !G.inv[id]) return;
+  if (G.selId === id) {
+    G.selId = null; G.handEmpty = true; Sound.play('click');
+    if (!G.ev.putAwayTip) { G.ev.putAwayTip = 1; toast('🎒 收回書包了。再點一次那一格就拿出來。'); }
+  } else { G.selId = id; G.handEmpty = false; }
+  invDirty = true;
+}
 function selectIndex(i) {
   const list = invList();
-  if (list[i]) { G.selId = list[i]; invDirty = true; }
+  if (list[i]) pickSlot(list[i]);
 }
 function cycleSel(dir) {
   const list = invList();
   if (!list.length) return;
   const i = Math.max(0, list.indexOf(G.selId));
-  G.selId = list[(i + dir + list.length) % list.length];
+  G.selId = list[(i + dir + list.length) % list.length]; G.handEmpty = false;
   invDirty = true;
 }
 function lockPointer() {
@@ -4476,7 +4555,7 @@ addEventListener('selectstart', e => { if (mode === 'play') e.preventDefault(); 
 addEventListener('wheel', e => { if (mode !== 'play') return; if (isW4() && handBig()) nudgeDist(e.deltaY > 0 ? -1 : 1); else cycleSel(e.deltaY > 0 ? 1 : -1); }, { passive: true });   // 拿著東西時滾輪調遠近
 $('hotbar').addEventListener('click', e => {
   const s = e.target.closest('.slot');
-  if (s && s.dataset.id) { G.selId = s.dataset.id; invDirty = true; }
+  if (s && s.dataset.id && G && mode === 'play') pickSlot(s.dataset.id);
 });
 addEventListener('resize', resize);
 

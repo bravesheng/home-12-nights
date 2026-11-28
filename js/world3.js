@@ -518,15 +518,11 @@ function chestMonster(c) {
 // ====================================================================
 const BAYMAX_WARM_R = 3, BAYMAX_HUG_R = 1.0;
 // 手上拿著蠟燭（物品列選中蠟燭）：寒寂之境時體溫會慢慢回升（第三、四世界都一樣），3D 畫面的手上也會拿著一根點著的蠟燭
-const CANDLE_HAND_SECS = 90;
 const candleHeld = () => !!(G && G.selId === 'candle' && G.inv.candle > 0 && mode === 'play');
-// 加上手上蠟燭的體溫變化（設計師：下雪時拿著蠟燭可以回溫暖）：本來在掉的只剩四分之一，再每秒 +1；拿著的時候每 90 秒燒完一根
+// 加上手上蠟燭的體溫變化（設計師：下雪時拿著蠟燭可以回溫暖）：本來在掉的只剩四分之一，再每秒 +1。蠟燭燒多久在 game.js 的 updateCandle
 function candleWarm(rate, dt) {
   if (!candleHeld()) return rate;
-  const p = G.p;
-  p.candleT = (p.candleT || 0) + dt;
-  if (!G.ev.candleTip) { G.ev.candleTip = 1; toast('🕯️ 蠟燭讓你暖和起來：拿在手上，體溫會慢慢回升（每 90 秒燒完一根）。', 'good'); }
-  if (p.candleT >= CANDLE_HAND_SECS) { p.candleT = 0; removeItem('candle'); invDirty = true; toast(G.inv.candle ? `🕯️ 手上的蠟燭燒完了，換上新的一根（還有 ${G.inv.candle} 根）。` : '🕯️ 手上的蠟燭燒完了……', 'warn'); }
+  if (!G.ev.candleTip) { G.ev.candleTip = 1; toast(`🕯️ 蠟燭讓你暖和起來：拿在手上，體溫會慢慢回升（一根燒 ${candleFull()} 秒，收回書包就不燒）。`, 'good'); }
   return (rate < 0 ? rate * 0.25 : rate) + 1;
 }
 function nearestBaymax() {
@@ -1168,7 +1164,7 @@ function endVictory3() {
   for (const l of G.lamps) put(lampItemId(l.type));
   nextCarry = { inv, coins: G.coins, flashLv: G.p.flashLv, diff: G.diff, stats: G.stats };
   $('btnNextWorld').textContent = '🏬 走進對面的賣場（第四世界）'; $('btnNextWorld').classList.remove('hidden');
-  $('gameover').classList.remove('hidden');
+  showGameover(false);
 }
 
 // ====================================================================
