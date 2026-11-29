@@ -59,14 +59,14 @@ let FRONT_DOOR = DOORS.find(d => d.front);   // 現在這個世界的前門（�
 const ROOM_CLIP = {};
 
 // ====================================================================
-// 世界：第一世界（家）、第二世界（夢核花園）
+// 世界：第一世界（家）、第二世界（家的花園）
 // ====================================================================
 let curWorld = 1;                       // 現在畫面上蓋好的是哪個世界
 const isW2 = () => curWorld === 2;
 const isW3 = () => curWorld === 3;
 const isW4 = () => curWorld >= 4;   // 第五世界（world5.js 的 isW5）也用第四世界那一套：背包、自己蓋房子、火爐、天氣
-const HOUSE = () => (isW5() ? '草原' : isW4() ? '賣場' : isW3() ? '列車' : isW2() ? '花園' : '屋子');
-const worldOf = w => (w === 5 ? 5 : w === 4 ? 4 : w === 3 ? 3 : w === 2 ? 2 : 1);
+const HOUSE = () => (isW6() ? '遊樂園' : isW5() ? '草原' : isW4() ? '賣場' : isW3() ? '列車' : isW2() ? '花園' : '屋子');
+const worldOf = w => (w === 6 ? 6 : w === 5 ? 5 : w === 4 ? 4 : w === 3 ? 3 : w === 2 ? 2 : 1);
 // 換世界：換家具清單、門、房間名字和地板，再重新蓋地圖和 3D 場景
 function applyWorld(w) {
   w = worldOf(w);
@@ -85,8 +85,8 @@ function applyWorld(w) {
   DOORS.push(...doorsForWorld(w));
   for (const d of DOORS) { d.locked = false; d.closed = false; }
   FRONT_DOOR = DOORS.find(d => d.front);
-  Object.assign(MERCHANT_POS, w === 5 ? W5.start : w === 4 ? W4.start : w === 3 ? W3.merchant : MERCHANT_HOUSE);   // 第四世界每天早上再換位置（world4.js）
-  Object.assign(GIFT_POS, w === 5 ? W5.start : w === 4 ? W4.start : w === 3 ? W3.gift : GIFT_HOUSE);
+  Object.assign(MERCHANT_POS, w === 6 ? W6.merchant : w === 5 ? W5.start : w === 4 ? W4.start : w === 3 ? W3.merchant : MERCHANT_HOUSE);   // 第四世界每天早上再換位置（world4.js）
+  Object.assign(GIFT_POS, w === 6 ? W6.start : w === 5 ? W5.start : w === 4 ? W4.start : w === 3 ? W3.gift : GIFT_HOUSE);
   buildMap();
   fixFlows.clear();
   flow = null;
@@ -95,6 +95,7 @@ function applyWorld(w) {
   document.body.classList.toggle('w3', w === 3);
   document.body.classList.toggle('w4', w >= 4);   // 第五世界也用第四世界的按鈕（蓋房子、背包）
   document.body.classList.toggle('w5', w === 5);
+  document.body.classList.toggle('w6', w === 6);
   if (window.Renderer && Renderer.setWorld) Renderer.setWorld(w);
   if (NET_OK) Net.busy();   // 蓋好之後第一次畫（準備新的材質）也會卡一下，再說一次，朋友才不會在這時候把你當成斷線
 }
@@ -178,6 +179,7 @@ const walkable = (x, y) => { const tx = Math.floor(x), ty = Math.floor(y); retur
 // 地板的高度：第三世界的車頂比車廂的地板高（3D 畫面放東西、擺鏡頭時要加上去）
 function floorH(x, y) {
   const tx = Math.floor(x), ty = Math.floor(y);
+  if (curWorld === 6) return 0;   // 第六關的遊樂園是平的
   if (curWorld === 5) return W5MAP.water.has(tx + ',' + ty) ? W5MAP.bed(x, y) : 0;   // 第五世界：水裡的河床比草地低（橋上不算）
   const r = inMap(tx, ty) ? roomGrid[ty][tx] : null; return r && r.roof ? ROOF_H : 0;
 }
@@ -249,13 +251,14 @@ function newGame(diff = 'normal', world = 1, carry = null) {
   if (world === 3) Object.assign(G.p, W3.start);   // 第三世界從景觀車廂開始
   if (world === 4) Object.assign(G.p, W4.start);   // 第四世界從賣場的入口開始
   if (world === 5) Object.assign(G.p, W5.start);   // 第五世界從草原的正中間開始
+  if (world === 6) Object.assign(G.p, W6.start);   // 第六關從入口大門裡面開始
   const s0 = G.sockets.find(s => s.id === (world === 3 ? 's_lounge' : 's_living')) || G.sockets[0];
   if (s0) s0.bulb = 1;   // 第四世界沒有燈座
   for (const f of FURN) if (f.loot) G.containers[f.id] = { items: [] };
   if (world === 3) startDay3(1);   // 列車停在第一站、放今天的寶箱
   if (world >= 4) newGame4(carry);   // 賣場：板材堆、入口旁邊的 4 片板子、天氣、白天站著不動的店員（第五世界：草原上的板子、樹上的東西、天氣）
   refillContainers(0.6);
-  if (G.containers.kdrawer) G.containers.kdrawer.items = ['pan', 'chocolate']; // 第一天廚房抽屜（第二世界是野餐箱）一定有平底鍋（第五世界直接放在背包）
+  if (G.containers.kdrawer) G.containers.kdrawer.items = ['chocolate', 'snack']; // 第一天廚房抽屜（第二世界是野餐箱）一定有吃的（平底鍋現在一開始就在背包裡）
   prepareDay();
   if (carry) {
     G.inv = { ...carry.inv }; G.coins = carry.coins || 0; G.p.flashLv = carry.flashLv || 1;
@@ -263,19 +266,21 @@ function newGame(diff = 'normal', world = 1, carry = null) {
     G.selId = invList()[0] || null;
     invDirty = true;
   } else {
-    addItem('bulb1', 2); addItem('lamp_desk', 1); addItem('snack', 3); addItem('chocolate', 1); addItem('cocoa', 1);
-    addItem('battery', 1); addItem('candle', 1);
-    if (G.diff === 'easy') { addItem('bandage', 2); addItem('firecracker', 2); }
-    G.selId = 'bulb1';
+    // 設計師第九次紙條：「不要一進入遊戲就有一大堆不要的東西在包裡，除了鍋子」→ 新遊戲背包裡只有一個平底鍋，其他都要自己找；
+    // 破關走進下一關時，上一關的東西照舊帶過去（carry）
+    addItem('pan', 1);
+    G.selId = 'pan';
   }
-  if (world === 3) addItem('wood', 3);   // 第三世界：第 1 夜要燒的木柴，不然會不夠
-  if (world === 5) addItem('blk1', 12);   // 第五世界：12 個木頭方塊，先蓋個小地方（帶著背包過來的也送）
+  // 一定要有的東西放在起點旁邊的地上，不塞進背包：第三世界第 1 夜要燒的木柴（不然會不夠）、第五世界先蓋個小地方的 12 個木頭方塊
+  if (world === 3) G.pickups.push({ x: G.p.x + 0.8, y: G.p.y, id: 'wood', n: 3, keep: 1, t: 0 });
+  if (world === 5) G.pickups.push({ x: G.p.x + 1, y: G.p.y + 1, z: 0, id: 'blk1', n: 12, keep: 1, t: 0 });
   saveGame();
   startPlay();
-  if (world === 5) showBig('第五世界：世界夾層', '第 1 天：砍樹、摘果子、用方塊蓋一間房子');
+  if (world === 6) showBig('第六關：褪色遊園', '第 1 天：搜攤位和紙箱，準備好相機');
+  else if (world === 5) showBig('第五世界：世界夾層', '第 1 天：砍樹、摘果子、用方塊蓋一間房子');
   else if (world === 4) showBig('第四世界：無盡賣場', '第 1 天：拿板子蓋一間房子、找食物');
   else if (world === 3) showBig('第三世界：末班列車', '第 1 天：下車去車站找燃料和物資');
-  else if (world === 2) showBig('第二世界：夢核花園', '第 1 天：白天趕快找燈泡');
+  else if (world === 2) showBig('第二世界：家的花園', '第 1 天：白天趕快找燈泡');
   else showBig('第 1 天', '白天趕快找燈泡');
 }
 
@@ -358,7 +363,7 @@ function loadGame() {
     const tx = Math.floor(G.p.x), ty = Math.floor(G.p.y);
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (walkable(tx + dx + 0.5, ty + dy + 0.5)) { G.p.x = tx + dx + 0.5; G.p.y = ty + dy + 0.5; break; }
   }
-  if (!walkable(G.p.x, G.p.y)) Object.assign(G.p, world === 5 ? W5.start : world === 4 ? W4.start : world === 3 ? W3.start : { x: 19.5, y: 23, face: -Math.PI / 2 });
+  if (!walkable(G.p.x, G.p.y)) Object.assign(G.p, world === 6 ? W6.start : world === 5 ? W5.start : world === 4 ? W4.start : world === 3 ? W3.start : { x: 19.5, y: 23, face: -Math.PI / 2 });
   G.inv = s.inv || {};
   G.selId = s.selId; G.handEmpty = !s.selId;
   // 燈座裡的燈泡：新存檔有燈座的 id；2026/10/11 以前的第三世界存檔（21 個燈座的舊地圖）照舊的順序對 id。
@@ -584,7 +589,9 @@ function buildLights() {
   };
   G.sockets.forEach(s => add(s, 1));
   G.lamps.forEach(l => add(l, LAMP_TYPES[l.type].mult));
-  if (G.stock && merchantHere()) L.push({ x: MERCHANT_POS.x + 0.3, y: MERCHANT_POS.y, r: 3.2, tier: 0, room: roomAt(MERCHANT_POS.x, MERCHANT_POS.y), f: 0.85 + Math.random() * 0.08, color: [255, 190, 110] });
+  // 第六關：亮著的那幾盞路燈（一閃一閃）、商人攤位的彩色燈泡
+  if (isW6()) { for (const f of FURN) if (f.type === 'lamp6' && f.lit && Math.sin(G.time * 13 + f.x * 7) > -0.86) L.push({ x: f.x + 0.5, y: f.y + 0.5, r: 5.5, tier: 0, room: ROOMS[0], f: 0.8 + Math.random() * 0.1, color: [255, 200, 120] }); L.push({ x: MERCHANT_POS.x - 2, y: MERCHANT_POS.y - 1, r: 4.5, tier: 0, room: ROOMS[0], f: 0.8, color: [255, 190, 150] }); }
+  else if (G.stock && merchantHere()) L.push({ x: MERCHANT_POS.x + 0.3, y: MERCHANT_POS.y, r: 3.2, tier: 0, room: roomAt(MERCHANT_POS.x, MERCHANT_POS.y), f: 0.85 + Math.random() * 0.08, color: [255, 190, 110] });
   // 小丑突然出現在你面前的時候，身上有一點暗紅色的光（晚上才看得到他的臉）
   for (const e of G.enemies) if (e.kind === 'clown' && (e.pop > 0 || e.back > 0)) { const r = roomGrid[Math.floor(e.y)] && roomGrid[Math.floor(e.y)][Math.floor(e.x)]; if (r) L.push({ x: e.x, y: e.y, r: 2.0, tier: 0, room: r, f: 0.75, color: [255, 150, 140] }); }
   if (G.ev && G.ev.tvOn) L.push({ x: 15, y: 15.9, r: 2.6, tier: 0, room: roomGrid[16][15], f: 0.55 + Math.random() * 0.35, color: [140, 170, 255], tv: true });
@@ -814,6 +821,7 @@ const BASE_HP = {
   kronos: 3.2, tyrant: 7, warlord: 6, taowu: 12,
   shake: 0.6, mimic: 4, staff: 4.5, hubert: 8, ember: 14,
   daydream: 9, gaze: 5, slice: 7, green: 6, cradle: 6, clone: 12, leak: 30,
+  smile6: 6, doctor6: 11, cold6: 13, teacher6: 16, m6: 15, plush6: 36,   // 第六關（world6.js）
 };
 const MONSTER_NAME = {
   shadow: '黑影', fast: '衣櫃怪', blob: '黑球', stick: '火柴人', balloon: '紅氣球', flower: '眼球花', woman: '血淚女', momo: '鳥腳女', crawler: '爬行女', clown: '小丑', tall: '它',
@@ -821,8 +829,9 @@ const MONSTER_NAME = {
   kronos: '克羅諾斯・蕈裂', tyrant: '熔岩暴君', warlord: '墮落戰神', taowu: '檮杌・九瞳',
   shake: '葵氏奶昔', mimic: '紅涎偽人', staff: 'SCP-3008-2', hubert: 'Hubert', ember: '燼皇',
   cradle: '搖籃囈語', leak: '記憶洩漏源', daydream: '白日夢', slice: '夢境切片', gaze: '404視線', green: '綠溫室', clone: '複製人',   // 第五世界（world5.js）
+  smile6: '微笑傳染病', doctor6: '沸騰醫生', cold6: '冷頭怪物', teacher6: '老師', m6: '實驗體 M-6', plush6: '黑化布偶',   // 第六關（world6.js）
 };
-const BOSSES = ['woman', 'momo', 'crawler', 'clown', 'tall', 'snail', 'girl', 'tyrant', 'warlord', 'taowu', 'mimic', 'hubert', 'ember', 'daydream', 'slice', 'green', 'cradle', 'clone', 'leak'];
+const BOSSES = ['woman', 'momo', 'crawler', 'clown', 'tall', 'snail', 'girl', 'tyrant', 'warlord', 'taowu', 'mimic', 'hubert', 'ember', 'daydream', 'slice', 'green', 'cradle', 'clone', 'leak', 'smile6', 'doctor6', 'cold6', 'teacher6', 'm6', 'plush6'];
 // 長在地上的植物怪（眼球花、向日葵眼、千眼菇）放在 G.flowers，用 ptype 分種類
 const plantKind = t => (t.ptype === 'sunflower' ? 'sunflower' : t.ptype === 'shroom' ? 'shroom' : 'flower');
 const kindOf = t => t.kind || plantKind(t);
@@ -844,6 +853,7 @@ function hurtMonster(t, dmg, src = 'flash') {
   if (t.dead || !(t.hp > 0)) return;
   if (t.rm) { NetMon.hit(t, dmg, src); return; }   // 朋友算的怪物：傷害交給朋友扣（netmon.js）
   if (t.kind && (GRADE3[t.kind] || GRADE4[t.kind] || GRADE5[t.kind])) { dmg *= monsterDmgMult(t, src); if (dmg <= 0) return; }
+  if (t.kind && GRADE6[t.kind]) dmg *= monsterDmgMult6(t, src);   // 第六關（world6.js）
   t.hp -= dmg * (kindOf(t) === 'tall' ? 0.5 : 1); // 「它」很耐打
   t.hitT = 0.3;
   if (t.hp <= 0) defeatMonster(t);
@@ -898,6 +908,7 @@ function killCredit(t) {
     sunflower: '🌻 向日葵眼枯萎了。', shroom: '🍄 千眼菇被打爛了！', grass: '🌿 草叢人被打倒了！', snail: '🐌 大嘴觸角蟲被打倒了！', girl: '👧 眼花女孩消散了！',
     kronos: '🍄 蕈裂的蘑菇傘碎了！掉了 2 塊木炭。', tyrant: '🪨 熔岩暴君碎成了一堆石頭！', warlord: '⚔️ 墮落戰神倒下了，斗篷散落一地。', taowu: '👁️ 你打倒了檮杌・九瞳！',
     daydream: '☁️ 白日夢散成一片霧，消失了。', gaze: '📺 404視線閃了一下，變成一片雜訊不見了。', slice: '🐚 夢境切片的殼闔上了，沉進泥巴裡。', green: '🫛 綠溫室枯萎了，四張臉都睡得更沉了。', cradle: '👶 搖籃囈語的翅膀垂了下來，掉在草地上。', clone: '👥 複製人的六顆頭一起閉上了眼睛……', leak: '🧠 你打倒了記憶洩漏源！發光的記憶全部散開了。',
+    smile6: '🙂 微笑傳染病的笑聲停了，像洩了氣的球一樣癟下去。', doctor6: '♨️ 沸騰醫生冷掉了，變成一攤黑水。', cold6: '🦙 冷頭怪物倒下了，地上的霜慢慢化掉。', teacher6: '👨‍🏫 「下——課——」老師倒下了。', m6: '🐀 實驗體 M-6 縮回黑暗裡，不見了。', plush6: '🧸 黑化布偶癱在地上，變回一件舊布偶裝。',
     shake: '🥛 葵氏奶昔破掉了。', mimic: '🩸 紅涎偽人倒下了……那個聲音不再叫你了。', staff: '👔 店員倒下了，名牌掉在地上。', hubert: '🕷️ Hubert 翻過來倒下了，八隻腳縮成一團！', ember: '👑 你打倒了燼皇！火燼熄滅了。',
   }[kind];
   if (msg && (BOSSES.includes(kind) || !G.ev['kill_' + kind])) { G.ev['kill_' + kind] = 1; toast(`${msg}（Lv.${t.lv}）`, 'good'); }
@@ -933,6 +944,7 @@ function spawnEnemy(kind, at) {
   if (kind === 'ember') Object.assign(e, { cd: 0, rainT: 8, rain: 0, vineT: 0, kneel: 0, haloT: 0, haloLit: false, face: 0 });
   // 第五世界的新怪物（js/world5.js）
   if (GRADE5[kind]) Object.assign(e, { cd: 2, face: 0, seen: false, shut: 0, snap: 0, bite: 0, dive: 0, back: 0 });
+  if (GRADE6[kind]) Object.assign(e, { cd: 2, face: 0, seen: false, flashed: 0 });   // 第六關的新怪物（js/world6.js）
   G.enemies.push(e);
   return e;
 }
@@ -1609,6 +1621,7 @@ const SPECIAL_AI = {
   kronos: updateKronos, tyrant: updateTyrant, warlord: updateWarlord, taowu: updateTaowu,   // 第三世界（js/world3.js）
   staff: updateStaff, shake: updateShake, mimic: updateMimic, hubert: updateHubert, ember: updateEmber,   // 第四世界（js/world4.js）
   daydream: updateDaydream5, gaze: updateGaze5, slice: updateSlice5, green: updateGreen5, cradle: updateCradle5, clone: updateClone5, leak: updateLeak5,   // 第五世界（js/world5.js）
+  smile6: updateSmile6, doctor6: updateDoctor6, cold6: updateCold6, teacher6: updateTeacher6, m6: updateM6, plush6: updatePlush6,   // 第六關（js/world6.js）
 };
 
 // ====================================================================
@@ -1994,7 +2007,7 @@ const thumb5 = (icon, col) => (c, S) => {
   c.font = `${S * 0.45}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(icon, S / 2, S / 2 + 4);
 };
 const BESTIARY = [
-  { name: '黑影', night: 1, grade: 'soldier', kind: 'shadow', in: [1, 2, 3, 5], draw: thumbShadow('#ff3344'), desc: '到處追你，燈光也擋不住牠。手電筒照著牠會一直扣血，平底鍋一敲就散掉。' },
+  { name: '黑影', night: 1, grade: 'soldier', kind: 'shadow', in: [1, 2, 3, 5, 6], draw: thumbShadow('#ff3344'), desc: '到處追你，燈光也擋不住牠。手電筒照著牠會一直扣血，平底鍋一敲就散掉。' },
   { name: '火柴人', night: INTRO.stick, grade: 'soldier', kind: 'stick', in: [1, 2, 3], draw: thumbStick, desc: '會穿牆，一邊吹口哨一邊朝你揮手走過來，走得很慢。紙做的身體被手電筒照到就會燒起來。' },
   { name: '衣櫃怪', night: 2, grade: 'runner', kind: 'fast', draw: thumbShadow('#ffd23a', true), in: [1, 3], desc: '衣櫃晃動時沒去按住 E 壓住門，就會衝出來，速度很快。' },
   { name: '黑球', night: INTRO.blob, grade: 'runner', kind: 'blob', in: [1, 2, 3, 4, 5], draw: thumbBlob, desc: '不追你，專門去吃燈，每吃一次燈泡降一級，特殊燈泡會直接被吃掉。用手電筒照牠、用彈弓打牠。' },
@@ -2004,7 +2017,7 @@ const BESTIARY = [
   { name: '爬行女', night: INTRO.tv, grade: 'general', kind: 'crawler', draw: drawCrawlerFace, in: [1], desc: '客廳的電視自己打開後，不快點關掉，她就會從螢幕裡爬出來。關掉電視或把她打倒都可以。' },
   { name: '鳥腳女', night: INTRO.momo, grade: 'fierce', kind: 'momo', draw: drawMomoFace, desc: '眼睛不好，靠聲音找你，一跳一跳地追過來。別奔跑，輕輕推搖桿慢慢走。鞭炮很吵會把她引過去！手電筒照到她的眼鏡會讓她暫時看不見。' },
   { name: '它', night: INTRO.tall, grade: 'king', kind: 'tall', draw: thumbTall, desc: '高大又非常耐打，手電筒和武器對它只有一半效果。靠聖水槍、鞭炮、天使和火球一起對付它。' },
-  // 第二世界：夢核花園
+  // 第二世界：家的花園
   { world: 2, in: [2, 4], name: '向日葵眼', night: INTRO2.sunflower, grade: 'soldier', flower: 'sunflower', draw: thumbSunflower, desc: '長在地上不會動，會轉向最亮的光。你開著手電筒被它看到，它就會盯著你、往你腳邊吐種子。關掉手電筒走過去打它或按住 E 拔掉；種子吐過來時跳起來就打不到。' },
   { world: 2, in: [2, 4], name: '千眼菇', night: INTRO2.shroom, grade: 'runner', flower: 'shroom', draw: thumbShroom, desc: '長滿眼睛的大蘑菇，不會動，四面八方都看得到。靠近它會撒孢子，理智掉很快、畫面變得暈暈的。用手電筒照它，眼睛就會閉起來。每天早上旁邊會再長出一朵小的，要趕快打掉！' },
   { world: 2, in: [2, 4], name: '草叢人', night: INTRO2.grass, grade: 'runner', kind: 'grass', draw: thumbGrass, desc: '躲在草裡移動，只看得到一叢草在晃。靠近時會突然撲出來抓你的腳：撲過來的瞬間跳起來就抓不到；被抓住就連按「跳」5 下掙脫。用手電筒照晃動的草叢可以把牠逼出來。' },
@@ -2029,6 +2042,13 @@ const BESTIARY = [
   { world: 5, in: [5], name: '搖籃囈語', grade: 'judge', night: INTRO5.cradle, kind: 'cradle', draw: thumb5('👶', '#e0d070'), desc: '一顆比人還大的嬰兒頭，後腦勺長著四片蛾翅膀，翅膀上九顆眼睛流著血淚。牠飛在空中（牆擋不住），在你頭上繞圈，每 6 秒咯咯笑一聲就俯衝下來撞你。被牠的眼睛盯著理智會掉；手電筒照牠，牠就會退開。' },
   { world: 5, in: [5], name: '複製人', grade: 'rakshasa', night: INTRO5.clone, kind: 'clone', draw: thumb5('👥', '#c8909c'), desc: '8 到 10 公尺高、粉紫色的一大團肉，上面擠著六顆一模一樣的男人的頭。爬得很慢，但牆擋不住牠（一下就壓壞），被碰到會扣很多血、被推開。很耐打，用手電筒和武器慢慢磨。' },
   { world: 5, in: [5], name: '記憶洩漏源', grade: 'fengdu', night: INTRO5.leak, kind: 'leak', draw: thumb5('🧠', '#a8a29a'), desc: '第五世界的大魔王，第一隻酆都級的鬼，最後一夜一定會來。20 到 30 公尺高、像山一樣大的灰白嬰兒頭，左下方裂開一個洞，洞裡塞滿黑頭髮、一隻眼睛盯著你。牠在遠處的霧裡不會動，每 5 秒放出一點一點發光的「記憶」追著你：用手電筒把它們照散！' },
+  // 第六關：褪色遊園（照設計師第九次紙條 IMG_7620：微笑傳染病和沸騰醫生酆都、冷頭怪物閻羅、老師和實驗體 M-6 域主、黑化布偶主宰）
+  { world: 6, in: [6], name: '微笑傳染病', grade: 'fengdu', night: INTRO6.smile6, kind: 'smile6', draw: thumb5('🙂', '#7d9a5c'), desc: '一顆綠色的大圓頭，兩個黑黑的眼窩、一張咧到耳朵的大嘴和一排黃牙，底下四根細細的綠腳。跑得很快，一陣一陣地衝。被牠碰到會被「傳染」：15 秒內理智一直掉、嘴角自己翹起來；吃繃帶、醫療包或神仙藥草馬上就好。' },
+  { world: 6, in: [6], name: '沸騰醫生', grade: 'fengdu', night: INTRO6.doctor6, kind: 'doctor6', draw: thumb5('♨️', '#9a2c20'), desc: '一條又粗又長、焦黑的身體直直立著，尾巴拖在後面的地上，頂著一顆燒紅、冒泡的頭和一張黑色的笑臉。滑得很慢，但身邊 3 公尺的蒸氣會一直燙你，還會吐滾燙的泡泡（跳起來、躲到方塊後面）。牠是「醫生」：身邊的怪物會慢慢補血，所以要先打牠。手電筒不太有用。' },
+  { world: 6, in: [6], name: '冷頭怪物', grade: 'yama', night: INTRO6.cold6, kind: 'cold6', draw: thumb5('🦙', '#c98a94'), desc: '粉紅色、像駱馬的四腳獸，長長的紅脖子上一顆深紅色的頭、黑色的笑臉。牠身邊 6 公尺很冷：體溫一直掉、腳也跑不快（火焰辣椒、濃郁咖啡可以暖回來）。每隔幾秒會把頭低下來、衝過來撞人：看到牠低頭就往旁邊閃。' },
+  { world: 6, in: [6], name: '老師', grade: 'lord', night: INTRO6.teacher6, kind: 'teacher6', draw: thumb5('👨‍🏫', '#a9bf52'), desc: '第一隻域主級的鬼。胖胖的光頭、頭頂幾根亂翹的頭髮、黑眼圈的大眼睛和紅嘴唇，綠色長袖、藍褲子。牠看不太到，是用聽的：你跑、跳、拍照的聲音越大牠走得越快；蹲下來或站著不動，牠就不知道你在哪。被抓到會挨一巴掌，很痛。相機的閃光會讓牠愣一下。' },
+  { world: 6, in: [6], name: '實驗體 M-6', grade: 'lord', night: INTRO6.m6, kind: 'm6', draw: thumb5('🐀', '#3a3638'), desc: '域主級。又黑又瘦、長手長腳的人形，一張佔了半個頭的大嘴和兩排尖牙，兩片破破的耳朵，腰上一塊紅色的破布。牠會趁你沒看牠的時候換位置，看到你、離你 4 到 6 公尺就撲過來：看到牠蹲下，馬上往旁邊閃。' },
+  { world: 6, in: [6], name: '黑化布偶', grade: 'ruler', night: INTRO6.plush6, kind: 'plush6', draw: thumb5('🧸', '#6a3f96'), desc: '第六關的大魔王，第一隻主宰級的鬼，最後一夜一定會來。2.7 公尺高、細細長長的紫色舊布偶，白色的臉上兩個流著血的黑眼窩、張到最大的黑嘴。你看著牠，牠就一動也不動（理智會掉）；一轉頭牠就衝過來抱住你，一直扣血。打牠、或用相機的閃光讓牠鬆手：被閃光閃到牠會僵住 2 秒，這時候打牠比較痛。' },
 ];
 // 這隻怪物會在哪些世界出現（圖鑑分頁用）
 const monsterWorlds = m => m.in || [1, 2, 3, 4];
@@ -2080,6 +2100,7 @@ function showBookPage(w) {
     if (!monsterWorlds(m).includes(w)) continue;
     const card = document.createElement('div'), gr = GRADES[m.grade] || GRADES.soldier;
     card.className = 'card g-' + m.grade;
+    const frame = gradeFrame(m.grade).split(' ').filter(c => c.startsWith('gf'));   // 域主以上：照設計圖的邊框（style.css 的 .gf-*）
     card.style.setProperty('--gc', gr.color);   // 邊框和等級標籤的顏色（閻羅、酆都級用 CSS 動畫閃）
     let pic;
     if (!seen.has(bookKey(m))) {
@@ -2098,12 +2119,15 @@ function showBookPage(w) {
     const info = document.createElement('div');
     const when = (m.world || 1) === w ? `第 ${m.night} 夜起` : w === 4 && m.world === 2 ? '紅月才來' : '第 1 夜起';
     info.innerHTML = `<h4>${m.name}<span class="night grade">${gr.name}級</span><span class="night">${when}</span></h4><p>${m.desc}</p>`;
+    if (frame.length) pic.classList.add(...frame);
     card.append(pic, info);
     list.appendChild(card);
   }
   if (live) Renderer.book.show(items);
   $('bookUnseen').classList.toggle('hidden', !list.querySelector('.card.unseen'));
-  $('bookNote').textContent = w === 5
+  $('bookNote').textContent = w === 6
+    ? '第六關的怪物比酆都還高級：微笑傳染病和沸騰醫生是酆都級，冷頭怪物是閻羅級，老師和實驗體 M-6 是域主級，最後一夜的黑化布偶是第一隻主宰級的鬼。用相機拍下牠們，白天拿去跟人形模特兒換錢：越高級、拍得越清楚越值錢。晚上一直會有第一世界的黑影。'
+    : w === 5
     ? '第五世界的怪物都是夢裡的東西：白日夢是鬼將級，404視線和夢境切片是鬼王級，綠溫室和搖籃囈語是判官級，複製人是羅剎級，最後一夜的記憶洩漏源是第一隻酆都級的鬼。晚上一直會有第一世界的黑影，黑球、血淚女、小丑也會來。'
     : w === 4
     ? '第四世界的店員 SCP-3008-2 每晚都會出來（鬼王級），葵氏奶昔是鬼差級、紅涎偽人是鬼將級、Hubert 是判官級，最後一夜的燼皇是第一隻閻羅級的鬼。第一世界的黑球、血淚女、小丑、鳥腳女、「它」和第三世界的蕈裂、熔岩暴君、墮落戰神也會來；紅月的晚上第二世界的怪物都會出現（黑影、火柴人、衣櫃怪、爬行女和檮杌不會來）。'
@@ -2117,7 +2141,7 @@ function showBookPage(w) {
   if (legend && !legend.children.length) {
     for (const k of GRADE_ORDER) {
       const g = GRADES[k], el = document.createElement('span');
-      el.className = 'gtag g-' + k; el.style.setProperty('--gc', g.color); el.textContent = g.name;
+      el.className = 'gtag g-' + k + (g.frame ? ' gf gf-' + g.frame : ''); el.style.setProperty('--gc', g.color); el.textContent = g.name;
       legend.appendChild(el);
     }
   }
@@ -2162,7 +2186,7 @@ function angelHome(o) { const b = bulbPos(o); return { x: b.x, y: b.y, h: b.h - 
 const targetAlive = t => !t.dead && (t.kind ? G.enemies.includes(t) : G.flowers.includes(t));
 function targetH(t) {
   if (!t.kind) return t.ptype === 'shroom' ? 1.45 : t.ptype === 'sunflower' ? 1.38 : 1.28;
-  return { tall: 2.2, blob: t.h || 0.4, balloon: 1.75, crawler: 0.5, snail: 0.6, grass: t.hidden ? 0.3 : 1.45, girl: 1.35, kronos: 1.0, tyrant: 1.6, warlord: 1.5, taowu: 1.3, shake: 0.25, mimic: 1.3, staff: 1.6, hubert: 1.2, ember: 1.9 }[t.kind] || 1.3;
+  return { tall: 2.2, blob: t.h || 0.4, balloon: 1.75, crawler: 0.5, snail: 0.6, grass: t.hidden ? 0.3 : 1.45, girl: 1.35, kronos: 1.0, tyrant: 1.6, warlord: 1.5, taowu: 1.3, shake: 0.25, mimic: 1.3, staff: 1.6, hubert: 1.2, ember: 1.9, smile6: 1.7, doctor6: 2.0, cold6: 1.5, teacher6: 1.5, m6: 1.7, plush6: 2.0 }[t.kind] || 1.3;
 }
 // 找範圍內最近、而且看得到的怪物（天使和火球共用）
 function findTarget(x, y, range, skip) {
@@ -2505,7 +2529,8 @@ function dropLoot(x, y, lv = 1) {
   if (!inMap(tx, ty) || isSolid(tx, ty)) return;
   const r = Math.random();
   let id = 'coin', n = 1 + Math.floor(lv / 3);
-  if (r > 0.55) {
+  if (r > 0.55 && isW6()) { n = 1; id = r < 0.7 ? 'battery' : r < 0.82 ? 'film6' : r < 0.92 ? pick(['toast6', 'cheese6', 'popcorn6', 'cotton6', 'apple5']) : r < 0.97 ? 'bulb' + Math.min(NORMAL_MAX, rollTier(1 + lv * 0.3, G.day)) : 'key'; }   // 第六關只掉設計師訂的東西
+  else if (r > 0.55) {
     n = 1;
     if (r < (isW3() ? 0.72 : 0.65)) id = 'battery';
     else if (r < 0.77) id = pick(['snack', 'canned', 'cocoa', 'chocolate', 'milk']);
@@ -2588,13 +2613,14 @@ function missingWeapons() {
 }
 function openTreasure() {
   const coins = randi(3, 6), r = Math.random(), miss = missingWeapons();
-  const b = r < 0.25 && !isW4() ? 'key' : r < 0.55 && miss.length ? pick(miss) : 'bulb' + Math.min(NORMAL_MAX, rollTier(2, G.day) + 1);
+  const b = isW6() ? (r < 0.3 ? 'key' : r < 0.55 ? 'film6' : 'bulb' + Math.min(NORMAL_MAX, rollTier(2, G.day) + 1)) : r < 0.25 && !isW4() ? 'key' : r < 0.55 && miss.length ? pick(miss) : 'bulb' + Math.min(NORMAL_MAX, rollTier(2, G.day) + 1);
   addCoins(coins);
   const got = gainItem(b);
   Sound.play('win');
   showReward('⭐ 找到今天的寶藏星星了！', '', [...got, ['coin', coins]]);
 }
 function makeStock() {
+  if (isW6()) { makeStock6(); return; }   // 第六關：人形模特兒只賣設計師訂的東西（world6.js）
   const d = G.day;
   const tiers = [...new Set([Math.min(FIRE_TIER, rollTier(1, d) + 1), Math.min(NORMAL_MAX, rollTier(2, d) + 2), pick([ANGEL_TIER, SLIME_TIER, STAR_TIER, HEAL_TIER])])];
   const miss = missingWeapons(), ammo = pick(['marble', 'holywater', 'firecracker', 'salt']);
@@ -2707,6 +2733,7 @@ function openGacha() {
   });
 }
 function openShop() {
+  if (isW6()) { openShop6(); return; }   // 第六關：人形模特兒（賣照片、買東西，world6.js）
   openModal('🛒 神秘商人', () => {
     const noKey = chestsAllOpen();
     const cards = G.stock.map((s, i) => {
@@ -2773,6 +2800,7 @@ function openModal(title, render, onAct, closeLabel = '離開') {
 function refreshModal() {
   $('mBody').innerHTML = modalRender();
   $('mCoins').textContent = G.coins || 0;
+  $('mCoinIco').innerHTML = coinIcon();
 }
 function closeModal() {
   $('modal').classList.add('hidden');
@@ -2815,7 +2843,7 @@ function startNight() {
   if (G.treasure) { G.treasure = null; toast('⭐ 今天的寶藏星星消失了……明天再找吧。'); }
   // 第 6 夜和最後一夜：第一世界是血月，第二世界是萬物甦醒（一樣怪物更多、等級更高）；第三世界只有第 6 夜是紅月
   // 第四世界：第 5、11 夜紅月
-  ev.schedule = []; ev.blood = isW5() ? RED_MOON_W5.includes(night) || !!G.forceRed : w4 ? RED_MOON_W4.includes(night) || !!G.forceRed : w3 ? night === RED_MOON_NIGHT : night % 6 === 0;
+  ev.schedule = []; ev.blood = isW6() ? RED_MOON_W6.includes(night) || !!G.forceRed : isW5() ? RED_MOON_W5.includes(night) || !!G.forceRed : w4 ? RED_MOON_W4.includes(night) || !!G.forceRed : w3 ? night === RED_MOON_NIGHT : night % 6 === 0;
   const add = (type, a, b) => ev.schedule.push({ type, at: rand(a, b) });
   const hz = D().hazard;
   // 第二、三世界：第一世界的怪物大家都認識了，第 1 夜就可能出現（機率低一點，讓新怪物當主角）
@@ -2875,10 +2903,10 @@ function startNight() {
   }
   const special = w3 || w4 ? '🩸 紅月' : w2 ? '🌸 萬物甦醒' : '🩸 血月之夜';
   if (night === LAST_NIGHT) showBig('最後一夜', `${special}：撐到天亮就贏了！`);
-  else showBig(`第 ${night} 夜`, ev.blood ? (w2 ? '🌸 萬物甦醒：花園裡的一切都醒過來了……' : isW5() ? '🩸 紅月：夢裡的東西全部醒過來了' : w4 ? '🩸 紅月：地上長出了草，第二世界的怪物也來了' : '🩸 血月之夜：怪物更多、等級更高') : w4 ? (G.cold ? '❄️ 寒寂之境：待在家裡，顧好火爐' : '燈熄了。躲在家裡，或出去做你想做的事') : w3 ? (G.cold ? '❄️ 寒寂之境：顧好火爐，別讓體溫歸零' : '顧好火爐，別讓列車停下來') : '拿好手電筒');
+  else showBig(`第 ${night} 夜`, ev.blood ? (w2 ? '🌸 萬物甦醒：花園裡的一切都醒過來了……' : isW6() ? '🩸 紅月：遊樂園裡的東西全部醒過來了' : isW5() ? '🩸 紅月：夢裡的東西全部醒過來了' : w4 ? '🩸 紅月：地上長出了草，第二世界的怪物也來了' : '🩸 血月之夜：怪物更多、等級更高') : isW6() ? (G.cold ? '❄️ 寂寒：靠近亮著的燈，別讓體溫歸零' : '躲好，或拿著相機出去拍') : w4 ? (G.cold ? '❄️ 寒寂之境：待在家裡，顧好火爐' : '燈熄了。躲在家裡，或出去做你想做的事') : w3 ? (G.cold ? '❄️ 寒寂之境：顧好火爐，別讓體溫歸零' : '顧好火爐，別讓列車停下來') : '拿好手電筒');
   Sound.play(ev.blood && w2 ? 'awaken' : 'dusk');
   if (night === 1) toast(w4 ? '🌙 夜晚來了。燈光擋不住怪物，但待在亮處理智不會掉；待在自己蓋的家裡比較安全。按 F 開手電筒！' : '🌙 夜晚來了。燈光擋不住怪物，但待在亮處理智不會掉。按 F 開手電筒，照著怪物可以扣牠的血！', 'warn');
-  if ((w2 || w3 || w4 || night > 1) && Object.values(isW5() ? INTRO5 : w4 ? INTRO4 : w3 ? INTRO3 : w2 ? INTRO2 : INTRO).includes(night)) toast('📖 今晚會有新的怪物出現……可以先去「生物圖鑑」看看怎麼對付牠們。', 'warn');
+  if ((w2 || w3 || w4 || night > 1) && Object.values(isW6() ? INTRO6 : isW5() ? INTRO5 : w4 ? INTRO4 : w3 ? INTRO3 : w2 ? INTRO2 : INTRO).includes(night)) toast('📖 今晚會有新的怪物出現……可以先去「生物圖鑑」看看怎麼對付牠們。', 'warn');
 }
 // 第二、三世界同一時間最多 3 隻大怪物，免得太擠（跟朋友一起玩時朋友的也算，每多一個朋友多 1 隻）
 const bossFull = () => curWorld >= 2 && G.enemies.filter(e => BOSSES.includes(e.kind)).length >= 3 + NetMon.friendsHere();
@@ -2903,10 +2931,10 @@ function startDay(d) {
   showBig(`第 ${d} 天`, d === LAST_NIGHT ? '今晚是最後一夜！' : `你撐過了第 ${d - 1} 夜，還剩 ${LAST_NIGHT - d + 1} 夜`);
   Sound.play('dawn');
   saveGame();
-  toast(`${isGuest() ? '☀️ 天亮了' : '💾 已自動存檔'}，${isW5() ? '樹上和花上' : isW4() ? '賣場的貨架和板材堆' : isW3() ? '車站和列車上' : isW2() ? '箱子和籃子' : '櫃子'}裡的物資也刷新了。`, 'good');
+  toast(`${isGuest() ? '☀️ 天亮了' : '💾 已自動存檔'}，${isW6() ? '攤位和紙箱' : isW5() ? '樹上和花上' : isW4() ? '賣場的貨架和板材堆' : isW3() ? '車站和列車上' : isW2() ? '箱子和籃子' : '櫃子'}裡的物資也刷新了。`, 'good');
   if (G.gift) toast(isW4() ? `🎁 ${G.home ? '你家' : '你旁邊'}有一份早晨禮物！` : isW3() ? `🎁 ${RN('engine')}的火爐旁邊（丟木炭的地方）有一份早晨禮物！` : `🎁 ${FURN_BY_ID.bed && FURN_BY_ID.bed.room ? FURN_BY_ID.bed.room.name : RN('bedroom')}的床邊有一份早晨禮物！`, 'good');
   if (G.treasure) toast(`⭐ 今天的寶藏星星藏在「${G.treasure.room}」，快去找！`, 'good');
-  if (isW4()) toast(`🛒 神秘店員今天在${isW5() ? '草原' : '賣場'}的某個角落……要自己去找，仔細聽鈴鐺的聲音。`);
+  if (isW4() && !isW6()) toast(`🛒 神秘店員今天在${isW5() ? '草原' : '賣場'}的某個角落……要自己去找，仔細聽鈴鐺的聲音。`);
 }
 function triggerEvent(type) {
   const ev = G.ev;
@@ -2977,7 +3005,8 @@ function triggerEvent(type) {
     case 'tender': tenderRaid(); break;   // 第三世界：煤水車被撬開
     case 'kronos': case 'tyrant': case 'warlord': case 'taowu': spawnW3Monster(type); break;
     case 'shake': case 'mimic': case 'hubert': case 'ember': spawnW4Monster(type); break;   // 第四世界（world4.js）
-    case 'daydream': case 'gaze': case 'slice': case 'green': case 'cradle': case 'clone': case 'leak': spawnW5Monster(type); break;   // 第五世界（world5.js）
+    case 'daydream': case 'gaze': case 'slice': case 'green': case 'cradle': case 'clone': case 'leak': spawnW5Monster(type); break;
+    case 'smile6': case 'doctor6': case 'cold6': case 'teacher6': case 'm6': case 'plush6': spawnW6Monster(type); break;   // 第六關（world6.js）   // 第五世界（world5.js）
     case 'friend': friendCall4(); break;
     case 'awaken4': awaken4(); break;
     case 'paxturn': passengerTurn(); break;
@@ -3040,7 +3069,7 @@ function updateTime(dt) {
   const ev = G.ev;
   if (G.phase === 'day') {
     if (G.day === 1 && isW2()) {
-      if (G.t > 3 && !ev.w2tip1) { ev.w2tip1 = 1; toast('🌸 歡迎來到夢核花園！玩法一樣：白天找燈泡，晚上撐過去。'); }
+      if (G.t > 3 && !ev.w2tip1) { ev.w2tip1 = 1; toast('🌸 歡迎來到家的花園！玩法一樣：白天找燈泡，晚上撐過去。'); }
       if (G.t > 11 && !ev.w2tip2) { ev.w2tip2 = 1; toast('⤒ 新技能「跳」：按空白鍵（平板按「跳」按鈕）就能跳起來！'); }
       if (G.t > 22 && !ev.w2tip3) { ev.w2tip3 = 1; toast('💡 這裡的藍鑽、紅鑽、紫鑽燈泡，變成了花、樹、水燈泡。'); }
       if (G.t > 34 && !ev.tipPan && !G.inv.pan) { ev.tipPan = 1; toast(`🍳 ${RN('kitchen')}的野餐箱裡好像有一個平底鍋，可以拿來打怪物！`); }
@@ -3166,7 +3195,7 @@ function updatePlayer(dt) {
   if (moving && G.dizzy > 0.05) str += Math.sin(G.time * 2.1) * 0.55 * G.dizzy;
   const w4 = isW4();
   // 第四世界：🏃 開著就一直跑；⬇ 蹲下的時候不能跑
-  const sprint = (keys.shift || Math.hypot(joy.x, joy.y) > 0.92 || (w4 && p.autoRun)) && moving && p.stam > 1 && !(w4 && p.crouch);
+  const sprint = (keys.shift || Math.hypot(joy.x, joy.y) > 0.92 || (w4 && p.autoRun) || isW6()) && moving && p.stam > 1 && !(w4 && p.crouch);
   const sneakKey = keys.c && !w4;   // 第四世界的 C 是切換蹲下
   // 踩到大嘴觸角蟲的黏液會變慢（跳起來就沒事）
   const sticky = p.z < 0.08 && onTrail(p.x, p.y);
@@ -3419,7 +3448,7 @@ function getTarget() {
   }
   if (merchantHere()) {
     const md = Math.hypot(MERCHANT_POS.x - p.x, MERCHANT_POS.y - p.y);
-    if (md < 1.7 && (lookAngle(MERCHANT_POS.x, MERCHANT_POS.y) < 1.0 || md < 0.7)) cands.push({ d: md - 0.4, id: 'merchant', label: '跟神秘商人買東西', hold: 0, action: openShop });
+    if (md < 1.7 && (lookAngle(MERCHANT_POS.x, MERCHANT_POS.y) < 1.0 || md < 0.7)) cands.push({ d: md - 0.4, id: 'merchant', label: isW6() ? '人形模特兒：賣照片、買東西' : '跟神秘商人買東西', hold: 0, action: openShop });
   }
   if (G.gift) {
     const gd = Math.hypot(GIFT_POS.x - p.x, GIFT_POS.y - p.y);
@@ -3553,6 +3582,9 @@ function useSelected() {
     }
     case 'charm': toast('📿 護身符帶在身上就有效，被怪物抓到只扣一半的血。'); break;
     case 'bath5': useBath5(); break;
+    case 'plank': unstow4(id); break;
+    case 'use6': use6(id); break;   // 第六關的東西：神仙藥草、閃光燈泡、能量飲料、彩色蘑菇（world6.js）
+    case 'film6': loadFilm6(); toast(isW6() ? '🎞️ 膠卷會自動裝進相機。按相機拍照，一張用 1 張。' : '🎞️ 膠卷是褪色遊園（第六關）的相機用的。'); break;   // 收在書包裡的板子、門：拿到手上（world4.js）
     case 'block': placeBlock5(it.tier); break;   // 第五世界：把方塊放在你看著的地方（world5.js）   // 第五世界：沐浴球丟進水裡（world5.js）
     case 'tool5': toast('🎣 釣竿帶在身上就有效：走到水邊看著水按住 E 釣魚，快一倍。'); break;
     case 'fuel': {
@@ -3866,7 +3898,7 @@ function bulbPos(o) {
 // ====================================================================
 // 結束
 // ====================================================================
-const WORLD_PREFIX = () => (isW5() ? '第五世界・' : isW4() ? '第四世界・' : isW3() ? '第三世界・' : isW2() ? '第二世界・' : '');
+const WORLD_PREFIX = () => (isW6() ? '第六關・' : isW5() ? '第五世界・' : isW4() ? '第四世界・' : isW3() ? '第三世界・' : isW2() ? '第二世界・' : '');
 // 設計師第八次紙條：死掉時的畫面——灰色的背景，寫「生存 ? 天 ? 秒、第 ? 關」「死掉第 ? 次（一起玩的晚上：+5 秒）」，下面放打倒你的怪物的照片。
 // 自己玩的結束畫面（#goInfo）和一起玩時倒下的畫面（#netDownInfo）共用
 const CAUSE_PHOTO = { train: ['🚂', '列車停了'], cold: ['❄️', '寒寂之境'], acid: ['🌧️', '酸雨'], bolt: ['⚡', '閃電'] };
@@ -3893,20 +3925,39 @@ function showGameover(dead, cause) {
   if (dead) deathInfo($('goInfo'), cause, false); else $('goInfo').innerHTML = '';
   $('gameover').classList.remove('hidden');
 }
+// 設計師第九次紙條：「死掉會加 5 秒，不用整天重新」→ 自己玩也跟一起玩一樣：倒下 SOLO_DOWN_SECS 秒就在原地站起來，
+// 晚上倒下的話今晚多 NET_DIE_SECS 秒（每倒下一次再加一次）。倒著的時候時間停著（畫面是一起玩的那個「你倒下了」）
+const SOLO_DOWN_SECS = 5;
+let soloDownT = 0, soloCause = '', soloDowned = false;
 function gameOver(cause = '') {
   if (NET_OK && Net.shared) { deathInfo($('netDownInfo'), cause, true); Net.down(cause); return; }   // 跟朋友一起玩（房主也一樣）：倒下不用重來，天亮時醒過來、朋友也可以扶（net.js）
-  mode = 'over';
-  Sound.setDrone(0);
-  G.p.grabbed = null;
-  const s = readSave();
-  const title = { train: '列車被吃掉了……', cold: '你在雪裡睡著了……', acid: '你被酸雨溶掉了……', bolt: '你被閃電打中了……' }[cause] || '你倒下了……';
-  const why = { train: '火熄了，列車停在荒野裡，車外的東西擠了進來。', cold: '體溫歸零了。火爐和大白燈都能取暖。', acid: '酸雨的時候要躲到屋頂（躺平的板子）底下，或洗手間、員工專用區。', bolt: '雷暴雨的時候要躲到屋頂（躺平的板子）底下。' }[cause] || '';
-  $('goTitle').textContent = title;
-  $('goText').innerHTML = `${why ? why + '<br>' : ''}你在<b>${WORLD_PREFIX()}第 ${G.day} ${G.phase === 'night' ? '夜' : '天'}</b>倒下了。<br>搜索了 ${G.stats.searched} 次，驅散了 ${G.stats.dissolved} 個黑影。<br>最好的燈泡：${bulbName(G.stats.bestTier)}`;
-  $('btnRetry').classList.toggle('hidden', !s);
-  $('btnNextWorld').classList.add('hidden');
-  if (s) $('btnRetry').textContent = `從第 ${s.day} 天早上重來`;
-  showGameover(true, cause);
+  if (mode !== 'play') return;
+  const p = G.p;
+  deathInfo($('netDownInfo'), cause, true);
+  if (G.phase === 'night') G.t = Math.max(0, G.t - NET_DIE_SECS);
+  mode = 'down'; soloDowned = true; soloDownT = SOLO_DOWN_SECS; soloCause = cause;
+  Sound.setDrone(0); Sound.play('hurt');
+  releaseInputs();
+  if (document.pointerLockElement) document.exitPointerLock();
+  p.hp = 0; p.flash = false; p.grabbed = null; p.camDrop = 1.35; p.pitch = 0.55; p.pose = null;
+  $('netDownWhy').textContent = { train: '火熄了，列車停在荒野裡，車外的東西擠了進來。', cold: '體溫歸零了。火爐和大白燈都能取暖。', acid: '酸雨的時候要躲到屋頂（躺平的板子）底下，或洗手間、員工專用區。', bolt: '雷暴雨的時候要躲到屋頂（躺平的板子）底下。' }[cause] || '';
+  $('netDownQuit').textContent = '回主選單';
+  $('netDown').classList.remove('hidden');
+  $('bigText').classList.remove('show');
+  soloDownTick(0);
+}
+function soloDownTick(dt) {
+  soloDownT -= dt;
+  $('netDownText').textContent = `${Math.max(1, Math.ceil(soloDownT))} 秒後站起來（不用重來）`;
+  if (soloDownT > 0) return;
+  const p = G.p;
+  $('netDown').classList.add('hidden');
+  Object.assign(p, { hp: 60, san: Math.max(p.san, 60), hunger: Math.max(p.hunger, 50), temp: Math.max(p.temp || 0, 80), camDrop: 0, pitch: 0, pose: null, grabbed: null, stunT: 0, slowT: 0, vz: 0, inv: 4, hurt: 0 });
+  if (soloCause === 'train' && G.train && G.train.state === 'stopped') { G.train.state = 'starting'; G.train.t = 0; }   // 列車停下來倒下的：列車先重新開動，趕快去添燃料
+  for (const e of G.enemies) if (Math.hypot(e.x - p.x, e.y - p.y) < 2.5) e.stunT = Math.max(e.stunT || 0, 2.5);   // 身邊的怪物先愣一下，不然一站起來又倒下
+  mode = 'play'; soloDowned = false; invDirty = true;
+  lockPointer();
+  showBig('你站起來了', G.phase === 'night' ? `今晚多 ${NET_DIE_SECS} 秒` : '小心一點');
 }
 function victory() {
   // 第一世界破關：播開門動畫，走進第二世界；第二世界破關：坐上末班列車；第三世界：列車到站
@@ -3917,7 +3968,7 @@ function victory() {
 }
 
 // ====================================================================
-// 破關動畫：天亮 → 走廊盡頭的前門打開 → 走進門裡 → 第二世界：夢核花園
+// 破關動畫：天亮 → 走廊盡頭的前門打開 → 走進門裡 → 第二世界：家的花園
 // ====================================================================
 let CUT = null;
 let nextCarry = null;   // 第三世界破關後要帶進第四世界的東西（結局畫面的「走進賣場」按鈕用）
@@ -3985,7 +4036,7 @@ function updateCutscene(dt) {
       newGame(c.carry.diff, 2, c.carry);
       mode = 'cutscene';
       $('hud').classList.add('hidden');
-      cutCaption('第二世界：夢核花園', '用樹當牆、有天花板、地上開滿花的怪花園');
+      cutCaption('第二世界：家的花園', '用樹當牆、有天花板、地上開滿花的怪花園');
     }
     white = 1 - clamp((t - CUT_SWITCH) / 1.6, 0, 1);
     c.cam = { x: G.p.x, y: G.p.y, h: 0, face: G.p.face, pitch: G.p.pitch };
@@ -4073,7 +4124,7 @@ function drawMinimap() {
   }
   for (const d of DOORS) { if (d.front) continue; c.fillStyle = d.locked ? 'rgba(220,60,60,.6)' : d.closed ? 'rgba(200,170,110,.5)' : 'rgba(120,110,140,.28)'; c.fillRect(d.x, d.y, 1, 1); }
   if (isW3()) drawMinimap3(c);
-  if (isW5()) { drawMinimap5(c); drawMinimap4(c); }   // 第五世界：水、樹、橋、自己蓋的牆
+  if (isW5()) { drawMinimap5(c); drawMinimap4(c); if (isW6()) drawMinimap6(c); }   // 第五世界：水、樹、橋、自己蓋的牆
   else if (isW4()) { for (const [x, y] of wallsForWorld(4)) { c.fillStyle = 'rgba(30,26,36,.85)'; c.fillRect(x, y, 1, 1); } drawMinimap4(c); }   // 賣場的柱子和樣品間的牆、自己蓋的牆
   for (const L of G.lights) {
     c.fillStyle = rgba(L.color || (L.candle ? [255, 170, 80] : bulbRGB(L.tier)), 1);
@@ -4212,9 +4263,22 @@ function lampSVG(type) {
 }
 function itemIcon(id) {
   const it = ITEMS[id];
+  if (id === 'coin' && isW6()) return COIN6_SVG;   // 第六關的錢是雙頭羊硬幣
   if (it.kind === 'bulb') return bulbSVG(it.tier);
   if (it.kind === 'lamp') return lampSVG(it.lamp);
   return `<span>${it.icon}</span>`;
+}
+// 右手的手電筒那一格（設計師第九次紙條：右手的東西也要可以收入書包）：點一下收進書包（畫面上的手電筒不見、不能開），再點一下拿出來
+function flashSlot() {
+  const p = G.p;
+  return `<div class="slot hand rh${p.flash ? ' lit' : ''}${p.flashAway ? ' away' : ''}" data-id="@flash" title="右手：手電筒（${p.flashAway ? '收在書包裡' : p.flash ? '開著' : '關著'}）"><span class="hl">${p.flashAway ? '書包' : '右手'}</span><div class="ic"><span>🔦</span></div></div>`;
+}
+function stowFlash() {
+  const p = G.p;
+  p.flashAway = !p.flashAway;
+  if (p.flashAway) p.flash = false;
+  Sound.play('click'); invDirty = true;
+  if (!G.ev.flashAwayTip) { G.ev.flashAwayTip = 1; toast('🔦 手電筒收進書包了。再點一下那一格（或按手電筒）就拿出來。'); }
 }
 function renderHotbar() {
   invDirty = false;
@@ -4226,7 +4290,7 @@ function renderHotbar() {
       itemIcon(id) +
       (it.tier ? `<span class="tier">${isSpecialBulb(it.tier) ? '★' : it.tier}</span>` : '') +
       `<span class="cnt">${G.inv[id] > 1 ? G.inv[id] : ''}</span>${id === 'candle' && G.p.candleLeft !== undefined ? `<span class="tm">${Math.ceil(G.p.candleLeft)}秒</span>` : ''}</div>`;
-  }).join('') + (isW4() && G.hand ? handSlot4() : '');   // 第四世界：手上拿的那一格（✋）
+  }).join('') + flashSlot() + (isW4() && G.hand ? handSlot4() : '');   // 最後面：右手的手電筒那一格；第四世界手上拿的那一格（✋）
   const it = G.selId && ITEMS[G.selId];
   let hint = '';
   if (it) hint = { bulb: isW4() ? '[Q] 放一盞檯燈裝上去' : '[E] 裝到看著的燈座／燈具', lamp: '[Q] 放在前方', food: '[Q] 使用', battery: '[Q] 換電池', candle: '[Q] 點蠟燭', weapon: '[Q] 攻擊', charm: '帶在身上就有效' }[it.kind] || '';
@@ -4261,6 +4325,7 @@ function updateHUD() {
   if (!G.power) alerts.push(isW3() ? `⚡ 發電機跳掉了！→ ${RN('engine')}` : `⚡ 停電中！→ ${RN('laundry')}電箱`);
   if (isW3()) alerts.push(...alerts3());
   if (isW4()) alerts.push(...alerts4());
+  if (isW6() && G.w6) { if (G.w6.hug) alerts.push('🧸 黑化布偶抱住你了！打牠（Q）或拍照'); if (G.w6.infect > 0) alerts.push(`🙂 被傳染了（${Math.ceil(G.w6.infect)} 秒，吃藥就好）`); if (G.w6.bigT > 0) alerts.push('🌀 場景變大了'); if (G.p.over) alerts.push(`🌿 神仙藥草：多 ${Math.ceil(G.p.over.hp)} 血、${Math.ceil(G.p.over.san)} 理智`); }
   if (G.p.grabbed) alerts.push('🌿 草叢人抓住你的腳了！連按「跳」');
   if (G.ev.knock > 0) alerts.push('🚪 有人在敲門（別開）');
   if (G.ev.closet > 0) alerts.push(`🚪 衣櫃在晃動（${Math.ceil(G.ev.closet)} 秒）`);
@@ -4291,6 +4356,8 @@ function updateHUD() {
   const html = alerts.join('<br>');
   if ($('alert').innerHTML !== html) { $('alert').innerHTML = html; if ($('toasts').children.length) placeToasts(); }
   $('coinText').textContent = G.coins || 0;
+  { const ic = $('coinIco'), k = isW6() ? '6' : ''; if (ic.dataset.k !== k) { ic.dataset.k = k; ic.innerHTML = coinIcon(); } }   // 第六關的錢是雙頭羊硬幣
+  syncCamHud6();   // 第六關：相機按鈕、膠卷、相簿那一行（別的世界會把它們收起來，world6.js）
   setBar('hpFill', p.hp); setBar('sanFill', p.san); setBar('hungerFill', p.hunger);
   setBar('batFill', p.bat); setBar('stamFill', p.stam);
   const ft = flTier(), fe = $('flashTier');
@@ -4461,14 +4528,17 @@ addEventListener('keydown', e => {
   // 第四世界：拿著東西時 X／Y／Z 選軸、R 或 G 轉、T／B 遠近；C 蹲下（切換）、I 書包、P 記錄位置
   else if (isW4() && (code === 'KeyX' || code === 'KeyY' || code === 'KeyZ')) setAxis(code.slice(3).toLowerCase());
   else if (isW4() && (code === 'KeyG' || (code === 'KeyR' && handBig()))) rotateHand();
+  else if (isW6() && code === 'KeyV' && !handBig()) shoot6();   // 第六關：相機
   else if (isW4() && code === 'KeyV') cycleStep();
   else if (isW4() && code === 'KeyH') whistle4();
   else if (isW4() && code === 'KeyT') nudgeDist(1);
   else if (isW4() && code === 'KeyB') nudgeDist(-1);
   else if (isW4() && code === 'KeyN') toggleThick4();
   else if (isW4() && code === 'KeyL') setRoofLevel4(((bld().lvl || 0) + 1) % (ROOF_LEVELS + 1));   // 天花板放在第幾層：自動 → 1 → …… → 5
+  else if (isW6() && code === 'KeyO') openAlbum6();   // 相簿
   else if (isW4() && code === 'KeyC') toggleCrouch4();
   else if (isW4() && code === 'KeyI') openBag4();
+  else if (isW4() && code === 'KeyK') stowHand4();   // 手上的板子收進書包
   else if (isW4() && code === 'KeyP') setHome4(false);
   else if (/^Digit\d$/.test(code)) selectIndex((+code.slice(5) + 9) % 10);
 });
@@ -4481,6 +4551,7 @@ addEventListener('keyup', e => {
 });
 addEventListener('blur', pauseGame);
 function toggleFlash() {
+  if (G.p.flashAway) { G.p.flashAway = false; invDirty = true; }   // 收在書包裡：先拿出來
   if (G.p.bat <= 0) toast('🔦 手電筒沒電了，需要電池。');
   else { G.p.flash = !G.p.flash; Sound.play('click'); makeNoise(3); invDirty = true; }
 }
@@ -4579,9 +4650,13 @@ for (const el of [cv, $('touch')]) {
 addEventListener('contextmenu', e => { if (isTouch() || e.target === cv) e.preventDefault(); });
 addEventListener('selectstart', e => { if (mode === 'play') e.preventDefault(); });
 addEventListener('wheel', e => { if (mode !== 'play') return; if (isW4() && handBig()) nudgeDist(e.deltaY > 0 ? -1 : 1); else cycleSel(e.deltaY > 0 ? 1 : -1); }, { passive: true });   // 拿著東西時滾輪調遠近
+$('cam6').addEventListener('click', () => { if (G && mode === 'play' && isW6()) openAlbum6(); });   // 第六關：點相機那一行打開相簿
 $('hotbar').addEventListener('click', e => {
   const s = e.target.closest('.slot');
-  if (s && s.dataset.id && G && mode === 'play') pickSlot(s.dataset.id);
+  if (!s || !G || mode !== 'play') return;
+  if (s.dataset.id === '@flash') stowFlash();
+  else if (s.dataset.id === '@hand') stowHand4();
+  else if (s.dataset.id) pickSlot(s.dataset.id);
 });
 addEventListener('resize', resize);
 
@@ -4662,7 +4737,8 @@ $('savesList').addEventListener('click', e => {
   $('saves').classList.add('hidden');
   $('btnContinue').onclick();
 });
-$('btnStart2').onclick = () => { $('title').classList.add('hidden'); $('soon2').classList.remove('hidden'); };
+// 生存12夜2 的「開始」：新遊戲，第六關「褪色遊園」（設計師第九次紙條）
+$('btnStart2').onclick = () => { Sound.init(); pickWorld = 6; $('title').classList.add('hidden'); $('diffPick').classList.remove('hidden'); };
 $('btnSoonBack').onclick = () => { $('soon2').classList.add('hidden'); $('title').classList.remove('hidden'); };
 $('btnDex').onclick = () => { $('title').classList.add('hidden'); $('dex2').classList.remove('hidden'); };
 $('btnDexBack').onclick = () => { $('dex2').classList.add('hidden'); $('title').classList.remove('hidden'); };
@@ -4673,7 +4749,7 @@ for (const b of document.querySelectorAll('#dex2 [data-dex]')) b.onclick = () =>
 // （不改原本那一份存檔：沒有編號的舊存檔在清單裡叫 'legacy'，接著玩、再存檔的時候才會寫進編號）
 (() => { const s0 = readSave(); if (!s0) return; const id = s0.run || 'legacy'; if (!readSaves().some(r => r.id === id)) recordSave({ ...s0, run: id }, ''); })();
 function toTitle() {
-  mode = 'title';
+  mode = 'title'; soloDowned = false; $('netDown').classList.add('hidden');
   if (NET_OK) Net.onTitle();   // 先跟朋友說（客人回主選單就是離開房間；房主的房間還開著），蓋主選單的場景要一點時間，朋友那邊才會馬上看不到你的人物
   Sound.setDrone(0);
   if (document.pointerLockElement) document.exitPointerLock();
@@ -4725,7 +4801,7 @@ if (TEST_MODE) {
   for (let n = 1; n <= LAST_NIGHT; n++) { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); }
   $('testOpts').classList.remove('hidden');
 }
-$('btnDiffBack').onclick = () => { $('diffPick').classList.add('hidden'); $('worldPick').classList.remove('hidden'); };
+$('btnDiffBack').onclick = () => { $('diffPick').classList.add('hidden'); $(pickWorld === 6 ? 'title' : 'worldPick').classList.remove('hidden'); };
 // 隱藏的解鎖方法：在主選單連點版本號 5 下（舊版破關時沒有留下紀錄）
 let buildTaps = 0, buildTapT = 0;
 $('buildInfo').addEventListener('click', () => {
@@ -4829,6 +4905,7 @@ function frame(ts) {
   if (NET_OK && typeof NetShare !== 'undefined') NetShare.tick();   // 跟朋友一起玩：第一到第三世界的門、燈泡、櫃子、地上的東西……都同步（netshare.js）
   if (typeof NetRank !== 'undefined') NetRank.tick();   // 跟朋友一起玩的排行榜（netrank.js）
   if (mode === 'play') update(dt);
+  else if (mode === 'down' && soloDowned) soloDownTick(dt);   // 自己玩倒下了：5 秒後站起來
   else if (mode === 'down' && NET_OK && Net.isHost) { G.time += dt; updateTime(dt); }   // 房主倒下了：時間照樣走，大家才不會卡住
   else if (mode === 'title') { G.time += dt; for (const e of G.enemies) e.wob += dt; buildLights(); }
   else if (mode === 'cutscene') { updateCutscene(dt); if (mode === 'cutscene') buildLights(); }
@@ -4903,7 +4980,11 @@ refreshTitle();
 function testSetup(w, night, kit, q = new URLSearchParams('')) {
   night = clamp(night || 1, 1, LAST_NIGHT);
   if (night > 1) G.day = night;
-  if (kit && w >= 4) {
+  if (kit && w === 6) {
+    // 第六關：只帶設計師訂的那些東西（方塊、膠卷、鑰匙在 testStart6）
+    for (const [id, n] of [['battery', 4], ['medpack6', 2], ['bulb5', 1], ['bulb9', 1], ['flashbulb6', 3]]) addItem(id, n);
+    G.p.flashLv = 4; G.coins = 60;
+  } else if (kit && w >= 4) {
     // 第四、五世界的背包只有 16 格：只帶武器、幾顆燈泡和 4 級手電筒（板子、木柴和煤炭在 testStart4）
     for (const id of ['pan', 'slingshot']) gainItem(id);
     for (const [id, n] of [['marble', 20], ['battery', 5]]) addItem(id, n);

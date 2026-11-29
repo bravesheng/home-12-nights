@@ -5,12 +5,17 @@
 // 樹要自己砍（掉木頭方塊和木柴）、工作台打開書合成（木柴做成 1 公尺的方塊）、用方塊蓋房子（最後面「方塊」那一段）、樹上和花上長東西、池塘和河可以釣魚、
 // 扭蛋機換成沐浴球（丟進水裡洗出東西）、12 天的天氣（下雨、雷暴雨、霧、寒寂之境、紅月、酸雨）、7 隻新怪物。
 // 這個檔案在 game.js 之前載入，函式裡用到的 G、toast、move… 都是遊戲跑起來之後才呼叫。
-const isW5 = () => curWorld === 5;
+// 第六關「褪色遊園」（world6.js）用同一套戶外引擎：isW5() 在第五、六關都是 true，第六關不一樣的地方用 isW6()。
+// OMAP()：現在這一關的戶外地圖（data.js 的 W5MAP 或 W6MAP，欄位一樣：water、wet、corner、bed、zones……）；OW()：起點那些固定位置
+const isW5 = () => curWorld === 5 || curWorld === 6;
+const isW6 = () => curWorld === 6;
+const OMAP = () => (curWorld === 6 ? W6MAP : W5MAP);
+const OW = () => (curWorld === 6 ? W6 : W5);
 
 // ====================================================================
 // 水：池塘和河（data.js 的 W5MAP.water）。可以踩進去（河床比草地低，game.js 的 floorH、wading），在水裡走得慢、會濺水花
 // ====================================================================
-const isWater5 = (x, y) => isW5() && W5MAP.water.has(Math.floor(x) + ',' + Math.floor(y));
+const isWater5 = (x, y) => isW5() && OMAP().water.has(Math.floor(x) + ',' + Math.floor(y));
 // 前面或旁邊最近的水（釣魚、丟沐浴球）：回傳水格的中心，沒有就是 null
 function waterNear5(maxD = 1.8, front = true) {
   const p = G.p;
@@ -235,7 +240,7 @@ function makeFurn5(type, w, h, near) {
   for (let i = 0; i < 80; i++) {
     const rr = 1.4 + Math.sqrt(i) * 0.6, a = i * 2.4, x = Math.floor(near.x + near.w / 2 + Math.cos(a) * rr), y = Math.floor(near.y + near.h / 2 + Math.sin(a) * rr);
     let ok = true;
-    for (let yy = y; yy < y + h && ok; yy++) for (let xx = x; xx < x + w; xx++) if (!inMap(xx, yy) || tiles[yy][xx] !== 1 || furnGrid[yy][xx] || W5MAP.water.has(xx + ',' + yy) || Math.hypot(xx + 0.5 - G.p.x, yy + 0.5 - G.p.y) < 0.8) { ok = false; break; }
+    for (let yy = y; yy < y + h && ok; yy++) for (let xx = x; xx < x + w; xx++) if (!inMap(xx, yy) || tiles[yy][xx] !== 1 || furnGrid[yy][xx] || OMAP().water.has(xx + ',' + yy) || Math.hypot(xx + 0.5 - G.p.x, yy + 0.5 - G.p.y) < 0.8) { ok = false; break; }
     if (!ok) continue;
     f.x = x; f.y = y; addFurn4(f); tell();
     return f;
@@ -251,6 +256,7 @@ function makeFurn5(type, w, h, near) {
 function addTargets5(cands) {
   const p = G.p;
   blockTargets5(cands);
+  if (isW6()) { addTargets6(cands); return; }   // 第六關：沒有砍樹、釣魚、工作台，換成寶箱和遊樂園裡的東西（world6.js）
   for (const f of FURN) {
     if (f.held || f.cut) continue;
     const rd = rectDist(p.x, p.y, f);
@@ -271,6 +277,7 @@ function addTargets5(cands) {
 // 下雨不會怎樣（設計師：不會怎樣），只有雨聲；雷暴雨會打雷（閃電打在你旁邊會扣很多血，打到樹會把樹劈倒）
 // ====================================================================
 function makeWeather5() {
+  if (isW6()) return { acid: [] };   // 第六關沒有酸雨
   const acid = [];
   for (let d = 1; d <= LAST_NIGHT; d++) if (wx5(d, 'acid')) { const night = d === 10; acid.push({ day: d, night, at: Math.round(rand(50, (night ? NIGHT_SECS[5] : DAY_SECS[5]) - 120)), dur: randi(60, 90) }); }
   return { acid };
@@ -279,6 +286,7 @@ const wxOn5 = k => !!G && (wx5(G.day, k) || !!(G.force5 && G.force5.includes(k))
 const rain5 = () => (wxOn5('storm') ? 1 : wxOn5('rain') ? (G.cold ? 0.45 : 0.65) : 0);
 const fog5 = () => (wxOn5('fog') ? 1 : 0);
 function startDay5(d) {
+  if (isW6()) { startDay6(d); return; }   // 第六關（world6.js）
   if (!isGuest4()) { regrow5(); stock5(d === 1); }   // 跟朋友一起玩的客人：樹和樹上的東西照房主的（day4）
   const w = W5_WEATHER[d] || [];
   G.ev.boltT = rand(4, 9);
@@ -297,7 +305,7 @@ function updateWeather5(dt) {
   G.ev.boltT = (G.ev.boltT ?? 5) - dt;
   if (G.ev.boltT > 0) return;
   G.ev.boltT = rand(6, 14);
-  const who = pick([{ x: p.x, y: p.y, roof }, ...(net4On() ? Net.friends().filter(f => f.ingame && f.world === 5).map(f => ({ x: f.x, y: f.y, roof: sheltered4(f.x, f.y) })) : [])]);
+  const who = pick([{ x: p.x, y: p.y, roof }, ...(net4On() ? Net.friends().filter(f => f.ingame && f.world === curWorld).map(f => ({ x: f.x, y: f.y, roof: sheltered4(f.x, f.y) })) : [])]);
   const near = Math.random() < 0.18 && !who.roof, a = Math.random() * Math.PI * 2, rr = near ? rand(0.5, 2) : rand(6, 30);
   const bx = clamp(who.x + Math.cos(a) * rr, 1, MAP_W - 1), by = clamp(who.y + Math.sin(a) * rr, 1, MAP_H - 1);
   strike5(bx, by);
@@ -322,6 +330,7 @@ function strike5(bx, by) {
 }
 // 每一幀（world4.js 的 update4 會呼叫）
 function update5(dt) {
+  if (isW6()) { G.flash5 = 0; updateBubbles6(dt); update6(dt); return; }   // 第六關（world6.js）：相機、天氣、畸變天
   updateWeather5(dt);
   // 玩水：在水裡走會濺起水花、嘩啦嘩啦響
   const p = G.p;
@@ -388,15 +397,16 @@ function spawnW5Monster(kind) {
 }
 // 夢境切片住在水邊：池塘或河岸上一格空地（離你遠一點）
 function shoreSpot5() {
-  const list = [...W5MAP.water];
+  const list = [...OMAP().water];
   for (let i = 0; i < 60; i++) {
     const [x, y] = pick(list).split(',').map(Number), a = pick([[1, 0], [-1, 0], [0, 1], [0, -1]]), tx = x + a[0] * 2, ty = y + a[1] * 2;
-    if (!walkable(tx + 0.5, ty + 0.5) || W5MAP.water.has(tx + ',' + ty) || Math.hypot(tx + 0.5 - G.p.x, ty + 0.5 - G.p.y) < 12 || nearHome4(tx, ty, 7)) continue;
+    if (!walkable(tx + 0.5, ty + 0.5) || OMAP().water.has(tx + ',' + ty) || Math.hypot(tx + 0.5 - G.p.x, ty + 0.5 - G.p.y) < 12 || nearHome4(tx, ty, 7)) continue;
     return { x: tx + 0.5, y: ty + 0.5 };
   }
   return null;
 }
 function scheduleNight5(add, again, night, n, hz) {
+  if (isW6()) { scheduleNight6(add, again, night); return; }
   const blood = G.ev.blood, P = { daydream: 0.4, gaze: 0.65, slice: 0.5, green: 0.35, cradle: 0.4, clone: 0.28 };
   for (const [k, p] of Object.entries(P)) {
     if (night === INTRO5[k]) add(k, 25, 55);
@@ -422,6 +432,7 @@ function updateSpawns5(dt) {
   spawnEnemy('shadow');
 }
 function startNight5() {
+  if (isW6()) { startNight6(); return; }
   Sound.play('dusk');
   toast('🌙 天黑了。白霧變成了灰色……夢裡的東西醒過來了。', 'warn');
 }
@@ -654,6 +665,7 @@ function net5Apply(d) {
 // 破關：第 12 夜天亮了，白霧散開，草原上的花一朵一朵開了
 // ====================================================================
 function endVictory5() {
+  if (isW6()) { endVictory6(); return; }
   $('goTitle').textContent = '🌫️ 你在世界夾層撐過了 12 夜';
   $('goText').innerHTML = `天亮了，草原上的白霧慢慢散開，花一朵一朵開了。<br>夢裡的東西都睡著了……你也終於可以醒過來了。<br>你在第五世界撐過了 ${LAST_NIGHT} 夜！搜索了 ${G.stats.searched} 次，打倒了 ${G.stats.dissolved} 個怪物。<br>最好的燈泡：${bulbName(G.stats.bestTier)}`;
 }
@@ -752,7 +764,7 @@ function aim5() {
   return { hit, put };
 }
 function placeBlock5(tier) {
-  if (!isW5()) { toast('🧊 方塊只能在世界夾層（第五世界）用。'); return; }
+  if (!isW5()) { toast('🧊 方塊只能在世界夾層（第五世界）和褪色遊園（第六關）用。'); return; }
   const { put } = aim5();
   if (!put || put.no) { toast('🧊 ' + (put ? put.no : '這裡放不了方塊（看著地上或別的方塊，離近一點）') + '。'); Sound.play('empty'); return; }
   if (!setVox5(put.x, put.y, put.z, tier)) return;
@@ -811,9 +823,9 @@ function load5(s) {
 // 小地圖：水是藍色的、樹是綠色的點
 function drawMinimap5(c) {
   c.fillStyle = 'rgba(80,150,210,.85)';
-  for (const k of W5MAP.water) { const [x, y] = k.split(',').map(Number); c.fillRect(x, y, 1, 1); }
+  for (const k of OMAP().water) { const [x, y] = k.split(',').map(Number); c.fillRect(x, y, 1, 1); }
   c.fillStyle = 'rgba(60,140,70,.9)';
   for (const f of FURN) if (f.type === 'tree5' && !f.cut) c.fillRect(f.x + 0.2, f.y + 0.2, 0.6, 0.6);
   c.fillStyle = 'rgba(220,200,120,.9)';
-  for (const b of W5MAP.bridges) c.fillRect(b.x - 1, b.y - 1, 3, 3);
+  for (const b of OMAP().bridges) c.fillRect(b.x - 1, b.y - 1, 3, 3);
 }

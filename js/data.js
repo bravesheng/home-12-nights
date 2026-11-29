@@ -4,9 +4,9 @@
 const TILE = 32;
 // 地圖大小：第一、二世界是 44×33 的房子；第三世界是一列 59 格長的列車（換世界時由 applyWorld 設定）
 let MAP_W = 44, MAP_H = 33;
-const MAP_SIZE = { 1: [44, 33], 2: [44, 33], 3: [59, 25], 4: [100, 76], 5: [80, 80] };   // 第四世界的大小在下面的 W4W、W4H
+const MAP_SIZE = { 1: [44, 33], 2: [44, 33], 3: [59, 25], 4: [100, 76], 5: [80, 80], 6: [64, 64] };   // 第四世界的大小在下面的 W4W、W4H
 // 白天和晚上多長（秒）：第四世界照設計師的要求，早上 5 分鐘、晚上 6 分鐘
-const DAY_SECS = { 1: 150, 2: 150, 3: 150, 4: 300, 5: 360 }, NIGHT_SECS = { 1: 150, 2: 150, 3: 150, 4: 240, 5: 300 };   // 第四世界：白天 5 分鐘、晚上 4 分鐘（設計師第七次紙條）   // 第五世界：早上 6 分鐘、晚上 5 分鐘（設計圖）
+const DAY_SECS = { 1: 150, 2: 150, 3: 150, 4: 300, 5: 360, 6: 300 }, NIGHT_SECS = { 1: 150, 2: 150, 3: 150, 4: 240, 5: 300, 6: 240 };   // 第四世界：白天 5 分鐘、晚上 4 分鐘（設計師第七次紙條）   // 第五世界：早上 6 分鐘、晚上 5 分鐘（設計圖）
 
 // 房間（格子座標，含邊界）。level 越高，找到的燈泡越好
 // ROOMS_HOUSE 是第一、二世界的房子；ROOMS 是現在這個世界用的清單，換世界時由 roomsForWorld 重新填
@@ -162,8 +162,24 @@ const GRADES = {
   rakshasa: { name: '羅剎', color: '#ff8a2a' },
   yama:     { name: '閻羅', color: '#ff8ad0', flash: 'yama' },
   fengdu:   { name: '酆都', color: '#ffffff', flash: 'fengdu' },
+  // 設計師第九次紙條（docs/sketches/IMG_7621.jpeg）：酆都上面再 12 級，每一級有自己的邊框（style.css 的 .gf-*，frame 是 class 的名字）。
+  // 第六關用到域主（老師、實驗體 M-6）和主宰（黑化布偶），其他的先做好邊框，之後的怪物用
+  lord:     { name: '域主', color: '#dfe6ee', frame: 'lord' },          // 鈦金屬銀白框，四個角有小小的金色十字架
+  ruler:    { name: '主宰', color: '#5a7cff', frame: 'ruler' },         // 深邃夜空藍，隱約有星雲流動
+  apoc:     { name: '天啟', color: '#ffd24a', frame: 'apoc' },          // 神聖熾金色，繞著一圈向外擴散的金色光暈
+  void:     { name: '太虛', color: '#c9a84a', frame: 'void' },          // 黯黑框＋金色流光邊，有黑霧
+  doom:     { name: '終焉', color: '#b0202a', frame: 'doom' },          // 暗紅黑邊，碎裂斑駁、像骷髏碎片
+  genesis:  { name: '創世', color: '#c44ad8', frame: 'genesis' },       // 迷幻紫紅＋翡翠綠漸層，DNA 螺旋線條
+  styx:     { name: '黃泉渡厄', color: '#7af0c0', frame: 'styx' },      // 幽冥青綠色（螢光骨白），彼岸花瓣飄落
+  myriad:   { name: '萬象具現', color: '#8ad8ff', frame: 'myriad' },    // 極光虹彩，水滴般波動的彩色液態光圈
+  karma:    { name: '因果', color: '#c8964a', frame: 'karma' },         // 古銅時空金，精密齒輪和時鐘刻度
+  chaos:    { name: '混沌核心', color: '#b06bff', frame: 'chaos' },     // 星系漩渦彩，黑洞中心的彩色吸積盤緩慢旋轉
+  omni:     { name: '至高全知', color: '#ffffff', frame: 'omni' },      // 純然神聖白光，框線極細，後面有全知之眼
+  rift:     { name: '維度破壁', color: '#ff2ad4', frame: 'rift' },      // 混沌黑加電子霓虹故障色，裂開的玻璃，Glitch
 };
-const GRADE_ORDER = ['soldier', 'runner', 'fierce', 'general', 'king', 'judge', 'rakshasa', 'yama', 'fengdu'];
+const GRADE_ORDER = ['soldier', 'runner', 'fierce', 'general', 'king', 'judge', 'rakshasa', 'yama', 'fengdu', 'lord', 'ruler', 'apoc', 'void', 'doom', 'genesis', 'styx', 'myriad', 'karma', 'chaos', 'omni', 'rift'];
+// 卡片、照片邊框的 class（閻羅、酆都是原本的閃爍，新的 12 級是 gf-*）
+const gradeFrame = g => { const gr = GRADES[g]; return gr && gr.frame ? 'gf gf-' + gr.frame : gr && gr.flash ? 'flash-' + gr.flash : ''; };
 // 燈泡稀有度：1～5 級稀有、沒有技能的 6 級以上史詩、有技能的傳奇（火焰、天使、粘液、回血）
 // 第四世界的板子另外有普通（灰）和神話（紅）：照設計圖的顏色，普通灰、稀有藍、史詩紫、傳奇黃、神話紅
 const RARITY = {
@@ -258,19 +274,26 @@ ITEMS.bathbomb = { name: '沐浴球', kind: 'bath5', icon: '🫧', desc: '走到
 // 放在背包裡（一種一格），選它按 Q 放在你看著的地方，看著方塊按住 E 拿回來（world5.js 的「方塊」那一段）。五種跟板子的五級一樣
 const BLOCK_NAMES = ['', '木頭方塊', '水泥方塊', '黃金方塊', '岩漿方塊', '玻璃方塊'];
 for (let t = 1; t <= 5; t++) ITEMS['blk' + t] = { name: BLOCK_NAMES[t], kind: 'block', tier: t, icon: ['', '🟫', '⬜', '🟨', '🟧', '🧊'][t], desc: `1 公尺的${BLOCK_NAMES[t]}：選它按 Q 放在你看著的地方（地上、別的方塊旁邊或上面），看著方塊按住 E 拿回來。` };
+// 第四世界的板子和門收進書包（設計師第九次紙條：左手、右手的東西也要可以收入書包，不要卡著）：一級一格，選它按 Q 再拿出來
+for (let t = 1; t <= 5; t++) {
+  const nm = ['', '木頭', '水泥', '黃金', '岩漿', '玻璃'][t];
+  ITEMS['pl' + t] = { name: nm + '板子', kind: 'plank', tier: t, icon: ['', '🟫', '⬜', '🟨', '🟧', '🧊'][t], desc: `收在書包裡的${nm}板子：選它按 Q 拿在手上，再找地方放。` };
+  ITEMS['pd' + t] = { name: t === 1 ? '木門' : nm + '門', kind: 'plank', tier: t, door: true, icon: '🚪', desc: '收在書包裡的門：選它按 Q 拿在手上，再找地方放。' };
+}
 const VOX_MAX = 6;   // 方塊最高疊到第 6 層
 const ITEM_ORDER = [
   'pan', 'slingshot', 'watergun', 'firecracker', 'salt', 'marble', 'holywater', 'strongflash', 'megaflash', 'flash4', 'flash5', 'flash6', 'flash7', 'amulet',
   'bulb' + BAYMAX_TIER, 'bulb' + HEAL_TIER, 'bulb' + SLIME_TIER, 'bulb' + ANGEL_TIER,
   ...Array.from({ length: NORMAL_MAX }, (_, i) => 'bulb' + (NORMAL_MAX - i)),
-  'key', 'blk1', 'blk2', 'blk3', 'blk4', 'blk5', 'bathbomb', 'rod5', 'lamp_chand', 'lamp_tv', 'lamp_floor', 'lamp_desk', 'battery', 'candle',
+  'key', 'pl1', 'pl2', 'pl3', 'pl4', 'pl5', 'pd1', 'pd2', 'pd3', 'pd4', 'pd5', 'blk1', 'blk2', 'blk3', 'blk4', 'blk5', 'bathbomb', 'rod5', 'lamp_chand', 'lamp_tv', 'lamp_floor', 'lamp_desk', 'battery', 'candle',
   'charcoal', 'wood', 'cushion', 'newspaper',
+  'film6', 'flashbulb6', 'herb6', 'medpack6', 'energy6', 'coffee6', 'chili6', 'honey6', 'shroom6', 'drum6', 'toast6', 'cheese6', 'popcorn6', 'cotton6',
   'cocoa', 'chocolate', 'milk', 'pizza', 'meatball', 'hotdog', 'cake', 'fries', 'soda', 'canned', 'noodles', 'snack', 'fishc5', 'apple5', 'grape5', 'fish5', 'medkit', 'bandage',
 ];
 
 // 物資表（權重）
 // 蠟燭燒多久（設計師第八次紙條）：第一、二世界 90 秒，第三世界 60 秒，第四世界開始只有 35 秒。拿在手上才燒，收回書包就停、剩幾秒會記著
-const CANDLE_SECS = { 1: 90, 2: 90, 3: 60, 4: 35, 5: 35 };
+const CANDLE_SECS = { 1: 90, 2: 90, 3: 60, 4: 35, 5: 35, 6: 35 };
 const LOOT = {
   general:  { bulb: 4, battery: 2.5, candle: 2, snack: 2.5, lamp_desk: 1.2, lamp_floor: 0.5, noodles: 1.5, coin: 3, key: 0.25, chocolate: 2, cocoa: 1, marble: 1.5, firecracker: 0.8, slingshot: 0.4 },
   food:     { snack: 4, canned: 3, noodles: 3, cocoa: 3, chocolate: 3, milk: 3, salt: 1.5, pan: 0.5, coin: 1 },
@@ -309,9 +332,9 @@ const DIFFS = {
 };
 
 // ====================================================================
-// 第二世界：夢核花園。房間和門的位置都跟第一世界一樣，只換名字、地板和家具
+// 第二世界：家的花園。房間和門的位置都跟第一世界一樣，只換名字、地板和家具
 // ====================================================================
-const WORLD_NAMES = { 1: '第一世界：家', 2: '第二世界：夢核花園', 3: '第三世界：末班列車', 4: '第四世界：無盡賣場', 5: '第五世界：世界夾層' };
+const WORLD_NAMES = { 1: '第一世界：家', 2: '第二世界：家的花園', 3: '第三世界：末班列車', 4: '第四世界：無盡賣場', 5: '第五世界：世界夾層', 6: '第六關：褪色遊園' };
 const ROOMS_W2 = {
   attic:    { name: '紫藤花架', floor: 'grass2', dayDark: 0.25 },
   study:    { name: '樹洞書屋', floor: 'grass' },
@@ -330,6 +353,7 @@ function roomsForWorld(w) {
   if (w === 3) return ROOMS_W3.map(r => ({ ...r }));
   if (w === 4) return W4MAP.rooms.map(r => ({ ...r }));
   if (w === 5) return W5MAP.rooms.map(r => ({ ...r }));
+  if (w === 6) return W6MAP.rooms.map(r => ({ ...r }));
   return ROOMS_HOUSE.map(r => ({ ...r, ...(w === 2 ? ROOMS_W2[r.id] : {}) }));
 }
 const isStationRoom = r => !!(r && r.station);   // 車站的房間（白天才能去，晚上列車開走就鎖門）
@@ -540,6 +564,7 @@ const FURN_TOP_H = {
   // 第四世界的家具（賣場）
   chair4: 0.46, armchair: 0.44, sofa4: 0.44, coffee4: 0.45, table4: 0.77, desk4: 0.76, bed4: 0.55, nightstand4: 0.55,
   toybox: 0.5, crate4: 0.92, sideboard4: 0.8, cart4: 0.9, cube5: 1.0, bench5: 0.9,
+  crate6: 0.62, bench6: 0.46, stall6: 0.97, mstall6: 0.97, carousel6: 0.28,   // 第六關：紙箱、長椅、攤位的櫃台、旋轉木馬的平台
   bunk4: 1.62, ladder4: 1.95, rack4: 5.2,   // 上鋪、A 字梯頂、倉儲貨架頂：跳不上去，要爬梯子（world4.js 的 ladders4）
 };
 // 一層一層的家具（設計師第六次紙條：「鐵架是一層一層的，有梯子就可爬到每層，但要蹲下」）：每一層層板的高度，
@@ -550,7 +575,7 @@ const FURN_SIT = {
   seats: { face: 'w' },                                                  // 普通車廂的座位都面向車頭
   seat3: {}, passenger: {}, bench3: {}, benches: {},
   dining: { tiles: (f, dx) => (dx === 0 ? 'e' : dx === f.w - 1 ? 'w' : null) },   // 餐桌兩端的椅子，面向桌子
-  chair4: {}, armchair: {}, sofa4: {},
+  chair4: {}, armchair: {}, sofa4: {}, bench6: {},
 };
 const FURN_LIE = { bed: {}, bed4: {}, bunk4: {} };
 // 乘客坐在家具的哪幾格（[dx, dy]）：家具的 paxAt 優先，不然照 type 的規則（跟 3D 畫面擺乘客的位置一樣）
@@ -575,12 +600,13 @@ function furnForWorld(w) {
   if (w === 3) return FURN_W3.map(f => ({ ...f }));
   if (w === 4) return W4MAP.furn.map(f => ({ ...f }));
   if (w === 5) return W5MAP.furn.map(f => ({ ...f }));
+  if (w === 6) return W6MAP.furn.map(f => ({ ...f }));
   return FURN_W1.map(f => ({ ...f, ...(w === 2 ? FURN_W2[f.id] || {} : {}) }));
 }
-const doorsForWorld = w => (w === 5 ? [] : w === 4 ? W4MAP.doors : w === 3 ? DOORS_W3 : DOORS_HOUSE).map(d => ({ ...d }));
+const doorsForWorld = w => (w >= 5 ? [] : w === 4 ? W4MAP.doors : w === 3 ? DOORS_W3 : DOORS_HOUSE).map(d => ({ ...d }));
 const socketsForWorld = w => (w >= 4 ? [] : w === 3 ? SOCKETS_W3 : SOCKETS_HOUSE).map(s => ({ ...s }));   // 第四世界沒有天花板燈座：燈泡全變檯燈
 // 賣場裡面的牆格（柱子、樣品間的牆、小房間的牆）：第四世界才有，buildMap 在房間之後、門之前放
-const wallsForWorld = w => (w === 4 ? W4MAP.walls : w === 5 ? W5MAP.walls : []);   // 第五世界的水可以踩進去，不是牆
+const wallsForWorld = w => (w === 4 ? W4MAP.walls : w === 5 ? W5MAP.walls : w === 6 ? W6MAP.walls : []);   // 第五世界的水可以踩進去，不是牆
 
 // 寶箱四級：每天早上在車站三間重新放；打開是賭：可能是物資，也可能跳出怪物（等級越高東西越好、怪物越強）
 const CHESTS3 = [null,
@@ -588,6 +614,7 @@ const CHESTS3 = [null,
   { name: '鐵寶箱', hold: 2, keys: 0, monster: 0.20 },
   { name: '銀寶箱', hold: 2, keys: 1, monster: 0.30 },
   { name: '鉑寶箱', hold: 3, keys: 2, monster: 0.40 },
+  { name: '鑽石寶箱', hold: 3, keys: 3, monster: 0.50 },   // 第 5 級：只有第六關有（設計師第九次紙條，world6.js 的 placeChests6）
 ];
 // 火爐一次最多放幾份燃料；火熄了幾秒後列車停下來；補燃料後幾秒重新開動
 const FUEL_SLOTS = 4, TRAIN_STOP_DELAY = 5, TRAIN_RESTART = 4;
@@ -645,6 +672,10 @@ const FURN4 = {
   // 第五世界（world5.js）：樹（砍了會倒）、花、工作台、沐浴球機、自己做的方塊（1 公尺的木頭方塊，搬得動、站得上去）
   tree5: { name: '樹' }, flower5: { name: '花', solid: false }, bench5: { name: '工作台' }, bath5: { name: '沐浴球機' },
   cube5: { name: '木頭方塊', move: true },
+  // 第六關「褪色遊園」（world6.js）：都搬不動
+  gate6: { name: '入口大門' }, exit6: { name: '出口的鐵門' }, notice6: { name: '公告欄' }, booth6: { name: '售票亭' }, stall6: { name: '攤位' }, mstall6: { name: '人形模特兒的攤位' },
+  board6: { name: '動物展板' }, freak6: { name: '怪奇展台' }, rack6: { name: '鐵架' }, locker6: { name: '鐵櫃' }, crate6: { name: '紙箱' }, bench6: { name: '長椅' },
+  lamp6: { name: '路燈' }, carousel6: { name: '旋轉木馬' }, wheel6: { name: '摩天輪' },
 };
 // 樣品間的擺設（u 從左到右、v 從後面的牆往開口；side：f 朝開口、b 朝後面的牆、l 朝左、r 朝右）
 const W4_ROOMS_TMPL = {
@@ -821,7 +852,7 @@ const W5W = 80, W5H = 80;
 const W5_MAP_VER = 1;
 // 12 天的天氣（設計圖：12 天裡 6 天下雨（不會怎樣）、1 天雷暴雨（會打雷）、3 天寒寂之境、2 天紅月、2 天霧天、2 天酸雨；有幾天同時有兩種）
 const W5_WEATHER = { 1: [], 2: ['rain', 'fog'], 3: ['cold'], 4: ['rain', 'red'], 5: ['acid'], 6: ['rain'], 7: ['storm'], 8: ['cold', 'fog'], 9: ['rain', 'red'], 10: ['acid'], 11: ['rain'], 12: ['cold', 'rain'] };
-const wx5 = (d, k) => (W5_WEATHER[d] || []).includes(k);
+const wx5 = (d, k) => ((typeof curWorld !== 'undefined' && curWorld === 6 ? W6_WEATHER : W5_WEATHER)[d] || []).includes(k);   // 第六關用同一套（world6.js）
 const RED_MOON_W5 = [4, 9], COLD_DAYS_W5 = [3, 8, 12];
 // 設計師第七次紙條：第五世界有些樹的樹幹是水泥、黃金、岩漿、玻璃方塊（方塊狀的樹幹），砍倒就掉那種方塊。
 // 照位置算（不動用排地圖的亂數，舊存檔的樹位置不變）：大約七棵有一棵，水泥最多、玻璃最少。回傳 0（普通的樹）或 2～5
@@ -894,3 +925,115 @@ const W5MAP = (() => {
   return { rooms, walls: [], water, wet, corner, bed, surf: -0.12, furn, zones, ponds, bridges: bridges.map(y => ({ x: riverX(y), y })), riverX, start: { x: cx + 0.5, y: cy + 0.5, face: -Math.PI / 2 } };
 })();
 const W5 = { start: W5MAP.start, starterPlanks: [[-2.5, 1.5], [-1.5, 1.5], [1.5, 1.5], [2.5, 1.5]].map(([dx, dy]) => [W5MAP.start.x + dx, W5MAP.start.y + dy]) };
+
+// ====================================================================
+// 第六關「褪色遊園」（照設計師第九次紙條 docs/sketches/IMG_7619.jpeg 和 docs/sketches/褪色遊園/，設計見 docs/world6-plan.md）：
+// 第二大世界「生存12夜2」的第一關。64×64、四周圍著鐵欄杆的廢棄遊樂園：南邊的入口大門和入口廣場、中間的攤位街（人形模特兒商人在這裡）、
+// 西邊的動物展板、西北的怪奇展台、東北的倉庫（有屋頂）、東邊的旋轉木馬、北邊的摩天輪和出口的鐵門。
+// 用第五關的戶外引擎（world5.js 的 isW5() 在第六關也是 true），不一樣的地方在 js/world6.js。地圖每一局都一樣
+// ====================================================================
+const W6W = 64, W6H = 64;
+const W6_MAP_VER = 1;
+// 12 天裡有 6 天有天氣（設計圖：霧天、紅月、寂寒、畸變天）
+const W6_WEATHER = { 2: ['fog'], 4: ['warp'], 6: ['red'], 7: ['cold'], 9: ['fog'], 11: ['warp'] };
+const RED_MOON_W6 = [6], COLD_DAYS_W6 = [7];
+// 相機四級（設計圖：破爛、稀有、傳說、神話；顏色灰、藍、金、紅；上限 3、6、9、12 張膠卷；清晰度和適應度一級比一級好）
+// clear：清楚度的倍數；range：拍得清楚的距離（公尺）；dark：晚上沒有光的時候還剩多少清楚度（適應度）
+const CAMERAS = [null,
+  { name: '破爛相機', color: '#a9a9b2', film: 3, clear: 0.72, range: 8, dark: 0.35 },
+  { name: '稀有相機', color: '#4da3ff', film: 6, clear: 0.86, range: 11, dark: 0.55 },
+  { name: '傳說相機', color: '#ffd23a', film: 9, clear: 1.0, range: 14, dark: 0.78 },
+  { name: '神話相機', color: '#ff3a4a', film: 12, clear: 1.15, range: 18, dark: 1 },
+];
+// 第六關的東西（設計師訂的清單，其他的東西第六關不會出現）。kind 是 'use6' 的在 world6.js 的 use6 裡用
+Object.assign(ITEMS, {
+  film6:      { name: '膠卷', kind: 'film6', icon: '🎞️', price: 2, desc: '相機的底片，拍一張用 1 張。放在背包裡會自動裝進相機。' },
+  toast6:     { name: '烤麵包', kind: 'food', icon: '🍞', hunger: 30, san: 3, price: 2, desc: '飽食 +30、理智 +3' },
+  cheese6:    { name: '起司塊', kind: 'food', icon: '🧀', hunger: 22, san: 6, price: 2, desc: '飽食 +22、理智 +6' },
+  drum6:      { name: '烤雞腿', kind: 'food', icon: '🍗', hunger: 55, san: 6, warm: 10, price: 4, desc: '飽食 +55、理智 +6，吃了暖暖的' },
+  coffee6:    { name: '濃郁咖啡', kind: 'food', icon: '☕', hunger: 6, san: 16, warm: 30, price: 3, desc: '理智 +16，寂寒的時候體溫 +30' },
+  energy6:    { name: '能量飲料', kind: 'use6', icon: '🥤', price: 3, desc: '體力全滿，20 秒內跑不累。' },
+  chili6:     { name: '火焰辣椒', kind: 'food', icon: '🌶️', hunger: 8, san: -4, warm: 60, price: 3, desc: '辣到冒火：寂寒的時候體溫 +60（理智 −4）' },
+  honey6:     { name: '蜂蜜罐', kind: 'food', icon: '🍯', hunger: 18, san: 12, hp: 15, price: 4, desc: '飽食 +18、理智 +12、生命 +15' },
+  shroom6:    { name: '彩色蘑菇', kind: 'use6', icon: '🍄', price: 2, desc: '吃了才知道會怎樣：心情變好、頭暈，或周圍的東西突然變大……' },
+  medpack6:   { name: '醫療包', kind: 'food', icon: '💊', hp: 60, price: 6, desc: '生命 +60' },
+  herb6:      { name: '神仙藥草', kind: 'use6', icon: '🌿', price: 14, desc: '電視廣告上的那個藥草：血量和理智都滿，還多一半（150%）。' },
+  // 設計師說「再幫我想幾個東西」：
+  cotton6:    { name: '棉花糖', kind: 'food', icon: '🍭', hunger: 6, san: 30, price: 2, desc: '遊樂園的棉花糖，甜甜的。理智 +30' },
+  popcorn6:   { name: '爆米花', kind: 'food', icon: '🍿', hunger: 26, san: 8, price: 2, desc: '飽食 +26、理智 +8' },
+  flashbulb6: { name: '閃光燈泡', kind: 'use6', icon: '💡', price: 4, desc: '按 Q 啪地閃一下：7 公尺內的怪物全部暈 3 秒。' },
+});
+// 第六關的櫃子：攤位（吃的為主）、紙箱（雜物）、倉庫的鐵架和鐵櫃（好東西）。只有設計師訂的那些東西
+Object.assign(LOOT, {
+  stall6: { apple5: 3, toast6: 3, cheese6: 2.5, drum6: 2, coffee6: 2, energy6: 1.5, chili6: 1.5, honey6: 1.5, shroom6: 1.5, cotton6: 2, popcorn6: 2.5, battery: 1.5, film6: 2, coin: 2 },
+  crate6: { bulb: 3.5, battery: 3, film6: 3, blk1: 3, blk2: 1.5, bandage: 1.5, apple5: 1, toast6: 1, key: 0.6, coin: 2.5, flashbulb6: 0.8, shroom6: 0.8 },
+  store6: { bulb: 4, battery: 2.5, film6: 3, blk2: 2, blk3: 1.5, blk4: 0.5, blk5: 0.4, medpack6: 1.5, bandage: 2, key: 1.2, flashbulb6: 1.5, energy6: 1, strongflash: 0.3, herb6: 0.15, coin: 2 },
+});
+const W6MAP = (() => {
+  let sd = 6160606;
+  const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  // 倉庫（有屋頂）是自己一個房間，四周一圈鐵皮牆，南邊開一個兩格寬的門
+  const SX = 44, SY = 7, SW = 14, SH = 11;
+  const rooms = [{ id: 'meadow', name: '遊樂園', x: 1, y: 1, w: W6W - 2, h: W6H - 2, floor: 'park6', level: 2 },
+    { id: 'store6', name: '倉庫', x: SX + 1, y: SY + 1, w: SW - 2, h: SH - 2, floor: 'store6', level: 3, ceil: true }];
+  const walls = [], furn = [], busy = new Set();
+  for (let x = SX; x < SX + SW; x++) for (let y = SY; y < SY + SH; y++) {
+    if (x > SX && x < SX + SW - 1 && y > SY && y < SY + SH - 1) continue;
+    if (y === SY + SH - 1 && (x === SX + 6 || x === SX + 7)) continue;   // 門
+    walls.push([x, y]); busy.add(x + ',' + y);
+  }
+  let n = 0;
+  const F = (type, x, y, w, h, o = {}) => {
+    const spec = FURN4[type] || {};
+    const f = { id: o.id || type + '_' + (n++), type, name: spec.name, x, y, w, h, ...o };
+    if (spec.solid === false) f.solid = false;
+    furn.push(f);
+    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) busy.add(xx + ',' + yy);
+    return f;
+  };
+  const keep = (x0, y0, w, h) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) busy.add(x + ',' + y); };
+  // 入口：南邊的大門（進不去也出不去）、公告欄、售票亭
+  F('gate6', 29, 62, 7, 1, { id: 'gate6', side: 'n' });
+  F('notice6', 24, 55, 2, 1, { id: 'notice6', side: 's' });
+  F('booth6', 38, 54, 2, 2, { id: 'booth6', side: 'w', loot: 'stall6' });
+  // 攤位街：兩排攤位（北邊那排面向南、南邊那排面向北），中間是人形模特兒的攤位
+  for (const x of [16, 20, 24, 38, 42, 46]) F('stall6', x, 42, 3, 1, { side: 's', loot: 'stall6', kind: n % 4 });
+  for (const x of [18, 24, 40, 46]) F('stall6', x, 48, 3, 1, { side: 'n', loot: 'stall6', kind: n % 4 });
+  F('mstall6', 30, 41, 4, 2, { id: 'mstall6', side: 's' });
+  // 動物展板、怪奇展台
+  F('board6', 6, 40, 6, 1, { id: 'board6', side: 's' });
+  F('freak6', 9, 12, 4, 2, { id: 'freak6', side: 's' });
+  // 倉庫裡：鐵架、鐵櫃、紙箱
+  for (const x of [45, 48, 51, 54]) F('rack6', x, 8, 2, 1, { side: 's', loot: 'store6' });
+  for (const y of [11, 12, 13]) F('locker6', 56, y, 1, 1, { side: 'w', loot: 'store6' });
+  // 遊樂設施、出口
+  F('carousel6', 44, 30, 5, 5, { id: 'carousel6' });
+  F('wheel6', 28, 5, 8, 2, { id: 'wheel6', side: 's' });
+  F('exit6', 31, 1, 2, 1, { id: 'exit6', side: 's' });
+  // 路燈、長椅
+  for (const [x, y] of [[27, 53], [37, 50], [22, 45], [42, 45], [32, 30], [20, 28], [46, 26], [14, 36], [52, 46], [32, 15], [14, 16], [54, 36], [8, 50], [56, 56]]) F('lamp6', x, y, 1, 1, { lit: (x + y) % 2 === 0 });
+  for (const [x, y, side] of [[30, 51, 's'], [34, 51, 's'], [40, 34, 'e'], [24, 21, 's'], [12, 30, 'e']]) F('bench6', x, y, side === 's' ? 2 : 1, side === 's' ? 1 : 2, { side });
+  // 紙箱（可以搜）：廣場、攤位後面、展板旁邊、倉庫裡、到處一堆一堆
+  for (const [x, y] of [[26, 57], [27, 57], [39, 58], [15, 44], [50, 49], [21, 38], [43, 38], [33, 33], [8, 42], [12, 42], [14, 13], [7, 15], [45, 15], [46, 15], [45, 12], [52, 14], [50, 28], [42, 31], [26, 9], [37, 9], [10, 55], [54, 52], [18, 22], [58, 24], [5, 30]]) if (!busy.has(x + ',' + y)) F('crate6', x, y, 1, 1, { loot: 'crate6', kind: n % 3 });
+  // 起點、商人、門口、主要的路留空
+  keep(29, 55, 7, 7); keep(34, 43, 2, 2); keep(49, 17, 4, 3); keep(30, 2, 4, 3);
+  // 樹：沿著欄杆一圈比較密，園裡零零星星（枯掉、褪色的樹，第六關不能砍）
+  const free = (x, y, pad) => {
+    if (x < 2 || y < 2 || x > W6W - 3 || y > W6H - 3) return false;
+    for (let dy = -pad; dy <= pad; dy++) for (let dx = -pad; dx <= pad; dx++) if (busy.has((x + dx) + ',' + (y + dy))) return false;
+    return true;
+  };
+  for (let y = 2; y < W6H - 2; y++) for (let x = 2; x < W6W - 2; x++) {
+    const edge = Math.min(x, y, W6W - 1 - x, W6H - 1 - y), dens = edge < 5 ? 0.17 : 0.012;
+    if (x > 25 && x < 39 && y > 48) continue;   // 入口廣場不長樹
+    if (r() < dens && free(x, y, 1)) F('tree5', x, y, 1, 1, { kind: Math.floor(r() * 4), big: 0.8 + r() * 0.6, grow: null, rot: r() * 6.28, dead: r() < 0.45 });
+  }
+  const zones = [{ name: '出口', x: 28, y: 1, w: 8, h: 3 }, { name: '入口廣場', x: 22, y: 50, w: 21, h: 13 }, { name: '動物展板', x: 2, y: 36, w: 12, h: 10 }, { name: '攤位街', x: 14, y: 39, w: 38, h: 11 },
+    { name: '怪奇展台', x: 4, y: 8, w: 14, h: 10 }, { name: '倉庫', x: SX, y: SY, w: SW, h: SH }, { name: '旋轉木馬', x: 41, y: 27, w: 11, h: 11 }, { name: '摩天輪', x: 24, y: 3, w: 16, h: 9 }];
+  const none = new Set();
+  return { rooms, walls, water: none, wet: none, corner: () => 0, bed: () => 0, surf: -0.12, furn, zones, ponds: [], bridges: [], riverX: () => -99, store: { x: SX, y: SY, w: SW, h: SH },
+    start: { x: 32.5, y: 58.5, face: -Math.PI / 2 } };
+})();
+// 第六關的固定位置：起點（入口大門裡面，面向北邊）、人形模特兒商人（攤位街中間的攤位旁邊）、老師巡邏的幾個點
+const W6 = { start: W6MAP.start, merchant: { x: 34.9, y: 43.6 },
+  patrol: [{ x: 32.5, y: 52.5 }, { x: 32.5, y: 45.5 }, { x: 13.5, y: 45.5 }, { x: 50.5, y: 45.5 }, { x: 32.5, y: 30.5 }, { x: 12.5, y: 18.5 }, { x: 50.5, y: 21.5 }, { x: 46.5, y: 38.5 }, { x: 32.5, y: 10.5 }] };

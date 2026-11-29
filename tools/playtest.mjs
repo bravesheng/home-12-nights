@@ -765,7 +765,7 @@ await scenario('book', '怪物圖鑑（沒見過的只有問號；見過的卡�
     legend: document.querySelectorAll('#bookGrades .gtag').length,
   }));
   check(s.stages === s.cards && gr.grades.length === gr.cards && gr.grades.filter(g => g === '判官級').length === 2 && gr.grades.includes('羅剎級') && gr.grades.includes('鬼將級'), `第三世界每張卡片都要寫等級（${gr.grades.join('、')}）`);
-  check(gr.border === 'rgb(255, 138, 42)' && gr.legend === 9, `檮杌的卡片邊框要是羅剎級的橘色、上面要有九級的說明列（邊框 ${gr.border}、說明 ${gr.legend} 級）`);
+  check(gr.border === 'rgb(255, 138, 42)' && gr.legend === 21, `檮杌的卡片邊框要是羅剎級的橘色、上面要有等級的說明列（原本九級，第九次紙條多了 12 級）（邊框 ${gr.border}、說明 ${gr.legend} 級）`);
   await shot('4-world3');
   await page.evaluate(() => { document.querySelector('#book .panel').scrollTop = 99999; });
   await sleep(1500);
@@ -817,7 +817,7 @@ await scenario('w5', '第五世界（?world=5&kit=1）：80×80 沒有天花板�
   check(info.day === 360 && info.night === 300, `白天 6 分鐘、晚上 5 分鐘（${info.day}／${info.night} 秒）`);
   check(info.trees > 120 && info.flowers > 100 && info.water > 300, `草原上要有樹、花、池塘和河（樹 ${info.trees}、花 ${info.flowers}、水 ${info.water} 格）`);
   check(info.grown > 60, `樹上和花上要長著東西（${info.grown} 個）`);
-  check(info.bench && info.bath && info.blk === 12 && info.kitBlk === 2, `起點旁邊要有工作台、沐浴球機，背包裡有 12 個木頭方塊（${info.blk} 個；kit 另外在地上放兩堆：${info.kitBlk}）`);
+  check(info.bench && info.bath && info.blk === 0 && info.kitBlk === 3, `起點旁邊要有工作台、沐浴球機；12 個木頭方塊放在起點旁邊的地上、不塞進背包（背包 ${info.blk} 個；地上連 kit 的兩堆共 ${info.kitBlk} 堆）`);
   check(info.bag <= 16, `kit 帶的東西不能超過背包 16 格（${info.bag} 格）`);
   await page.evaluate(() => { G.t = 100; Object.assign(G.p, { x: 40.5, y: 44.5, face: -Math.PI / 2, pitch: 0.02 }); });
   await sleep(1500);
@@ -1050,7 +1050,7 @@ await scenario('cut2', '第二到第三世界的過場動畫（?cut=2）：月�
   await page.waitForFunction(() => mode === 'play', null, { timeout: 30000 });
   s = await state(page);
   check(s.day === 1 && s.phase === 'day' && s.hud, `動畫結束要進第三世界第 1 天早上（現在：${s.label}）`);
-  check(await page.evaluate(() => w3Unlocked() && Object.keys(G.inv).length > 5), '第三世界要解鎖、背包要帶過去');
+  check(await page.evaluate(() => w3Unlocked() && G.inv.pan >= 1 && Object.keys(G.inv).length >= 2), '第三世界要解鎖、背包要帶過去（平底鍋和裝在燈座上的燈泡）');
   await sleep(800);
   await shot('3-day1');
 });
@@ -1635,11 +1635,11 @@ await scenario('n8', '設計師第八次紙條：樓上也能跳、跳到板子�
     const e = spawnEnemy('tall', { x: G.p.x + 0.4, y: G.p.y }); e.spawn = 0;
     NetMon.cur = e; damage(10, 5); NetMon.cur = null;
     G.p.hp = 0; G.t = 44; gameOver();
-    const cv = document.querySelector('#goInfo canvas'), d = cv.getContext('2d').getImageData(0, 0, 160, 160).data;
+    const cv = document.querySelector('#netDownInfo canvas'), d = cv.getContext('2d').getImageData(0, 0, 160, 160).data;
     let lit = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 0x17) + Math.abs(d[i + 1] - 0x15) + Math.abs(d[i + 2] - 0x1c) > 24) lit++;   // 不是底色的點
-    return { mode, text: document.getElementById('goInfo').innerText.replace(/\s+/g, ' '), grey: document.getElementById('gameover').classList.contains('dead'), lit, n: G.deathN };
+    return { mode, text: document.getElementById('netDownInfo').innerText.replace(/\s+/g, ' '), shown: !document.getElementById('netDown').classList.contains('hidden'), over: !document.getElementById('gameover').classList.contains('hidden'), lit, n: G.deathN };
   });
-  check(dead.mode === 'over' && dead.grey && dead.text.includes('生存 4 天 44 秒') && dead.text.includes('第 2 關') && dead.text.includes('死掉第 1 次') && dead.text.includes('它') && dead.lit > 400, `死掉的畫面：灰色背景、生存幾天幾秒、第幾關、死掉第幾次、被什麼怪打倒的照片（${JSON.stringify(dead)}）`);
+  check(dead.mode === 'down' && dead.shown && !dead.over && dead.text.includes('生存 4 天 44 秒') && dead.text.includes('第 2 關') && dead.text.includes('死掉第 1 次') && dead.text.includes('它') && dead.lit > 400, `死掉的畫面：生存幾天幾秒、第幾關、死掉第幾次、被什麼怪打倒的照片；不是結束畫面（第九次紙條：不用重來）（${JSON.stringify(dead)}）`);
   await sleep(500);
   await shot('3-death');
   // 第三世界：找得到電視，放下來裝燈泡會亮
@@ -1655,6 +1655,223 @@ await scenario('n8', '設計師第八次紙條：樓上也能跳、跳到板子�
   check(tv.roll > 5 && tv.roll < 200 && tv.stock && tv.tv === 3 && tv.item === 'lamp_tv', `第三世界搜得到電視、商人也賣，放下來裝上燈泡（${JSON.stringify(tv)}）`);
   await sleep(1200);
   await shot('4-w3-tv');
+});
+
+await scenario('n9', '設計師第九次紙條（第一批）：板子轉任何角度都能黏在柱子上、倒下 5 秒後原地站起來（晚上多 5 秒）、手上的板子和手電筒收進書包、新遊戲只帶平底鍋、遊戲和第二關改名', {}, async ({ page, shot, check }) => {
+  await page.goto(BASE + '?world=4&kit=1', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play' && curWorld === 4, null, { timeout: 60000 });
+  const pil = await page.evaluate(() => {
+    const out = {};
+    G.enemies = [];
+    const [px, py] = W4MAP.pillars[0];
+    for (const f of [...FURN]) if (!f.held && f.move && Math.abs(f.x - px) < 6 && Math.abs(f.y - py) < 8) liftFurn4(f);
+    G.hand = null;
+    Object.assign(G.p, { x: px - 1.5, y: py + 2.5, face: 0, z: 0 });
+    holdThing({ k: 'plank', tier: 1 });
+    const b = bld(); b.dist = 1.6;
+    let g = ghost4(); out.ground = { kind: g.kind, ok: g.ok, z0: g.z0 || 0, why: g.why };   // 貼著柱子、放在地上：一半在柱子邊上也可以
+    b.lvl = 2; g = ghost4(); out.up = { kind: g.kind, ok: g.ok, z0: g.z0, lv: g.lv, why: g.why };   // 選了第 2 層：直立的牆黏在柱子上 4 公尺高
+    place4();
+    const w = G.b4.list.find(q => q.z0 === 4); out.placed = !!w && w.lv === 4;
+    out.groundFree = !wallBetween(px - 1, Math.floor(py + 2.5), px, Math.floor(py + 2.5)) && !!wallBetween(px - 1, Math.floor(py + 2.5), px, Math.floor(py + 2.5), true);   // 地上的怪物當它不存在
+    G.p.z = 0; out.hitGround = hits(G.p.x + 1.2, G.p.y, 0.3);
+    // 轉 45° 的斜牆也黏得上去
+    holdThing({ k: 'plank', tier: 2 }); const b2 = bld(); b2.dist = 1.6; b2.ry = 45; b2.lvl = 3; G.p.y = py + 4.5;
+    g = ghost4(); out.free = { kind: g.kind, ok: g.ok, z0: g.z0, why: g.why };
+    place4();
+    // 離柱子很遠：選了樓層就放不下
+    holdThing({ k: 'plank', tier: 1 }); const b3 = bld(); b3.lvl = 2; b3.dist = 1.6; const far = G.p.x; G.p.x = px - 9;
+    g = ghost4(); out.far = { ok: g.ok, why: g.why }; G.p.x = far;
+    // 存檔、讀檔
+    const s = save4(); out.saved = s.walls.filter(q => q[12] > 0).map(q => q[12]).join();
+    // 收進書包、再拿出來
+    stowHand4(); out.stow = { hand: !!G.hand, pl1: G.inv.pl1 || 0 };
+    G.selId = 'pl1'; useSelected(); out.unstow = { k: G.hand && G.hand.k, tier: G.hand && G.hand.tier, pl1: G.inv.pl1 || 0 };
+    stowHand4();
+    // 右手的手電筒
+    stowFlash(); out.away = !!G.p.flashAway; toggleFlash(); out.back = !G.p.flashAway && G.p.flash;
+    renderHotbar(); out.slots = [...document.querySelectorAll('#hotbar .slot.hand')].map(e => e.dataset.id).join();
+    return out;
+  });
+  check(pil.ground.ok && pil.ground.kind === 'wall' && pil.ground.z0 === 0, `貼著柱子的板子放得下（${JSON.stringify(pil.ground)}）`);
+  check(pil.up.ok && pil.up.kind === 'wall' && pil.up.z0 === 4 && pil.placed, `選了第 2 層：直立的牆要黏在柱子上 4 公尺高（${JSON.stringify(pil.up)}，放好了：${pil.placed}）`);
+  check(pil.groundFree && !pil.hitGround, `懸空的牆不擋地上（尋路當它不存在：${pil.groundFree}，站在地上撞到：${pil.hitGround}）`);
+  check(pil.free.ok && pil.free.kind === 'free' && pil.free.z0 === 6, `轉 45° 的斜牆也能黏在柱子上（${JSON.stringify(pil.free)}）`);
+  check(!pil.far.ok && /柱子/.test(pil.far.why || ''), `離柱子很遠，選了樓層要放不下（${JSON.stringify(pil.far)}）`);
+  check(pil.saved === '4,6', `懸空的牆要存進存檔（z0：${pil.saved}）`);
+  check(!pil.stow.hand && pil.stow.pl1 === 1 && pil.unstow.k === 'plank' && pil.unstow.tier === 1 && pil.unstow.pl1 === 0, `手上的板子要能收進書包、再拿出來（${JSON.stringify(pil.stow)} → ${JSON.stringify(pil.unstow)}）`);
+  check(pil.away && pil.back && pil.slots.includes('@flash'), `右手的手電筒要能收進書包、按手電筒再拿出來（收：${pil.away}、拿出來：${pil.back}，物品列：${pil.slots}）`);
+  await sleep(600);
+  await shot('1-pillar-walls');
+  // 倒下：5 秒後原地站起來，晚上多 5 秒
+  const down = await page.evaluate(() => {
+    G.phase = 'night'; G.t = 100; G.p.hp = 0; const x = G.p.x;
+    gameOver();
+    const a = { mode, t: G.t, text: document.getElementById('netDownInfo').innerText.replace(/\s+/g, ' '), wait: document.getElementById('netDownText').textContent };
+    soloDownTick(2); const mid = mode; soloDownTick(3.5);
+    return { a, mode, hp: G.p.hp, same: Math.abs(G.p.x - x) < 0.01, hidden: document.getElementById('netDown').classList.contains('hidden'), n: G.deathN };
+  });
+  check(down.a.mode === 'down' && down.a.t === 95 && down.a.text.includes('+5 秒') && /站起來/.test(down.a.wait), `晚上倒下：今晚多 5 秒、畫面寫幾秒後站起來（${JSON.stringify(down.a)}）`);
+  check(down.mode === 'play' && down.hp === 60 && down.same && down.hidden, `5 秒後要在原地站起來，不用重來（${JSON.stringify(down)}）`);
+  // 新遊戲只帶平底鍋；名字
+  const bag = await page.evaluate(() => { const out = {}; for (const w of [1, 3, 5]) { newGame('normal', w); out[w] = Object.keys(G.inv).join() + '|' + G.pickups.filter(p => p.keep && (p.id === 'wood' || p.id === 'blk1')).map(p => p.id + p.n).join(); } return { out, title: document.title, h1: document.querySelector('#title h1').textContent.replace(/\s+/g, ''), w2: WORLD_NAMES[2] }; });
+  check(bag.out[1] === 'pan|' && bag.out[3] === 'pan|wood3' && bag.out[5] === 'pan|blk112', `新遊戲背包裡只有平底鍋（第三關的木柴、第五關的方塊放在地上）：${JSON.stringify(bag.out)}`);
+  check(bag.title.startsWith('生存 12 夜') && bag.h1.startsWith('生存12夜') && bag.w2.includes('家的花園'), `遊戲叫「生存 12 夜」、第二關叫「家的花園」（${bag.title}／${bag.h1}／${bag.w2}）`);
+});
+
+await scenario('w6', '第六關「褪色遊園」（?world=6&kit=1，設計師第九次紙條）：64×64 的廢棄遊樂園、只帶平底鍋和相機、一直都是跑、拍照（清楚度、價錢、相簿）、跟人形模特兒賣照片買東西、只有設計師訂的東西、寶箱和鑽石寶箱、神仙藥草、天氣（霧天、畸變天的怪東西、寂寒）、6 隻新怪物、新等級的邊框、存檔讀檔', {}, async ({ page, shot, check }) => {
+  await page.goto(BASE + '?world=6', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play' && curWorld === 6, null, { timeout: 60000 });
+  await sleep(1500);
+  const info = await page.evaluate(() => ({ w: MAP_W, h: MAP_H, day: DAY_LEN, night: NIGHT_LEN, inv: Object.keys(G.inv).join(), cam: G.w6.cam, coins: G.coins, name: WORLD_NAMES[6],
+    types: [...new Set(FURN.map(f => f.type))].sort().join(), chests: G.chests3.length, stock: G.stock.map(s => s.id || 'cam' + s.cam), merchant: [MERCHANT_POS.x, MERCHANT_POS.y], walk: walkable(W6.merchant.x, W6.merchant.y),
+    w4: isW4(), w5: isW5(), trun: document.getElementById('trun').textContent, coin: document.getElementById('coinIco').innerHTML.includes('svg'), cam6: document.getElementById('cam6').textContent }));
+  check(info.w === 64 && info.h === 64 && info.day === 300 && info.night === 240 && info.name.includes('褪色遊園'), `第六關是 64×64、白天 5 分鐘晚上 4 分鐘（${info.w}×${info.h}、${info.day}／${info.night}、${info.name}）`);
+  check(info.inv === 'pan' && info.cam.lv === 1 && info.cam.film === 3, `新遊戲只帶平底鍋，相機是破爛相機、裝著 3 張膠卷（背包：${info.inv}，相機：${JSON.stringify(info.cam)}）`);
+  for (const t of ['gate6', 'stall6', 'mstall6', 'board6', 'freak6', 'rack6', 'carousel6', 'wheel6', 'exit6', 'lamp6', 'crate6', 'tree5']) check(info.types.includes(t), `遊樂園裡要有 ${t}`);
+  check(info.chests >= 5 && info.walk && info.stock.includes('film6') && info.stock.includes('cam2'), `每天有寶箱（${info.chests} 個）、商人賣膠卷和下一級的相機（${info.stock.join('、')}）`);
+  check(info.trun.includes('📷') && info.trun.includes('3/3') && info.coin && info.cam6.includes('破爛相機'), `「走／跑」按鈕變成相機、硬幣是雙頭羊硬幣（按鈕：${info.trun}，相機那一行：${info.cam6}）`);
+  // 只有設計師訂的東西
+  const loot = await page.evaluate(() => {
+    const ok = new Set(['coin', 'key', 'battery', 'film6', 'apple5', 'toast6', 'cheese6', 'drum6', 'coffee6', 'energy6', 'chili6', 'honey6', 'shroom6', 'medpack6', 'bandage', 'herb6', 'cotton6', 'popcorn6', 'flashbulb6', 'blk1', 'blk2', 'blk3', 'blk4', 'blk5', 'strongflash', 'megaflash', 'flash4', 'flash5', 'flash6', 'flash7']);
+    const bad = new Set(), good = id => ok.has(id) || /^bulb\d+$/.test(id);
+    for (const c of Object.values(G.containers)) for (const id of c.items) if (!good(id.split(':')[0])) bad.add(id);
+    for (let d = 1; d <= 12; d++) { G.day = d; for (const t of ['stall6', 'crate6', 'store6']) for (let i = 0; i < 60; i++) { const id = rollItem(t, 2, d); if (!good(id)) bad.add(id); } for (let lv = 1; lv <= 5; lv++) for (const [id] of chestLoot6(lv)) if (!good(id)) bad.add(id); makeStock6(); for (const s of G.stock) if (!s.cam && !good(s.id)) bad.add(s.id); }
+    G.day = 1; makeStock6();
+    return { bad: [...bad], searchable: FURN.filter(f => f.loot).length };
+  });
+  check(!loot.bad.length && loot.searchable > 30, `攤位、紙箱、倉庫、寶箱、商店只有設計師訂的東西（不該出現的：${loot.bad.join('、') || '沒有'}；可以搜的 ${loot.searchable} 個）`);
+  await shot('1-park-entrance');
+  // 一直都是跑；拍照：沒對準拍不到、對準了越近越清楚越值錢、沒膠卷不能拍
+  const cam = await page.evaluate(() => {
+    const out = {};
+    Object.assign(G.p, { x: 32.5, y: 54.5, face: -Math.PI / 2, pitch: 0 }); G.enemies = []; G.t = 100; G.p.stam = 100;
+    keys.w = true; for (let i = 0; i < 10; i++) update(0.03); keys.w = false;
+    out.ran = G.p.stam < 100;   // 不用按跑也在用體力
+    Object.assign(G.p, { x: 32.5, y: 54.5, face: -Math.PI / 2, pitch: 0 });
+    G.w6.shotCd = 0; shoot6(); out.empty = { photos: G.w6.photos.length, film: G.w6.cam.film };
+    const far = spawnEnemy('smile6', { x: 32.5, y: 44.5 }); far.spawn = 0; far.stunT = 99;
+    G.w6.shotCd = 0; shoot6(); const a = G.w6.photos[G.w6.photos.length - 1];
+    far.y = 51.5;
+    G.w6.shotCd = 0; shoot6(); const b = G.w6.photos[G.w6.photos.length - 1];
+    out.far = a && { k: a.k, q: a.q, v: a.v, grade: a.grade }; out.near = b && { q: b.q, v: b.v, img: (b.img || '').slice(0, 22), flashed: far.flashed > 0 };
+    out.film = G.w6.cam.film;
+    G.w6.shotCd = 0; shoot6(); out.noFilm = G.w6.photos.length;
+    addItem('film6', 5); loadFilm6(); out.reload = { film: G.w6.cam.film, bag: G.inv.film6 || 0 };
+    // 側面（沒對準）拍不到
+    G.p.face = 0; G.w6.shotCd = 0; shoot6(); out.side = G.w6.photos.length; G.p.face = -Math.PI / 2;
+    G.enemies = [];
+    return out;
+  });
+  check(cam.ran, '第六關一直都是跑（不用按跑也在用體力）');
+  check(cam.empty.photos === 0 && cam.empty.film === 2, `沒對準怪物：膠卷照樣用掉、相簿裡沒有照片（${JSON.stringify(cam.empty)}）`);
+  check(cam.far && cam.far.k === 'smile6' && cam.far.grade === 'fengdu' && cam.near && cam.near.q > cam.far.q && cam.near.v >= cam.far.v && cam.near.flashed, `拍到微笑傳染病：近的比遠的清楚、值錢，被閃光閃到（遠 ${JSON.stringify(cam.far)}、近 ${JSON.stringify(cam.near)}）`);
+  check(cam.near.img.startsWith('data:image/jpeg'), `照片要有當時畫面的縮圖（${cam.near.img}）`);
+  check(cam.film === 0 && cam.noFilm === 2 && cam.reload.film === 3 && cam.reload.bag === 2 && cam.side === 2, `膠卷用完不能拍；背包裡的膠卷自動裝進相機、最多 3 張（${JSON.stringify(cam)}）`);
+  // 賣照片、神秘客戶 2 倍、買相機和東西
+  const shop = await page.evaluate(() => {
+    const out = {}, w = G.w6;
+    w.client = null; const p0 = [...photoPrices6().values()].reduce((a, b) => a + b, 0);
+    w.client = { want: 'smile6', name: '微笑傳染病' }; const p1 = [...photoPrices6().values()].reduce((a, b) => a + b, 0);
+    out.double = p1 > p0 * 1.8;
+    G.coins = 0; openShop6();
+    out.modal = document.getElementById('mTitle').textContent;
+    out.cards = document.querySelectorAll('#modal .photo6').length;
+    document.querySelector('#modal [data-act="sellall"]').click();
+    out.coins = G.coins; out.left = w.photos.length; out.p1 = p1;
+    G.coins = 200;
+    document.querySelector('#modal [data-act="tab:buy"]').click();
+    const camBtn = [...document.querySelectorAll('#modal .shopcard')].find(c => c.textContent.includes('稀有相機'));
+    camBtn.querySelector('button').click();
+    out.cam = w.cam.lv; out.cap = CAMERAS[w.cam.lv].film;
+    const herb = G.stock.findIndex(s => s.id === 'herb6'); out.hasHerbDay1 = herb >= 0;
+    closeModal();
+    return out;
+  });
+  check(shop.modal.includes('人形模特兒') && shop.cards === 2 && shop.double && shop.coins === shop.p1 && shop.coins > 0 && shop.left === 0, `跟人形模特兒賣照片：神秘客戶指定的 2 倍、全部賣掉拿到硬幣（${JSON.stringify(shop)}）`);
+  check(shop.cam === 2 && shop.cap === 6, `買稀有相機：一次裝 6 張膠卷（${JSON.stringify(shop)}）`);
+  // 東西：神仙藥草（血和理智 150%）、閃光燈泡、能量飲料；寶箱（鑽石寶箱要 3 把鑰匙）
+  const use = await page.evaluate(() => {
+    const out = {}, p = G.p;
+    p.hp = 30; p.san = 20; addItem('herb6', 1); G.selId = 'herb6'; useSelected();
+    out.herb = { hp: p.hp, san: p.san, over: p.over && [p.over.hp, p.over.san] };
+    p.hp = 70; update6(0.05); out.refill = { hp: p.hp, over: p.over && p.over.hp };
+    const e = spawnEnemy('teacher6', { x: p.x + 2, y: p.y }); e.spawn = 0;
+    addItem('flashbulb6', 1); G.selId = 'flashbulb6'; useSelected(); out.stun = e.stunT >= 2.9;
+    G.enemies = [];
+    p.stam = 5; addItem('energy6', 1); G.selId = 'energy6'; useSelected(); out.energy = p.stam;
+    G.chests3 = [{ x: Math.floor(p.x) + 1, y: Math.floor(p.y), lv: 5, open: false, out: false, face: 0 }]; rebuildChestGrid();
+    G.inv.key = 2; openChest3(G.chests3[0]); out.locked = !G.chests3[0].open;
+    G.inv.key = 3; G.diff = 'easy'; const r = Math.random; Math.random = () => 0.99; openChest3(G.chests3[0]); Math.random = r;
+    out.open = G.chests3[0].open; out.keys = G.inv.key || 0; out.got = Object.keys(G.inv).join();
+    closeModal();
+    return out;
+  });
+  check(use.herb.hp === 100 && use.herb.san === 100 && use.herb.over.join() === '50,50' && use.refill.hp === 100 && use.refill.over === 20, `神仙藥草：血和理智滿了再多一半，被扣掉會先補回來（${JSON.stringify(use)}）`);
+  check(use.stun && use.energy === 100, `閃光燈泡把怪物閃暈 3 秒、能量飲料體力全滿（${JSON.stringify(use)}）`);
+  check(use.locked && use.open && use.keys === 0 && use.got.includes('herb6'), `鑽石寶箱用 3 把鑰匙打開，裡面有神仙藥草（${JSON.stringify(use)}）`);
+  // 天氣：6 天有天氣；畸變天有怪東西，拍下來是畸形照片；霧天、寂寒
+  const wx = await page.evaluate(() => {
+    const out = { days: Object.keys(W6_WEATHER).length, kinds: [...new Set(Object.values(W6_WEATHER).flat())].sort().join() };
+    G.day = 4; G.force5 = []; startDay4(4);
+    out.warp = wxOn5('warp'); G.w6.anomT = 0; update6(0.05); out.anoms = G.w6.anoms.length;
+    const a = G.w6.anoms[0];
+    // 怪東西搬到起點北邊 3 格（空地）：照牠原本的位置搬玩家，有時會搬到欄杆外面、地圖外面
+    if (a) { Object.assign(a, { x: W6.start.x, y: W6.start.y - 3, type: 'ladder' }); Object.assign(G.p, { x: W6.start.x, y: W6.start.y, face: -Math.PI / 2 }); G.w6.cam.film = 3; G.w6.shotCd = 0; shoot6(); const ph = G.w6.photos[G.w6.photos.length - 1]; out.weird = ph && { k: ph.k, grade: ph.grade, v: ph.v }; }
+    G.w6.pulseT = 0; const r = Math.random; Math.random = () => 0.1; update6(0.05); Math.random = r; out.big = G.w6.bigT > 0;
+    G.day = 2; startDay4(2); out.fog = fog5() === 1;
+    G.day = 7; startDay4(7); out.cold = !!G.cold;
+    G.day = 6; out.red = RED_MOON_W6.includes(6);
+    return out;
+  });
+  check(wx.days === 6 && wx.kinds === 'cold,fog,red,warp', `12 天裡有 6 天有天氣：霧天、紅月、寂寒、畸變天（${JSON.stringify(wx)}）`);
+  check(wx.warp && wx.anoms === 1 && wx.weird && wx.weird.k === 'anom:ladder' && wx.weird.grade === 'weird' && wx.weird.v >= 6 && wx.big, `畸變天：出現怪東西、拍下來是畸形照片、場景突然變大（${JSON.stringify(wx)}）`);
+  check(wx.fog && wx.cold, `第 2 天霧天、第 7 天寂寒（${JSON.stringify(wx)}）`);
+  await sleep(1200);
+  await shot('2-warp-day');
+  // 晚上：6 隻新怪物都叫出來動一動，不能出錯；排程；黑化布偶抱人、閃光讓牠鬆手
+  await page.evaluate(() => { G.day = 10; G.force5 = []; startDay4(10); G.p.hp = 100; G.p.san = 100; G.p.over = null; G.t = DAY_LEN - 0.05; Object.assign(G.p, { x: 32.5, y: 54.5, face: -Math.PI / 2, pitch: 0.05 }); });
+  await page.waitForFunction(() => G.phase === 'night', null, { timeout: 20000 });
+  const night = await page.evaluate(() => {
+    const sched = G.ev.schedule.map(s => s.type), kinds = ['smile6', 'doctor6', 'cold6', 'teacher6', 'm6', 'plush6'];
+    G.enemies = [];
+    kinds.forEach((k, i) => { const e = spawnEnemy(k, { x: 26 + i * 2.6, y: 48.5 }); if (e) e.spawn = 0; });
+    G.p.flash = true; G.p.bat = 100; G.p.inv = 99;
+    for (let i = 0; i < 60; i++) { updateEnemies(0.05); update6(0.05); }
+    const out = { kinds: G.enemies.map(e => e.kind), sched, grades: kinds.map(k => GRADES[gradeOfKind(k)].name).join() };
+    // 黑化布偶：沒看著牠就衝過來抱住；拍照（閃光）讓牠鬆手
+    G.enemies = []; G.p.inv = 0; G.p.hp = 100;
+    const e = spawnEnemy('plush6', { x: G.p.x, y: G.p.y + 1.4 }); e.spawn = 0; e.cd = 0;
+    for (let i = 0; i < 30 && G.w6.hug !== e; i++) updateEnemies(0.05);
+    out.hug = G.w6.hug === e; const hp0 = G.p.hp; for (let i = 0; i < 10; i++) updateEnemies(0.05); out.drain = G.p.hp < hp0;
+    G.w6.cam.film = 3; G.w6.shotCd = 0; shoot6(); updateEnemies(0.05); out.freed = G.w6.hug === null && e.flashed > 0;
+    G.enemies = []; G.p.hp = 100; G.p.san = 100; G.p.inv = 99;
+    kinds.forEach((k, i) => { const m = spawnEnemy(k, { x: 26 + i * 2.6, y: 49.5 }); m.spawn = 0; m.stunT = 99; });
+    return out;
+  });
+  check(['smile6', 'doctor6', 'cold6', 'teacher6', 'm6', 'plush6'].every(k => night.kinds.includes(k)), `第六關的 6 隻新怪物都要能在晚上出現、動起來不出錯（${night.kinds.join('、')}）`);
+  check(night.sched.includes('plush6') && night.grades === '酆都,酆都,閻羅,域主,域主,主宰', `第 10 夜要排到黑化布偶；等級照設計圖（${night.sched.join('、')}；${night.grades}）`);
+  check(night.hug && night.drain && night.freed, `黑化布偶會抱住你一直扣血，相機的閃光讓牠鬆手（${JSON.stringify({ hug: night.hug, drain: night.drain, freed: night.freed })}）`);
+  await page.evaluate(() => { G.p.flash = true; G.p.bat = 100; });
+  await sleep(3000);
+  await shot('3-night-monsters');
+  // 存檔、讀檔：相機、相簿、多出來的血
+  const sv = await page.evaluate(() => {
+    G.w6.cam = { lv: 3, film: 7 }; G.p.over = { hp: 12, san: 3 };
+    const s = save4();
+    load6(JSON.parse(JSON.stringify(s.w6)));
+    return { cam: G.w6.cam, photos: G.w6.photos.length, over: G.p.over, saved: !!s.w6 && !!s.w5 };
+  });
+  check(sv.saved && sv.cam.lv === 3 && sv.cam.film === 7 && sv.photos >= 1 && sv.over.hp === 12, `存檔要記得相機、相簿、神仙藥草多出來的血（${JSON.stringify(sv)}）`);
+  // 真的存檔、讀檔（存檔清單寫第 6 關）
+  const rl = await page.evaluate(() => { G.w6.cam = { lv: 2, film: 4 }; saveGame(); const s = readSave(), row = readSaves()[0]; const ok = loadGame(); return { ok, world: curWorld, sw: s.world, cam: G.w6.cam, chests: G.chests3.length, row: row && row.world, merchant: Math.hypot(MERCHANT_POS.x - W6.merchant.x, MERCHANT_POS.y - W6.merchant.y) < 0.01 }; });
+  check(rl.ok && rl.world === 6 && rl.sw === 6 && rl.cam.lv === 2 && rl.cam.film === 4 && rl.row === 6 && rl.merchant, `存檔再讀檔要回到第六關、相機還在、存檔清單寫第 6 關（${JSON.stringify(rl)}）`);
+  await page.evaluate(() => startPlay());
+  // 圖鑑：第六關的分頁、新等級的邊框
+  const bk = await page.evaluate(() => { pauseGame(); openBook('pause'); showBookPage(6); return { cards: [...document.querySelectorAll('#bookList .card h4')].map(h => h.firstChild.textContent).join(), frames: document.querySelectorAll('#bookList .gf-lord, #bookList .gf-ruler').length, tags: document.querySelectorAll('#bookGrades .gtag').length }; });
+  check(bk.cards.includes('黑化布偶') && bk.cards.includes('老師') && bk.cards.includes('實驗體 M-6') && bk.frames === 3 && bk.tags === 21, `生物圖鑑有第六關的 6 隻怪物，域主、主宰用新的邊框，等級共 21 級（${JSON.stringify(bk)}）`);
+  await sleep(2500);
+  await shot('4-book6');
 });
 
 await scenario('big2', '第二大世界「生存12夜2」（設計師第八次紙條）：五個世界都解鎖才有「完」、進去的動畫、選單（存檔、開始、圖鑑四種、排行榜、朋友、玩法說明、存檔轉移、回）、存檔清單（照片、第幾關、第幾天、幾秒，繼續、刪除）', {}, async ({ page, shot, check }) => {
@@ -1707,10 +1924,11 @@ await scenario('big2', '第二大世界「生存12夜2」（設計師第八次�
   const bk = await page.evaluate(() => !document.getElementById('book').classList.contains('hidden'));
   await page.click('#btnBookBack'); await page.click('#btnDexBack');
   check(dex === 'book,bulb,flash,plank' && fl.book && fl.tab === 'flash' && backDex && bk, `圖鑑有四種（怪物、燈泡、手電筒、牆壁），看完按返回回到圖鑑（${JSON.stringify({ dex, fl, backDex, bk })}）`);
-  // 開始：新的世界還在準備中
+  // 開始：新遊戲，第六關「褪色遊園」（設計師第九次紙條）：先選難度，「返回」回到第二大世界的選單
   await page.click('#btnStart2');
-  check(await page.evaluate(() => !document.getElementById('soon2').classList.contains('hidden')), '「開始」要寫新的世界還在準備中');
-  await page.click('#btnSoonBack');
+  check(await page.evaluate(() => !document.getElementById('diffPick').classList.contains('hidden') && pickWorld === 6), '「開始」要選難度、開第六關');
+  await page.click('#btnDiffBack');
+  check(await page.evaluate(() => !document.getElementById('title').classList.contains('hidden') && document.getElementById('worldPick').classList.contains('hidden')), '第六關選難度按「返回」要回到第二大世界的選單');
   // 存檔清單：兩筆，選第一世界那一筆繼續
   await page.click('#btnSaves');
   const rows = await page.evaluate(() => [...document.querySelectorAll('#savesList .save-row')].map(r => r.querySelector('.save-tx').innerText.replace(/\s+/g, ' ')));

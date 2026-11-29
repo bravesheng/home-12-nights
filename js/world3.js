@@ -475,12 +475,13 @@ function openChest3(c) {
   if (!c.out && Math.random() < spec.monster * mult) { c.out = true; chestMonster(c); return; }
   c.open = true;
   rebuildChestGrid();   // 打開之後寶箱就不見了（設計師第六次紙條），明天到下一站又有新的
-  const items = chestLoot(c.lv), coins = [0, randi(1, 3), randi(2, 5), randi(5, 9), randi(10, 16)][c.lv];
+  const items = isW6() ? chestLoot6(c.lv) : chestLoot(c.lv), coins = [0, randi(1, 3), randi(2, 5), randi(5, 9), randi(10, 16), randi(22, 34)][c.lv];   // 第六關的寶箱只有設計師訂的東西（world6.js）；第 5 級是鑽石寶箱
   const got = gainAll(items);
   addCoins(coins);
   Sound.play('chestOpen');
   for (const [id] of got) if (ITEMS[id].kind === 'bulb') showBulbCard(ITEMS[id].tier);
-  showReward(`📦 ${spec.name}打開了！`, c.lv === 4 ? '鉑金色的箱子微微發著光……' : c.out ? '怪物跑掉了，東西還在。' : '', [...got, ['coin', coins]]);
+  if (c.lv === 5 && isW6()) diamondBonus6();
+  showReward(`${c.lv === 5 ? '💎' : '📦'} ${spec.name}打開了！`, c.lv === 5 ? '整個箱子像冰一樣透明，裡面的光一閃一閃……' : c.lv === 4 ? '鉑金色的箱子微微發著光……' : c.out ? '怪物跑掉了，東西還在。' : '', [...got, ['coin', coins]]);
 }
 // 寶箱裡跳出怪物：蓋子彈開、黑煙噴出來，怪物從煙裡站起來（寶箱等級越高怪物越強；鉑寶箱的怪物等級 +3）
 function chestMonsterPool(lv) {
@@ -491,7 +492,7 @@ function chestMonsterPool(lv) {
   return ['tyrant', ...(d >= 8 ? ['warlord'] : []), ...(d >= 11 ? ['taowu'] : [])];
 }
 function chestMonster(c) {
-  let kind = pick(chestMonsterPool(c.lv));
+  let kind = pick(isW6() ? chestMonsterPool6(c.lv) : chestMonsterPool(c.lv));
   if (!SPECIAL_AI[kind] && kind !== 'shadow') kind = 'shadow';
   let pos = null;
   for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
@@ -502,7 +503,7 @@ function chestMonster(c) {
   if (!e) { c.open = true; return; }
   e.spawn = 0.8; e.fromChest = true;
   markSeen(kind);   // 寶箱跑出來的怪物也算見過
-  if (c.lv === 4) setLevel(e, kind, Math.min(12, e.lv + 3));
+  if (c.lv >= 4) setLevel(e, kind, Math.min(12, e.lv + 3));
   if (kind === 'momo') pickWander(e);
   puff(c.x + 0.5, c.y + 0.5, [15, 12, 14], 26, 0.6);
   Sound.play('chestMonster'); G.shake = 0.6;
