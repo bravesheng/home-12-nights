@@ -346,18 +346,51 @@ function startDay6(d) {
   if (wx.includes('fog')) say.push('🌫️ 今天起大霧，遊樂園裡白茫茫的，攤位的彩色燈泡只剩下一團一團的光……');
   if (wx.includes('warp')) say.push('🌀 今天是畸變天：天空的顏色變來變去，東西會突然變大、上下顛倒，白天也會有怪物。拍到怪東西的「畸形照片」很值錢！');
   if (wx.includes('red')) say.push('🩸 今晚是紅月。');
-  if (G.cold) say.push('❄️ 寂寒：今天整天好冷，體溫歸零就會倒下。靠近亮著的檯燈和電視、吃火焰辣椒、喝濃郁咖啡取暖。');
+  if (G.cold) say.push('❄️ 寂寒：今天整天好冷，體溫歸零就會倒下。靠近亮著的 8 級以上的檯燈和電視、亮著的路燈，吃火焰辣椒、喝濃郁咖啡取暖。');
   if (say.length) toast(say.join(''), wx.includes('warp') || G.cold ? 'warn' : '');
   if (w.client) toast(`🕴️ 攤位旁邊多了一個黑黑的人影……神秘客戶今天想要「${w.client.name}」的照片，出 2 倍價錢。`, 'good');
   if (d > 1) toast('👗 人形模特兒在攤位街等你：白天拿照片去換錢、買東西。');
 }
+// ---------- 跟朋友一起玩（設計師第十次紙條：所有看得到的東西同步）----------
+// 寶箱（位置、等級、開了沒）、神秘客戶、畸變天的怪東西照房主的：剛加入和每天早上跟著 b4full／day4 送一整份（world4.js），
+// 之後開寶箱送 'ch6'、怪東西出現送 'an6'（world5.js 的 net5Apply 轉過來）。相機、相簿、硬幣是每個人自己的
+function net6State() {
+  const w = w6();
+  return { chests: G.chests3.map(c => [c.x, c.y, c.lv, c.open ? 1 : 0, c.out ? 1 : 0]), client: w.client || null, anoms: w.anoms.map(a => ({ ...a })) };
+}
+function net6Apply(s) {
+  if (!isW6() || !s) return;
+  const w = w6();
+  if (Array.isArray(s.chests)) {
+    G.chests3 = s.chests.filter(c => CHESTS3[c[2]] && inMap(c[0], c[1])).map(([x, y, lv, open, out]) => {
+      const old = G.chests3.find(c => c.x === x && c.y === y && c.lv === lv);
+      return Object.assign(old || { x, y, lv, face: 0 }, { open: !!open, out: !!out });
+    });
+    rebuildChestGrid();
+  }
+  w.client = s.client && typeof s.client.want === 'string' ? { want: s.client.want, name: String(s.client.name || '') } : null;
+  if (Array.isArray(s.anoms)) w.anoms = s.anoms.filter(a => a && ANOM6[a.type] && inMap(Math.floor(a.x), Math.floor(a.y)));
+}
+function net6Event(d) {
+  if (!isW6()) return;
+  if (d.a === 'ch6') {
+    const c = G.chests3.find(c => c.x === d.x && c.y === d.y);
+    if (c && (!!c.open !== !!d.open || !!c.out !== !!d.out)) { c.open = !!d.open; c.out = !!d.out; rebuildChestGrid(); if (d.open) Sound.play('chestOpen', nearVol(Math.hypot(c.x - G.p.x, c.y - G.p.y)) * 0.6); }
+  } else if (d.a === 'an6' && d.o && ANOM6[d.o.type] && !w6().anoms.some(a => a.id === d.o.id)) {
+    w6().anoms.push({ ...d.o });
+    Sound.play('whisper', 0.5);
+    toast(`🌀 ${zoneName(Math.floor(d.o.x), Math.floor(d.o.y))}那邊出現了奇怪的東西……${ANOM6[d.o.type].name}！快拍下來。`, 'item');
+  }
+}
 function spawnAnom6() {
   const w = w6(), p = G.p;
+  if (typeof Net !== 'undefined' && Net.active && !Net.isHost) return;   // 跟朋友一起玩：怪東西由房主決定
   for (let i = 0; i < 30; i++) {
     const a = Math.random() * Math.PI * 2, r = rand(7, 16), x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r;
     if (!walkable(x, y)) continue;
     const type = pick(Object.keys(ANOM6));
     w.anoms.push({ id: rid4(), type, x, y, t: 0, life: ANOM6[type].life, rot: Math.random() * 6 });
+    net4('an6', { o: w.anoms[w.anoms.length - 1] });
     Sound.play('whisper', 0.5);
     toast(`🌀 ${zoneName(Math.floor(x), Math.floor(y))}那邊出現了奇怪的東西……${ANOM6[type].name}！快拍下來。`, 'item');
     return;

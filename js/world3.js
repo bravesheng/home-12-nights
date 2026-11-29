@@ -472,8 +472,9 @@ function openChest3(c) {
   for (let i = 0; i < need; i++) removeItem('key');
   makeNoise(4);
   const mult = G.diff === 'easy' ? 0.5 : G.diff === 'hard' ? 1.3 : 1;
-  if (!c.out && Math.random() < spec.monster * mult) { c.out = true; chestMonster(c); return; }
+  if (!c.out && Math.random() < spec.monster * mult) { c.out = true; if (isW6()) net4('ch6', { x: c.x, y: c.y, out: 1 }); chestMonster(c); return; }
   c.open = true;
+  if (isW6()) net4('ch6', { x: c.x, y: c.y, open: 1, out: c.out ? 1 : 0 });   // 第六關跟朋友一起玩：朋友那邊這個寶箱也開了
   rebuildChestGrid();   // 打開之後寶箱就不見了（設計師第六次紙條），明天到下一站又有新的
   const items = isW6() ? chestLoot6(c.lv) : chestLoot(c.lv), coins = [0, randi(1, 3), randi(2, 5), randi(5, 9), randi(10, 16), randi(22, 34)][c.lv];   // 第六關的寶箱只有設計師訂的東西（world6.js）；第 5 級是鑽石寶箱
   const got = gainAll(items);

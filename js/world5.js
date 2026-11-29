@@ -658,6 +658,7 @@ function net5Apply(d) {
     case 'fx5': splash5(d.x, d.y); Sound.play('fish', near(d.x, d.y) * 0.6); break;
     case 'bolt5': if (Number.isFinite(d.x) && Number.isFinite(d.y)) strike5(d.x, d.y); break;
     case 'motes5': if (Number.isFinite(d.x)) spawnMotes5(d.x, d.y, clamp(d.n || 2, 1, 4)); break;
+    case 'ch6': case 'an6': net6Event(d); break;   // 第六關：寶箱、畸變天的怪東西（world6.js）
   }
 }
 

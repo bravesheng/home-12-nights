@@ -341,8 +341,11 @@ function saveGame() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 無法存檔時忽略 */ }
   recordSave(s, mode !== 'title' && window.Renderer && Renderer.snap ? Renderer.snap() : '');   // 存檔清單（第二大世界的「存檔」）
 }
+// 測試版的存檔轉移（設計師第十次紙條）：貼上的存檔只放在記憶體裡（testSave），可以按「繼續遊戲」拿它來測試，
+// 不會寫進 localStorage、關掉分頁就沒了，正式版的存檔不會變
+let testSave = null;
 function readSave() {
-  if (TEST_MODE) return null;   // 測試版不碰正式版的存檔
+  if (TEST_MODE) return testSave ? JSON.parse(testSave) : null;   // 測試版不碰正式版的存檔
   try { return JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { return null; }
 }
 function loadGame() {
@@ -683,6 +686,7 @@ function hits(x, y, r) {
       const nx = clamp(x, tx, tx + 1), ny = clamp(y, ty, ty + 1);
       if ((x - nx) ** 2 + (y - ny) ** 2 < r * r) return true;
     }
+  if (pz >= 0 && isW4() && hitsHigh4(x, y, r, G.p)) return true;   // 第四世界：放在樓上、黏在柱子高處的家具
   return b4On() && G.b4.n > 0 && hitsWall4(x, y, r);   // 第四世界：自己蓋的牆
 }
 function move(e, dx, dy, r) {
@@ -732,8 +736,19 @@ function groundUnder(x, y, r = PLAYER_R) {
       const nx = clamp(x, tx, tx + 1), ny = clamp(y, ty, ty + 1);
       if ((x - nx) ** 2 + (y - ny) ** 2 < r * r && top > h) h = top;
     }
-  if (isW4() && G.b4) h = Math.max(h, surf4(x, y, G.p.z || 0));   // 第四世界：自己放的斜坡、屋頂上也站得住
+  if (isW4() && G.b4) h = Math.max(h, surf4(x, y, G.p.z || 0), highGround4(x, y, r, G.p.z || 0));   // 第四世界：自己放的斜坡、屋頂上也站得住；放在樓上的家具上面也是
   return h;
+}
+// 掉落傷害（設計師第十次紙條：超過 40 公尺掉下木板會減血，80 公尺會死）：40 公尺扣 10，越高扣越多，80 公尺以上直接倒下
+const FALL_HURT_M = 40, FALL_DIE_M = 80;
+function fallHurt(drop) {
+  const p = G.p;
+  if (!(drop > FALL_HURT_M) || mode !== 'play') return;
+  const dmg = drop >= FALL_DIE_M ? 999 : 10 + (drop - FALL_HURT_M) / (FALL_DIE_M - FALL_HURT_M) * 85;
+  G.killer = { kind: 'fall', at: G.time, m: Math.round(drop) };
+  p.hp -= dmg; p.hurt = 1; p.stunT = Math.max(p.stunT || 0, 0.8); G.shake = Math.max(G.shake, 0.8);
+  Sound.play('thump'); Sound.play('hurt');
+  toast(p.hp > 0 ? `💥 從 ${Math.round(drop)} 公尺高掉下來，摔得好痛！（超過 ${FALL_HURT_M} 公尺會受傷，${FALL_DIE_M} 公尺會倒下）` : `💥 從 ${Math.round(drop)} 公尺高掉下來……`, 'warn');
 }
 // 在空中（跳起來、從家具上掉下來）
 const airborne = p => p.vz !== 0 || p.z > groundUnder(p.x, p.y) + 0.01;
@@ -986,6 +1001,27 @@ function updateEnemies(dt) {
   for (const e of G.enemies) {
     if (e.rm) { NetMon.remote(e, dt); continue; }   // 跟朋友一起玩：朋友算的怪物，照朋友送來的畫（netmon.js）
     NetMon.cur = e;   // 牠發出的聲音也送給朋友
+    const air = outOfReach(e), inv0 = p.inv;   // 你站在牠碰不到的高處：這一隻這一幀打不到你（設計師第十次紙條：鬼不會憑空打人）
+    if (air) { airGuard = true; p.inv = Math.max(p.inv || 0, 0.01); }
+    updateEnemy(e, dt, n);
+    if (air) { airGuard = false; p.inv = inv0; }
+  }
+  NetMon.cur = null;
+  G.enemies = G.enemies.filter(e => !e.dead);
+}
+// 設計師第十次紙條「鬼不會憑空打人」：你的腳比怪物的頭還高（站在板子、屋頂、貨架、方塊上面），地上的怪物碰不到你。
+// 很大的、會飛的怪物（REACH_H）照牠自己的高度算；跳到頭上的（e.z）從牠跳到的高度算
+const REACH_H = { leak: 30, daydream: 9, cradle: 99, slice: 4, gaze: 4.5, green: 6, clone: 4, balloon: 4 };
+let airGuard = false;
+function outOfReach(e) {
+  const p = G.p;
+  if (!e.kind || p.grabbed === e) return false;
+  const top = (e.z || 0) + (REACH_H[e.kind] || Math.max(1.3, targetH(e)));
+  return (p.z || 0) - Math.max(0, floorH(p.x, p.y)) > top + 0.25;
+}
+function updateEnemy(e, dt, n) {
+  const p = G.p;
+  {
     e.wob += dt;
     if (e.fbT > 0) e.fbT -= dt;
     if (e.spawn > 0) e.spawn = Math.max(0, e.spawn - dt);
@@ -993,24 +1029,22 @@ function updateEnemies(dt) {
       e.stunT -= dt;
       if (G.p.grabbed === e) grassRelease(e, '🍳 打中牠了！草叢人放開了你的腳。');
       if (inBeam(e)) flashHurt(e, dt);
-      continue;
+      return;
     }
     const edt = dt * (e.kind === 'snail' ? 1 : slimeFactor(e.x, e.y)); // 在黏液裡動作變慢（大嘴觸角蟲自己就黏黏的，不怕）
-    if (SPECIAL_AI[e.kind]) { SPECIAL_AI[e.kind](e, edt); if (isW4() && !e.dead) bash4(e, edt); continue; }   // 第四世界：路上擋著牆就打牆
+    if (SPECIAL_AI[e.kind]) { SPECIAL_AI[e.kind](e, edt); if (isW4() && !e.dead) bash4(e, edt); return; }   // 第四世界：路上擋著牆就打牆
     const beam = inBeam(e);
     const dir = chaseDir(e);
     let sp;
     if (e.kind === 'tall') sp = Math.min(1.5 + n * 0.012, 2.6) * (beam ? 0.8 : 1);
     else sp = Math.min(1.8 + n * 0.025, 3.6) * (e.kind === 'fast' ? 1.5 : 1) * (G.ev.alarm > 0 ? 1.4 : 1) * (beam ? 0.35 : 1);
-    if (beam) { flashHurt(e, dt); if (e.dead) continue; }
+    if (beam) { flashHurt(e, dt); if (e.dead) return; }
     if (e.spawn > 0) sp *= 0.3;
     move(e, dir.x * sp * edt, dir.y * sp * edt, ENEMY_R);
 
     if (isW4()) bash4(e, edt);
     if (Math.hypot(e.x - p.x, e.y - p.y) < 0.62 && e.spawn <= 0 && p.inv <= 0 && !(isW4() && wallBetweenPts4(e.x, e.y, p.x, p.y))) hurtPlayer(e);
   }
-  NetMon.cur = null;
-  G.enemies = G.enemies.filter(e => !e.dead);
 }
 function hurtPlayer(e) {
   const p = G.p, n = diffN();
@@ -1028,6 +1062,7 @@ function hurtPlayer(e) {
 // caught：算不算「被抓到」（會影響早晨禮物）；被種子打到之類的小傷不算
 function damage(hp, san, caught = true) {
   const p = G.p;
+  if (airGuard) return;   // 牠碰不到站在高處的你（updateEnemies）
   if (NetMon.cur && NetMon.cur.kind) G.killer = { kind: NetMon.cur.kind, at: G.time };   // 結束畫面要放「被什麼怪殺的照片」
   p.hp -= hp * D().dmg * (G.inv.amulet ? 0.5 : 1) * (G.hugged ? 0.5 : 1); // 護身符、被大白抱著：只扣一半的血（可以疊）
   p.san -= san * D().san;
@@ -3234,13 +3269,15 @@ function updatePlayer(dt) {
     }
     if (w4) { const top = headroom4(p.x, p.y, p.z); if (p.z > top) { p.z = top; if (p.vz > 0) p.vz = 0; } }   // 第四世界：在屋頂底下跳，頭會撞到屋頂
     if (p.z <= gnd) {
-      const fall = -p.vz;
+      const fall = -p.vz, drop = (p.fallTop || 0) - gnd;
       p.z = gnd; p.vz = 0;
       if (fall > 2) { makeNoise(6); Sound.play('land'); }
+      fallHurt(drop);
       if (gnd > 0.3 && !G.ev.standTip) { G.ev.standTip = 1; toast('⤒ 站上去了！走出邊緣就會掉下來。', 'good'); }
     }
   } else if (!held && p.z < gnd) p.z = gnd;   // 被放到家具上（坐下、讀檔）
   p.air = p.z > gnd + 0.01;
+  p.fallTop = p.air && !held ? Math.max(p.fallTop || 0, p.z) : p.z;   // 這一次是從多高掉下來的（落地時算掉落傷害）
   p.noise = p.air || (w4 && p.crouch) ? 0 : spd > 4 ? 12 : spd > 2.2 ? 5 : spd > 0.3 ? 1.5 : 0;
   p.noiseBurst = Math.max(0, (p.noiseBurst || 0) - dt * 12);
   G.dizzy = Math.max(0, (G.dizzy || 0) - dt * 0.45);
@@ -3906,18 +3943,19 @@ function deathInfo(box, cause, coop) {
   if (!box) return;
   const s = !coop && !isGuest() ? readSave() : null;
   G.deathN = Math.max(G.deathN || 0, (s && s.deaths) || 0) + 1;
-  if (s) { s.deaths = G.deathN; try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 存不了就算了 */ } }   // 重來是讀早上的存檔：次數要先記進去
+  if (s && !TEST_MODE) { s.deaths = G.deathN; try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 存不了就算了 */ } }   // 重來是讀早上的存檔：次數要先記進去
   const secs = Math.floor(G.phase === 'night' ? DAY_LEN + G.t : G.t);
   const k = G.killer && G.time - G.killer.at < 12 ? G.killer.kind : '', b = !CAUSE_PHOTO[cause] && k ? BESTIARY.find(o => o.kind === k) : null;
-  const who = CAUSE_PHOTO[cause] ? CAUSE_PHOTO[cause][1] : b ? b.name : '';
+  const fell = !CAUSE_PHOTO[cause] && k === 'fall';   // 從很高的地方掉下來摔倒的
+  const who = CAUSE_PHOTO[cause] ? CAUSE_PHOTO[cause][1] : fell ? `從 ${G.killer.m} 公尺高掉下來` : b ? b.name : '';
   box.innerHTML = `<div class="go-line">生存 <b>${G.day}</b> 天 <b>${secs}</b> 秒　第 <b>${curWorld}</b> 關</div>` +
     `<div class="go-line">死掉第 <b>${G.deathN}</b> 次${coop && G.phase === 'night' ? `　<b>+${NET_DIE_SECS} 秒</b>` : ''}</div>` +
-    `<div class="go-photo"><canvas width="160" height="160"></canvas>${who ? `<span>${CAUSE_PHOTO[cause] ? who : '被「' + who + '」打倒了'}</span>` : ''}</div>`;
+    `<div class="go-photo"><canvas width="160" height="160"></canvas>${who ? `<span>${CAUSE_PHOTO[cause] || fell ? who : '被「' + who + '」打倒了'}</span>` : ''}</div>`;
   const c = box.querySelector('canvas').getContext('2d');
   c.fillStyle = '#17151c'; c.fillRect(0, 0, 160, 160);
   try {
     if (b && b.draw) b.draw(c, 160);
-    else { c.font = '84px serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(CAUSE_PHOTO[cause] ? CAUSE_PHOTO[cause][0] : '💀', 80, 86); }
+    else { c.font = '84px serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(CAUSE_PHOTO[cause] ? CAUSE_PHOTO[cause][0] : fell ? '💥' : '💀', 80, 86); }
   } catch (e) { /* 畫不出來就留黑的 */ }
 }
 function showGameover(dead, cause) {
@@ -4530,7 +4568,7 @@ addEventListener('keydown', e => {
   else if (isW4() && (code === 'KeyG' || (code === 'KeyR' && handBig()))) rotateHand();
   else if (isW6() && code === 'KeyV' && !handBig()) shoot6();   // 第六關：相機
   else if (isW4() && code === 'KeyV') cycleStep();
-  else if (isW4() && code === 'KeyH') whistle4();
+  else if (code === 'KeyH' && whistleOK4()) whistle4();
   else if (isW4() && code === 'KeyT') nudgeDist(1);
   else if (isW4() && code === 'KeyB') nudgeDist(-1);
   else if (isW4() && code === 'KeyN') toggleThick4();
@@ -4672,13 +4710,12 @@ function refreshTitle() {
   showBuild();
   const s = readSave();
   $('btnContinue').disabled = !s;
-  $('saveInfo').textContent = TEST_MODE ? '測試版不會存檔，也不會影響正式版的進度' : s ? `存檔：${['', '', '第二世界・', '第三世界・', '第四世界・', '第五世界・'][worldOf(s.world)]}第 ${Math.min(s.day, LAST_NIGHT)} 天早上（${diffName(s.diff)}）` : '還沒有存檔';
+  $('saveInfo').textContent = TEST_MODE ? (s ? `測試用的存檔：第 ${worldOf(s.world)} 關第 ${Math.min(s.day, LAST_NIGHT)} 天（按「繼續遊戲」，不會存起來）` : '測試版不會存檔，也不會影響正式版的進度') : s ? `存檔：${['', '', '第二世界・', '第三世界・', '第四世界・', '第五世界・'][worldOf(s.world)]}第 ${Math.min(s.day, LAST_NIGHT)} 天早上（${diffName(s.diff)}）` : '還沒有存檔';
   $('w2Badge').classList.toggle('hidden', TEST_MODE || !w2Unlocked() || w3Unlocked());
   $('w3Badge').classList.toggle('hidden', TEST_MODE || !w3Unlocked() || w4Unlocked());
   $('w4Badge').classList.toggle('hidden', TEST_MODE || !w4Unlocked() || w5Unlocked());
   $('w5Badge').classList.toggle('hidden', TEST_MODE || !w5Unlocked());
   $('testBadge').classList.toggle('hidden', !TEST_MODE);
-  $('btnTransfer').classList.toggle('hidden', TEST_MODE);   // 測試版沒有存檔可以轉移
   // 第二大世界「生存12夜2」：第一到第五世界都解鎖了才有「完」
   const big2 = OPTS.big === 2 && allUnlocked();
   $('title').classList.toggle('big2', big2);
@@ -4764,7 +4801,7 @@ function toTitle() {
 let helpFrom = 'title', pickWorld = 1;
 $('btnNew').onclick = () => {
   Sound.init();
-  if (readSave() && !confirm('開始新遊戲會覆蓋目前的存檔，確定嗎？')) return;
+  if (!TEST_MODE && readSave() && !confirm('開始新遊戲會覆蓋目前的存檔，確定嗎？')) return;
   $('title').classList.add('hidden');
   // 先選世界（第二世界要打贏第一世界才會解鎖），再選難度
   const open = w2Unlocked(), b2 = document.querySelector('#worldPick .worldbtn.w2');
@@ -4922,7 +4959,8 @@ function frame(ts) {
 // ---------- 存檔轉移 ----------
 const SAVE_PREFIX = 'H12:';
 function saveCode() {
-  const raw = localStorage.getItem(SAVE_KEY);
+  let raw = null;
+  try { raw = localStorage.getItem(SAVE_KEY); } catch (e) { /* 讀不到就當沒有 */ }   // 測試版：這裡複製的是同一個網址正式版的存檔（只讀，不會改它）
   return raw ? SAVE_PREFIX + btoa(unescape(encodeURIComponent(raw))) : '';
 }
 function openTransfer() {
@@ -4931,6 +4969,10 @@ function openTransfer() {
   $('saveOut').value = saveCode() || '（這裡還沒有存檔）';
   $('saveIn').value = '';
   $('transferMsg').textContent = '';
+  if (TEST_MODE) {   // 測試版：上面是正式版的存檔（可以複製）、下面貼上的存檔拿來測試，不會存起來
+    $('transferNote').textContent = '測試版不會存檔。這裡可以複製正式版的存檔代碼，或貼上一份存檔代碼拿來測試（只在這一次打開的時候有效，不會蓋掉正式版的存檔）。';
+    $('transferH1').textContent = '1. 複製正式版的存檔'; $('transferH2').textContent = '2. 貼上存檔來測試'; $('btnLoadSave').textContent = '用這個存檔測試';
+  }
 }
 $('btnTransfer').onclick = openTransfer;
 $('btnTransferBack').onclick = () => { $('transfer').classList.add('hidden'); $('title').classList.remove('hidden'); refreshTitle(); };
@@ -4949,6 +4991,11 @@ $('btnLoadSave').onclick = () => {
     const raw = decodeURIComponent(escape(atob(code.slice(SAVE_PREFIX.length))));
     const s = JSON.parse(raw);
     if (!s || !s.day || !s.inv) throw new Error('bad');
+    if (TEST_MODE) {   // 測試版：只放在記憶體裡
+      testSave = raw;
+      $('transferMsg').textContent = `✅ 讀取成功！存檔是第 ${worldOf(s.world)} 關第 ${Math.min(s.day, LAST_NIGHT)} 天，回主選單按「繼續遊戲」就能拿它來測試（不會存起來）。`;
+      return;
+    }
     if (readSave() && !confirm('這會蓋掉這裡現在的存檔，確定嗎？')) return;
     localStorage.setItem(SAVE_KEY, raw);
     $('saveOut').value = saveCode();
