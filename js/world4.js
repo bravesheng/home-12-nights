@@ -8,10 +8,10 @@
 // 區域（樣品間、倉儲區、美食區……）：提示和寶藏星星用區域的名字，賣場本身只有一個大房間
 // ====================================================================
 function zoneAt(x, y) {
-  for (const z of (curWorld === 5 ? W5MAP : W4MAP).zones) if (x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) return z;
+  for (const z of (curWorld >= 5 ? OMAP() : W4MAP).zones) if (x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) return z;
   return null;
 }
-const zoneName = (x, y) => { const z = zoneAt(x, y); return z ? z.name : curWorld === 5 ? '草原' : '賣場'; };
+const zoneName = (x, y) => { const z = zoneAt(x, y); return z ? z.name : curWorld === 6 ? '遊樂園' : curWorld === 5 ? '草原' : '賣場'; };
 // 主走道（墮落戰神只在這裡巡邏）
 const inAisle4 = (x, y) => { const z = zoneAt(x, y); return !!(z && z.aisle); };
 // 墮落戰神巡邏：主走道的四個端點裡離自己最遠的那個
@@ -36,12 +36,15 @@ function initB4() {
 }
 const pieceH = () => PLANK4;
 const stk = w => (w ? w.stk || [w] : []);
-const stackH = w => stk(w).reduce((s, p) => s + pieceH(p), 0);
+// 黏在柱子上、懸空的牆（設計師第九次紙條：板子不管轉幾度都可以放上柱子）：整疊從 z0 公尺開始（每一片都記著 z0），
+// 地上的怪物、尋路、視線、光、「在家裡」都當它不存在（wallBetween、freeIn 不回傳），只有玩家照高度算碰撞（stackBlocks）
+const baseOf = w => (w && w.z0) || 0;
+const stackH = w => stk(w).reduce((s, p) => s + pieceH(p), baseOf(stk(w)[0]));   // 這一疊最上面的高度
 const hasGlass = w => stk(w).some(p => p.tier === GLASS_TIER);
-function restack(s) { let h = 0; for (const p of s) { p.lv = h; h += pieceH(p); } }
+function restack(s) { let h = baseOf(s[0]); for (const p of s) { p.lv = h; h += pieceH(p); } }
 // 斜放的牆（設計師：XYZ 也要有分 15°、45°、90°）：不在格子的邊上，{ free: true, cx, cy, ang（弧度）}，一片 2 公尺寬。
 // 碰撞照真的線段算；尋路、視線、光、「在家裡」把它穿過的格子當成有牆（G.b4.cells：格子 → 那幾疊斜牆）
-const freeIn = (x, y) => { const l = G.b4.cells.get(x + ',' + y); if (!l) return null; for (const s of l) if (wallClosed(s[0])) return s[0]; return null; };
+const freeIn = (x, y) => { const l = G.b4.cells.get(x + ',' + y); if (!l) return null; for (const s of l) if (wallClosed(s[0]) && !baseOf(s[0])) return s[0]; return null; };
 function freeCells(w) {
   const out = new Set(), [x0, y0, x1, y1] = wallEnds(w);
   for (let k = 0; k <= 20; k++) out.add(Math.floor(x0 + (x1 - x0) * k / 20) + ',' + Math.floor(y0 + (y1 - y0) * k / 20));
@@ -80,13 +83,10 @@ function wallH(x, y) { const s = stackAt('h', x, y); return s ? s[0] : null; }
 function wallV(x, y) { const s = stackAt('v', x, y); return s ? s[0] : null; }
 const wallAt = (o, x, y) => (o === 'h' ? wallH(x, y) : wallV(x, y));
 // 兩個相鄰格子中間的牆（那一疊最下面那片；沒有就 null）
-function wallBetween(ax, ay, bx, by) {
+function wallBetween(ax, ay, bx, by, air) {
   if (!b4On() || !G.b4.n) return null;
-  if (bx === ax + 1) return wallV(bx, ay);
-  if (bx === ax - 1) return wallV(ax, ay);
-  if (by === ay + 1) return wallH(ax, by);
-  if (by === ay - 1) return wallH(ax, ay);
-  return null;
+  const w = bx === ax + 1 ? wallV(bx, ay) : bx === ax - 1 ? wallV(ax, ay) : by === ay + 1 ? wallH(ax, by) : by === ay - 1 ? wallH(ax, ay) : null;
+  return w && baseOf(w) && !air ? null : w;   // 懸空的牆只有 air 的時候才算（拿回板子時）
 }
 // 擋不擋路：只要有一片怪物就過不去；打開的門可以走
 const wallClosed = w => !!w && !w.gone && !(w.door && w.open);
@@ -97,7 +97,7 @@ function wallOpaque(w) {
   return false;
 }
 // 算不算圍起來（「在家裡」）：至少 2 公尺高（一片板子）
-const wallHigh = w => wallClosed(w) && stackH(w) >= 2;
+const wallHigh = w => wallClosed(w) && !baseOf(w) && stackH(w) >= 2;
 const blocksMove = (w, who) => wallClosed(w) && !(who && who.kind === 'blob' && !hasGlass(w));
 // 放一片板子：疊在那個位置最上面
 function setWall(w) {
@@ -114,6 +114,7 @@ function setWall(w) {
     for (const i of idx) arr[i] = s;
   }
   if (!w.pid) w.pid = rid4();   // 每一片自己的 id（跟朋友一起蓋時用）
+  w.z0 = s.length ? baseOf(s[0]) : w.z0 || 0;   // 疊上去的跟著那一疊的高度
   if (w.door) s.unshift(w); else s.push(w);   // 門一定在最下面
   w.stk = s; w.gone = false; restack(s);
   b.list.push(w); b.n++;
@@ -268,7 +269,7 @@ function headroom4(x, y, z) {
 function edgeCost4(ax, ay, bx, by, mode) {
   const w = wallBetween(ax, ay, bx, by) || (G.b4.cells.size ? freeIn(bx, by) : null);
   if (voxLow5(bx, by)) return voxCost5(bx, by);   // 第五世界：方塊擋著，要打破才過得去
-  if (!wallClosed(w)) return curWorld === 5 && W5MAP.water.has(bx + ',' + by) ? 3 : 1;   // 第五世界：怪物可以涉水，但比較想走橋和岸上
+  if (!wallClosed(w)) return isW5() && OMAP().water.has(bx + ',' + by) ? 3 : 1;   // 第五世界：怪物可以涉水，但比較想走橋和岸上
   if (hasGlass(w)) return Infinity;
   if (mode === 'blob') return 1;
   return 1 + Math.ceil(stk(w).reduce((a, p) => a + p.hp, 0) / 8);
@@ -426,7 +427,7 @@ function setRoofLevel4(n) {
   if (plank && b.lvl && !asRoof(G.hand, b)) { b.rx = 90; b.rz = 0; }   // 選了樓層：板子自動躺平當天花板
   Sound.play('click'); invDirty = true;
   const floor = Math.floor(((G.p.z || 0) + 0.2) / ROOF4_H) * ROOF4_H, h = `離你站的地方 ${b.lvl * ROOF4_H} 公尺高${floor ? `，離地 ${floor + b.lvl * ROOF4_H} 公尺` : ''}`;
-  if (plank) toast(b.lvl ? `🏠 天花板放在第 ${b.lvl} 層（${h}）。` : '🏠 天花板的高度：自動（照旁邊的牆疊多高）。');
+  if (plank) toast(b.lvl ? `🏠 天花板放在第 ${b.lvl} 層（${h}）。把板子轉回直立（或轉 15°、45°）貼著柱子放，牆也會黏在柱子上那個高度。` : '🏠 天花板的高度：自動（照旁邊的牆疊多高）。');
   else toast(b.lvl ? `📌 貼著柱子放，就會黏在柱子上第 ${b.lvl} 層的高度（${h}）。` : '📌 放在地上（或你站的那一層上）。');
 }
 function askRoofLevel4() {
@@ -511,15 +512,19 @@ function ghost4() {
       if (o === 'h') x = st; else y = st;
     }
     const g = { kind: 'wall', o, x, y, ok: true, lean };
-    const fl = (tx, ty) => inMap(tx, ty) && tiles[ty][tx] !== 0;
+    const fl = (tx, ty) => inMap(tx, ty) && (tiles[ty][tx] !== 0 || pillarAt4(tx, ty));   // 一半插進柱子裡沒關係
+    const touched = [];
     for (const [qx, qy] of spanEdges(o, x, y)) {
       const [ax, ay, bx, by] = o === 'v' ? [qx - 1, qy, qx, qy] : [qx, qy - 1, qx, qy];
+      touched.push([ax, ay], [bx, by]);
       const fA = inMap(ax, ay) && furnGrid[ay][ax], fB = inMap(bx, by) && furnGrid[by][bx];
       if (!(o === 'v' ? qx >= 1 && qx < MAP_W : qy >= 1 && qy < MAP_H) || (!fl(ax, ay) && !fl(bx, by))) { g.ok = false; g.why = '這裡放不下'; break; }
       if (!fl(ax, ay) || !fl(bx, by)) { g.ok = false; g.why = '這裡已經有牆了'; break; }
       if (fA && fA === fB) { g.ok = false; g.why = '會穿過家具'; break; }
       if (stackAt(o, qx, qy) !== cur) { g.ok = false; g.why = '會跟旁邊的板子重疊（要整片對齊才能往上疊）'; break; }
     }
+    if (g.ok && touched.every(([tx, ty]) => pillarAt4(tx, ty))) { g.ok = false; g.why = '整片都在柱子裡了'; }
+    if (g.ok && !airBase4(g, cur, touched)) return g;
     if (g.ok) stackCheck4(g, cur, h, { o, x, y });
     return g;
   }
@@ -556,7 +561,7 @@ function ghost4() {
   const solidF = f.solid !== false;
   for (let ty = y; ty < y + hh && g.ok; ty++) for (let tx = x; tx < x + w; tx++) {
     if (!inMap(tx, ty) || tiles[ty][tx] !== 1 || (solidF && isSolid(tx, ty))) { g.ok = false; g.why = '要放在空的地板上'; break; }
-    if (curWorld === 5 && W5MAP.water.has(tx + ',' + ty)) { g.ok = false; g.why = '不能放在水裡'; break; }
+    if (isW5() && OMAP().water.has(tx + ',' + ty)) { g.ok = false; g.why = '不能放在水裡'; break; }
     if ([...G.sockets, ...G.lamps].some(o => o.x === tx && o.y === ty)) { g.ok = false; g.why = '那裡有燈'; break; }
     if (!solidF && FURN.some(o => o !== f && o.solid === false && !o.held && tx >= o.x && tx < o.x + o.w && ty >= o.y && ty < o.y + o.h)) { g.ok = false; g.why = '那裡已經有地毯了'; break; }
     if (tx + 1 < x + w && wallClosed(wallBetween(tx, ty, tx + 1, ty))) { g.ok = false; g.why = '會壓到板子'; break; }
@@ -584,19 +589,39 @@ function toggleThick4() {
   toast(b.thick ? '🧱 加厚：對著已經放好的板子再放一片，會釘在同一片上（變厚、更耐打，最多 3 層）。再按一次換回往上疊。' : '🧱 換回往上疊。');
   Sound.play('click');
 }
+// 懸空的牆從多高開始（g.z0）：選了「樓層」1～5 就黏在柱子上那一層的高度（從你站的那一層往上數）；
+// 站在樓上（天花板上）就放在你站的那一層。要貼著柱子、或那個高度有天花板撐著。回傳 false 是放不下
+function airBase4(g, cur, cs) {
+  g.z0 = 0;
+  if (cur) { g.z0 = baseOf(cur[0]); return true; }
+  const b = bld(), pz = G.p.z || 0, floor = Math.floor((pz + 0.2) / ROOF4_H) * ROOF4_H;
+  const z = b.lvl > 0 ? floor + b.lvl * ROOF4_H : pz > 1.5 ? floor : 0;
+  if (!z) return true;
+  const pil = cs.some(([x, y]) => pillarAt4(x, y) || DIRS4.some(([dx, dy]) => pillarAt4(x + dx, y + dy)));
+  const sup = cs.some(([x, y]) => G.b4.roofs.has(roofKey4(x, y, z)));
+  if (!pil && !sup) {
+    if (!b.lvl) return true;   // 站在樓上、但那裡沒有東西撐著：照舊從地上疊
+    g.ok = false; g.why = '選了樓層：要貼著柱子（或立在那一層的天花板上）才能黏在半空中（「樓層」選自動就放在地上）'; return false;
+  }
+  if (z + PLANK4 > W4_TOP_H) { g.ok = false; g.why = '太高了'; return false; }
+  g.z0 = z;
+  return true;
+}
 function stackCheck4(g, s, h, line) {
   const bad = why => { g.ok = false; g.why = why; return g; };
-  g.lv = s ? stackH(s[0]) : 0;
+  const base = s ? baseOf(s[0]) : g.z0 || 0;
+  g.lv = s ? stackH(s[0]) : base;
   if (s && h.door) return bad('門要放在最下面（這裡已經有板子了）');
-  if (bld().thick || (s && g.lv + PLANK4 > PIECE_MAX)) {
+  if (h.door && base) return bad('門要放在地上');
+  if (bld().thick || (s && g.lv - base + PLANK4 > PIECE_MAX)) {
     if (!s) return bad('加厚要對著已經放好的板子（按「加厚」換回一般的放法）');
     if (h.tier === GLASS_TIER) return bad('玻璃板子不能拿來加厚');
     const pc = thickTarget4(s);
-    if (!pc) return bad(g.lv + PLANK4 > PIECE_MAX ? `疊太高了（最多 ${PIECE_MAX} 公尺），每一片也都加厚到 ${PLY_MAX} 層了` : `這裡的板子不能再加厚了（最多 ${PLY_MAX} 層；門和玻璃不能加厚）`);
+    if (!pc) return bad(g.lv - base + PLANK4 > PIECE_MAX ? `疊太高了（最多 ${PIECE_MAX} 公尺），每一片也都加厚到 ${PLY_MAX} 層了` : `這裡的板子不能再加厚了（最多 ${PLY_MAX} 層；門和玻璃不能加厚）`);
     g.was = g.kind; g.kind = 'thick'; g.pc = pc; g.lv = pc.lv;
     return g;
   }
-  if (g.lv + PLANK4 > PIECE_MAX) return bad(`疊太高了（最多 ${PIECE_MAX} 公尺）`);
+  if (g.lv - base + PLANK4 > PIECE_MAX) return bad(`疊太高了（最多 ${PIECE_MAX} 公尺）`);
   const top = g.lv + PLANK4, body = (z, ex, ey, r) => g.lv < z + 1.7 && top > z + 0.05 && distToWall(ex, ey, line) < r + WALL_T + 0.02;
   if (body(G.p.z || 0, G.p.x, G.p.y, PLAYER_R)) return bad('會卡到你自己，往後退一點（或按「遠」）');
   if (g.lv < 1.7 && G.enemies.some(e => !e.dead && distToWall(e.x, e.y, line) < ENEMY_R + WALL_T)) return bad('有東西擋在那裡');
@@ -629,14 +654,20 @@ function ghostFree4(px, py, ang, lean) {
   const bad = why => { g.ok = false; g.why = why; return g; };
   const same = freeStackAt(cx, cy, ang);
   const [x0, y0, x1, y1] = wallEnds(w);
-  let px0 = Math.floor(x0), py0 = Math.floor(y0);
+  let px0 = Math.floor(x0), py0 = Math.floor(y0), onFloor = 0;
+  const touched = [];
   for (let k = 0; k <= 20; k++) {
     const sx = x0 + (x1 - x0) * k / 20, sy = y0 + (y1 - y0) * k / 20, tx = Math.floor(sx), ty = Math.floor(sy);
-    if (!inMap(tx, ty) || tiles[ty][tx] === 0) return bad('會穿過牆');
+    const pil = pillarAt4(tx, ty);   // 一半插進柱子裡沒關係
+    if (!inMap(tx, ty) || (tiles[ty][tx] === 0 && !pil)) return bad('會穿過牆');
+    if (!pil) onFloor++;
+    touched.push([tx, ty]);
     if (furnGrid[ty][tx]) return bad('會穿過家具');
     if (tx !== px0 || ty !== py0) { if (wallClosed(wallBetween(px0, py0, tx, py0)) || wallClosed(wallBetween(tx, py0, tx, ty))) return bad('會碰到別的板子'); px0 = tx; py0 = ty; }
   }
   for (const k of freeCells(w)) for (const s of G.b4.cells.get(k) || []) { if (s === same) continue; const o = s[0]; if (Math.hypot(o.cx - cx, o.cy - cy) < 0.4 || segHit4(wallEnds(o), [x0, y0, x1, y1])) return bad('這裡已經有板子了'); }
+  if (!onFloor) return bad('整片都在柱子裡了');
+  if (!airBase4(g, same, touched)) return g;
   return stackCheck4(g, same, G.hand, w);
 }
 // 兩條線段有沒有交叉
@@ -660,7 +691,7 @@ function place4() {
     return;
   }
   if (g.kind === 'wall' || g.kind === 'free') {
-    const base = { tier: h.tier, hp: h.hp ?? PLANKS[h.tier].hp, door: !!h.door, open: false, lean: g.lean || 0 };   // 門跟板子一樣大、一樣耐打
+    const base = { tier: h.tier, hp: h.hp ?? PLANKS[h.tier].hp, door: !!h.door, open: false, lean: g.lean || 0, z0: g.z0 || 0 };   // 門跟板子一樣大、一樣耐打
     const pc = g.kind === 'free' ? { free: true, cx: g.cx, cy: g.cy, ang: g.ang, ...base } : { o: g.o, x: g.x, y: g.y, ...base };
     setWall(pc); net4('wall', { w: pieceSpec4(pc) });
     Sound.play('plank'); makeNoise(4);
@@ -750,9 +781,9 @@ function facingWall4(maxD = 1.8) {
     const tx = Math.floor(sx), ty = Math.floor(sy);
     if (tx === px && ty === py) continue;
     if (tx !== px && ty !== py) {
-      const w = wallBetween(px, py, tx, py) || wallBetween(tx, py, tx, ty);
+      const w = wallBetween(px, py, tx, py, true) || wallBetween(tx, py, tx, ty, true);
       if (w) return w;
-    } else { const w = wallBetween(px, py, tx, ty); if (w) return w; }
+    } else { const w = wallBetween(px, py, tx, ty, true); if (w) return w; }
     if (isWall(tx, ty)) return null;
     px = tx; py = ty;
   }
@@ -823,6 +854,43 @@ function dropLoose4(x, y, k) {
     if (walkable(px, py)) { G.loose4.push({ x: px, y: py, a: Math.random() * Math.PI, ...k }); return; }
   }
   G.loose4.push({ x, y, a: 0, ...k });
+}
+// 設計師第九次紙條：「左手、右手的東西也要可以收入書包！不要卡著」→ 手上的板子、門可以收進書包（一級一格，pl1～pl5、pd1～pd5），
+// 點物品列最後面「左手」那一格、按「收」或 K。家具太大放不進去：找不到地方放的時候就放在腳邊最近的空地
+function stowHand4() {
+  const h = G.hand;
+  if (!h) return;
+  if (h.k === 'item') {
+    if (bagUsed() < BAG_SLOTS || G.inv[h.id]) { G.hand = null; addItem(h.id, h.n); Sound.play('pickup'); }
+    else toast(`🎒 背包滿了（${BAG_SLOTS} 格）：先把別的東西放在地上。`, 'warn');
+    return;
+  }
+  if (h.k === 'plank') {
+    const id = (h.door ? 'pd' : 'pl') + h.tier;
+    if (!G.inv[id] && bagUsed() >= BAG_SLOTS) { toast(`🎒 背包滿了（${BAG_SLOTS} 格），收不下${plankName(h.tier, h.door)}。`, 'warn'); Sound.play('empty'); return; }
+    G.hand = null; G.inv[id] = (G.inv[id] || 0) + 1; invDirty = true; Sound.play('pickup');
+    if ($('lvl4')) $('lvl4').classList.add('hidden');
+    if (!G.ev.stowTip4) { G.ev.stowTip4 = 1; toast(`🎒 ${plankName(h.tier, h.door)}收進書包了。在物品列選它按 Q 就再拿出來。`, 'good'); }
+    return;
+  }
+  // 家具：照現在的預覽放得下就放，放不下就由近到遠、轉一圈找最近的空地
+  const b = bld(), p = G.p, d0 = b.dist, f0 = p.face;
+  for (const d of [d0, 1.2, 1.6, 2.2, 2.8, 3.4, 4]) for (let k = 0; k < 8; k++) {
+    b.dist = d; p.face = f0 + k * Math.PI / 4;
+    const g = ghost4();
+    if (g && g.ok) { place4(); p.face = f0; b.dist = d0; toast(`🛋️ ${h.f.name}太大了放不進書包，先放在旁邊的地上。`); return; }
+  }
+  p.face = f0; b.dist = d0;
+  toast(`🛋️ ${h.f.name}太大了放不進書包，旁邊也沒有空地：走到空一點的地方再放。`, 'warn'); Sound.play('empty');
+}
+// 書包裡的板子、門拿到手上（game.js 的 useSelected）
+function unstow4(id) {
+  const it = ITEMS[id];
+  if (!isW4()) { toast('這裡用不到板子。'); return; }
+  if (G.hand) { toast('✋ 手上已經拿著東西了：先放下來，或點「左手」那一格收進書包。'); return; }
+  removeItem(id);
+  holdThing({ k: 'plank', tier: it.tier, door: !!it.door });
+  Sound.play('pickup');
 }
 function takeLoose4(l) {
   if (G.hand) { toast('✋ 手上已經拿著東西了，先放下來。'); return; }
@@ -1278,6 +1346,7 @@ function heat4(x, y) {
     for (const l of G.lamps) if (l.bulb && !BULBS[l.bulb].noLight && Math.hypot(l.x + 0.5 - x, l.y + 0.5 - y) < 2.5) lamp += l.type === 'tv' || isTvTier(l.bulb) ? 2 : 1.5;
     for (const f of FURN) if (f.type === 'tv4' && f.on && !f.held && Math.hypot(f.x + f.w / 2 - x, f.y + f.h / 2 - y) < 2.5) lamp += 2;
   }
+  if (isW6()) for (const f of FURN) if (f.type === 'lamp6' && f.lit && Math.hypot(f.x + 0.5 - x, f.y + 0.5 - y) < 3) lamp += 1.5;   // 第六關：亮著的路燈底下也暖一點
   return h + Math.min(3, lamp);
 }
 // 躺在家裡的床、上下鋪（設計師：下雪在家有床或上下鋪躺著也可以回溫暖）：床旁邊的地板在家裡就算
@@ -1333,19 +1402,19 @@ function breakWall4(w, e) {
 // 每天早上、天黑：日光燈、打烊廣播、神秘店員換位置（要自己去找）、板材堆補貨、禮物放在家裡
 // ====================================================================
 function startDay4(d) {
-  G.cold = !!G.forceCold || (isW5() ? COLD_DAYS_W5 : COLD_DAYS_W4).includes(d);
+  G.cold = !!G.forceCold || (isW6() ? COLD_DAYS_W6 : isW5() ? COLD_DAYS_W5 : COLD_DAYS_W4).includes(d);
   G.acid = null; G.acidT = 0;
   if (isW5()) {   // 第五世界：樹長回來、樹上和花上長東西、天氣（world5.js）；神秘店員跟第四世界一樣
     startDay5(d);
-    const m = randomSpot4(16);
+    const m = isW6() ? W6.merchant : randomSpot4(16);   // 第六關的商人是人形模特兒，一直站在攤位旁邊
     if (m) Object.assign(MERCHANT_POS, m);
-    G.merchantSeen = false; G.ev.bellT = 3;
+    G.merchantSeen = isW6(); G.ev.bellT = 3;
     for (const e of G.enemies) puff(e.x, e.y);
     G.enemies = []; G.motes5 = [];
     net4Day();
     const wx = (G.wx4 && G.wx4.acid || []).find(a => a.day === d);
     if (wx) G.acid = { ...wx, started: false };
-    if (G.cold) toast('❄️ 寒寂之境：今天整天下雪，體溫歸零就會死。在工作台做火爐搬回家、丟木柴進去燒；拿著蠟燭、躺在家裡的床上也會暖起來。', 'warn');
+    if (G.cold && !isW6()) toast('❄️ 寒寂之境：今天整天下雪，體溫歸零就會死。在工作台做火爐搬回家、丟木柴進去燒；拿著蠟燭、躺在家裡的床上也會暖起來。', 'warn');
     return;
   }
   if (!isGuest4()) { refillPiles4(d === 1); stockShelves4(d === 1); }   // 跟朋友一起玩的客人照房主的補貨（net4Day）
@@ -1404,7 +1473,7 @@ function updateDay4(dt) {
   if (G.day === 1 && !isW5()) dayTips4();
   if (!isW5() && !ev.paWarn && G.t >= DAY_LEN - DUSK) { ev.paWarn = 1; Sound.play('pa'); toast('📢 廣播：「本店即將打烊，請盡快離開……」日光燈開始一排一排閃了。', 'warn'); }
   // 神秘店員的鈴鐺：越近越大聲
-  if (merchantHere()) {
+  if (merchantHere() && !isW6()) {
     const d = Math.hypot(MERCHANT_POS.x - G.p.x, MERCHANT_POS.y - G.p.y);
     ev.bellT = (ev.bellT || 0) - dt;
     if (ev.bellT <= 0 && d < 28) { ev.bellT = rand(5, 8); Sound.play('bell', clamp(1.2 - d / 26, 0.08, 1)); }
@@ -1554,14 +1623,15 @@ function alerts4() {
   const hd = homeDir4();
   if (atHome4()) a.push(`🏠 在家裡　溫馨度 ${'★'.repeat(cozy4())}${'☆'.repeat(5 - cozy4())}`);
   else if (hd) a.push(hd);
-  else if (!G.home && G.day <= 2) a.push('🧱 拿板子蓋一間房子吧（📍 記錄位置）');
+  else if (!G.home && G.day <= 2) a.push(isW5() ? '🧱 用方塊蓋一間房子吧（📍 記錄位置）' : '🧱 拿板子蓋一間房子吧（📍 記錄位置）');
   if (ride && ride.climb) a.push(isTouch() ? '🪜 搖桿往上推爬上去、往下拉爬下來（「跳」放手）' : '🪜 W 爬上去、S 爬下來（空白鍵放手）');
   if (G.cold && G.warm4) a.push(`🔥 體溫正在回升（${G.warm4}）`);
   if (acidOn4()) a.push(sheltered4(p.x, p.y) ? '🌧️ 酸雨（你在屋頂底下）' : `🌧️ 酸雨！快躲到屋頂底下（${Math.ceil(G.acidT)} 秒）`);
   if (G.hand && G.hand.k === 'item') a.push(`✋ 手上拿著${itemName(G.hand.id)}（背包滿了）`);
   else if (G.hand) { const g = ghost4(), b = bld(); a.push(g && g.ok ? '🧱 預覽是綠色：按 E（平板按「放」）放下' : `🧱 ${(g && g.why) || '這裡放不下'}`); a.push(`🔄 X ${b.rx}°　Y ${b.ry}°　Z ${b.rz}°（一次轉 ${b.step}°）`); }
-  if (G.phase === 'day' && merchantHere() && G.merchantSeen) a.push('🛒 神秘店員還在（天黑前會離開）');
-  if (G.phase === 'day' && G.t >= DAY_LEN - DUSK) a.push('📢 快打烊了，燈要熄了！');
+  if (isW6()) { if (G.phase === 'day' && merchantHere() && G.w6 && G.w6.photos.length) a.push(`👗 相簿裡有 ${G.w6.photos.length} 張照片，可以拿去攤位街換錢`); }
+  else if (G.phase === 'day' && merchantHere() && G.merchantSeen) a.push('🛒 神秘店員還在（天黑前會離開）');
+  if (!isW6() && G.phase === 'day' && G.t >= DAY_LEN - DUSK) a.push('📢 快打烊了，燈要熄了！');
   for (const e of G.enemies) {
     if (e.kind === 'hubert' && !e.idle) a.push(e.home ? '🕷️ Hubert 在拆你的家！' : '🕷️ Hubert 在賣場裡（只拆房子，玻璃拆不了）');
     else if (e.kind === 'ember') a.push(e.kneel > 0 ? '👑 燼皇跪下了！傷害 2.5 倍' : '👑 燼皇來了（照牠頭上的光環；燼雨要躲屋頂）');
@@ -1583,7 +1653,7 @@ function hud4() {
   const st = `${bld().step}°<small>角度</small>`;
   if ($('bbStep') && $('bbStep').innerHTML !== st) $('bbStep').innerHTML = st;
   $('tcrouch').classList.toggle('on', !!G.p.crouch);
-  $('trun').classList.toggle('on', !!G.p.autoRun);
+  $('trun').classList.toggle('on', !!G.p.autoRun && !isW6());
   if (G.cold) setBar('tempFill', G.p.temp);
 }
 function overlays4() {
@@ -1627,6 +1697,7 @@ function bindBuildButtons() {
       else if (k === 'thick') toggleThick4();
       else if (k === 'lvl') askRoofLevel4();
       else if (k === 'put') place4();
+      else if (k === 'stow') stowHand4();
     });
     const up = () => b.classList.remove('down');
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
@@ -1641,7 +1712,8 @@ function bindBuildButtons() {
   tap('tbag', openBag4);
   tap('twhistle', whistle4);
   tap('tcrouch', toggleCrouch4);
-  tap('trun', () => { G.p.autoRun = !G.p.autoRun; Sound.play('click'); toast(G.p.autoRun ? '🏃 一直跑（會用體力）' : '🚶 用走的（輕推搖桿慢慢走、推到底跑）'); });
+  tap('trun', () => { if (isW6()) { shoot6(); return; }   // 第六關：一直都是跑，這顆按鈕是相機（world6.js）
+    G.p.autoRun = !G.p.autoRun; Sound.play('click'); toast(G.p.autoRun ? '🏃 一直跑（會用體力）' : '🚶 用走的（輕推搖桿慢慢走、推到底跑）'); });
 }
 // 🎵 吹口哨（照 3008）：吹完 5 秒內，畫面上（不是小地圖）怪物整隻變成紅色的影子、朋友（神秘店員）是藍色的影子，隔著牆也看得到（render3d.js 的 renderWhistle4）；
 // 但怪物也聽得到口哨聲！跟朋友一起玩時，朋友也聽得到（設計師：吹口哨，朋友就知道你在什麼方向）：
@@ -1696,7 +1768,7 @@ function openBag4() {
   openModal(`🎒 書包（${bagUsed()}/${BAG_SLOTS}）`, () => {
     const cards = invList().map(id => `<div class="shopcard${id === G.selId ? ' sel' : ''}">${icBox(id)}<div class="nm">${itemName(id)}${G.inv[id] > 1 ? ' ×' + G.inv[id] : ''}</div>${rarityTag(id)}<div class="ds">${itemDesc(id)}</div>${G.inv[id] > 1 ? `<button data-act="one:${id}">放下 1 個</button>` : ''}<button data-act="drop:${id}">${G.inv[id] > 1 ? '全部放下' : '放在地上'}</button></div>`).join('');
     const hand = G.hand ? `<p class="hint">✋ 手上：${G.hand.k === 'item' ? itemName(G.hand.id) + '（背包滿了多拿的第 17 個）' : G.hand.k === 'plank' ? plankName(G.hand.tier, G.hand.door) : G.hand.f.name}</p>` : '';
-    return `<p class="hint">背包有 ${BAG_SLOTS} 格，一種東西一格（同樣的東西疊在一起）。板子和家具不能放進背包。放在地上的東西是真的東西，看著它按 E 就能再拿起來。</p>${hand}<div class="shop">${cards || '<p class="hint">背包是空的。</p>'}</div>`;
+    return `<p class="hint">背包有 ${BAG_SLOTS} 格，一種東西一格（同樣的東西疊在一起）。板子和門可以收進背包（手上拿著時點物品列最後面「左手」那一格），家具不行。放在地上的東西是真的東西，看著它按 E 就能再拿起來。</p>${hand}<div class="shop">${cards || '<p class="hint">背包是空的。</p>'}</div>`;
   }, act => {
     const [a, id] = act.split(':');
     if (!G.inv[id]) return;
@@ -1711,13 +1783,14 @@ function save4() {
   const b = G.b4;
   return {
     // 每一片 2×2 公尺的正方形板子（sq: 2，2026/11/01 下午以後的存檔）：斜放的牆 o 是 'f'，x、y 是中心，後面多存角度；再來是斜靠的角度、第幾層（lv）
-    walls: [...b.list].sort((a, c) => a.lv - c.lv).map(w => [w.free ? 'f' : w.o, w.free ? Math.round(w.cx * 100) / 100 : w.x, w.free ? Math.round(w.cy * 100) / 100 : w.y, w.tier, Math.round(Math.min(w.hp, 9999)), w.door ? 1 : 0, w.open ? 1 : 0, w.free ? Math.round(w.ang * 180 / Math.PI) : 0, w.lean || 0, w.lv, w.pid, w.plies && w.plies.length ? w.plies : undefined]),   // 最後是加厚的那幾層（每一層是哪一級的板子）
+    walls: [...b.list].sort((a, c) => a.lv - c.lv).map(w => [w.free ? 'f' : w.o, w.free ? Math.round(w.cx * 100) / 100 : w.x, w.free ? Math.round(w.cy * 100) / 100 : w.y, w.tier, Math.round(Math.min(w.hp, 9999)), w.door ? 1 : 0, w.open ? 1 : 0, w.free ? Math.round(w.ang * 180 / Math.PI) : 0, w.lean || 0, w.lv, w.pid, w.plies && w.plies.length ? w.plies : null, w.z0 || 0]),   // 最後是加厚的那幾層（每一層是哪一級的板子）
     sq: 2, ramps: rampList4().map(r => [r.x, r.y, r.dir, r.lv, r.tier, Math.round(Math.min(r.hp, 9999))]),
     roofs: roofList4().map(r => [r.x, r.y, r.tier, Math.round(Math.min(r.hp, 9999)), r.tilt || 0, r.tax || 'x', roofH4(r)]),   // 最後是高度（2、4、6 公尺；舊存檔沒有就是 2）
     furn: FURN.filter(f => f.move || f.type === 'plankpile' || f.fuel || f.on || f.lad !== undefined).map(f => ({ id: f.id, x: f.x, y: f.y, w: f.w, h: f.h, side: f.side, yaw: f.yaw || undefined, tx: f.tx || undefined, tz: f.tz || undefined, lad: f.lad, lean: f.lean, z: f.z || undefined, held: f.held ? 1 : 0, fuel: f.fuel, on: f.on ? 1 : 0, count: f.count, sp: f.special ? [f.tier] : undefined, dyn: f.dyn || undefined })),   // dyn：第五世界自己在工作台做的家具
     hand: G.hand ? (G.hand.k === 'furn' ? { k: 'furn', id: G.hand.f.id } : G.hand) : null,
     home: G.home, loose: G.loose4.map(l => [Math.round(l.x * 10) / 10, Math.round(l.y * 10) / 10, l.tier, l.door ? 1 : 0]),
-    wx: G.wx4, merchant: { x: MERCHANT_POS.x, y: MERCHANT_POS.y }, mv: isW5() ? W5_MAP_VER : W4_MAP_VER,
+    wx: G.wx4, merchant: { x: MERCHANT_POS.x, y: MERCHANT_POS.y }, mv: isW6() ? W6_MAP_VER : isW5() ? W5_MAP_VER : W4_MAP_VER,
+    w6: isW6() ? save6() : undefined,   // 第六關：相機、相簿、寶箱（world6.js）
     w5: isW5() ? save5() : undefined,   // 第五世界：砍倒的樹（world5.js）
   };
 }
@@ -1725,9 +1798,9 @@ function save4() {
 // 2026/11/01 下午以前的存檔（板子是 1 公尺的小板子、或更早 2.6 公尺高的長板子）蓋不回 2×2 的大板子：回傳要退回來的板子 [[tier, door], ...]
 function loadBuild4(s) {
   if (s.sq !== 2) { loadFurn4(s); return builtPlanks4(s); }
-  for (const [o, x, y, tier, hp, door, open, ad, lean, , pid, plies] of s.walls || []) {
+  for (const [o, x, y, tier, hp, door, open, ad, lean, , pid, plies, z0] of s.walls || []) {
     if (!PLANKS[tier]) continue;
-    const base = { tier, hp: tier === GLASS_TIER ? Infinity : hp, door: !!door, open: !!open, lean: lean || 0, pid };
+    const base = { tier, hp: tier === GLASS_TIER ? Infinity : hp, door: !!door, open: !!open, lean: lean || 0, pid, z0: z0 > 0 ? z0 : 0 };   // z0：黏在柱子上、懸空的牆
     if (Array.isArray(plies) && plies.length) { base.plies = plies.filter(t => PLANKS[t]).slice(0, PLY_MAX - 1); base.ply = base.plies.length + 1; }
     if (o === 'f') setWall({ free: true, cx: x, cy: y, ang: (ad || 0) * Math.PI / 180, ...base });
     else setWall({ o, x, y, ...base });
@@ -1749,7 +1822,7 @@ function builtPlanks4(s) {
 }
 // 退回來的板子放在家旁邊（沒有家就放在入口旁邊）的地上，一圈一圈往外排
 function dropBack4(list) {
-  const c = G.home || (isW5() ? W5.start : W4.start);
+  const c = G.home || (isW5() ? OW().start : W4.start);
   let i = 0;
   for (const [tier, door] of list) {
     for (; i < 600; i++) {
@@ -1781,7 +1854,8 @@ function load4(s) {
   G.wx4 = s && s.wx ? s.wx : isW5() ? makeWeather5() : makeWeather4();
   if (!s) { if (!isW5()) refillPiles4(true); return; }
   if (!isW5() && (s.mv || 1) !== W4_MAP_VER) { migrate4(s); return; }
-  if (isW5()) load5(s.w5);   // 砍倒的樹
+  if (isW5()) load5(s.w5);   // 砍倒的樹、方塊
+  if (isW6()) load6(s.w6);   // 第六關：相機、相簿、寶箱
   const back = loadBuild4(s);
   // 放回去的家具壓到別的東西就留在手上（不會不見）
   if (s.hand && s.hand.k === 'furn') { const f = FURN_BY_ID[s.hand.id]; if (f) { if (!f.held) liftFurn4(f); G.hand = { k: 'furn', f }; } }
@@ -1793,7 +1867,8 @@ function load4(s) {
     toast(`🧱 板子改成 2×2 公尺的大板子了（跟人一樣高）！你之前蓋的房子換成 ${back.length} 片大板子，放在${G.home ? '家' : '入口'}旁邊的地上，要重新蓋喔。`, 'warn');
   }
   if (s.merchant && walkable(s.merchant.x, s.merchant.y)) Object.assign(MERCHANT_POS, s.merchant);
-  G.cold = (isW5() ? COLD_DAYS_W5 : COLD_DAYS_W4).includes(G.day);
+  if (isW6()) { Object.assign(MERCHANT_POS, W6.merchant); G.merchantSeen = true; }
+  G.cold = (isW6() ? COLD_DAYS_W6 : isW5() ? COLD_DAYS_W5 : COLD_DAYS_W4).includes(G.day);
   const wx = (G.wx4.acid || []).find(a => a.day === G.day);
   G.acid = wx ? { ...wx, started: false } : null;
   spawnIdleStaff4();
@@ -1821,11 +1896,10 @@ function newGame4(carry) {
   G.loose4 = isW5() ? [] : W4.starterPlanks.map(([x, y]) => ({ x, y, tier: 1, k: 'plank', a: Math.random() * 3 }));   // 第五世界不用板子，改用方塊（下面送 12 個）
   G.tutorial4 = 1;
   startDay4(1);
-  if (!carry && isW5()) { addItem('apple5', 2); addItem('soda', 1); addItem('pan', 1); addItem('bathbomb', 1); }   // 第五世界：送一顆沐浴球試試看
-  else if (!carry) { addItem('hotdog', 2); addItem('soda', 1); }
 }
 // 測試用網址參數：&cold 強制寒寂之境、&acid 馬上下酸雨、&red 今晚強制紅月；kit 另外帶各級板子（放在旁邊的地上）、火爐、木柴和煤炭
 function testStart4(q, night, kit) {
+  if (isW6()) { testStart6(q, night, kit); return; }   // 第六關（world6.js）
   if (isW5()) {   // 第五世界：照那一天的天氣；&rain、&storm、&fog 強制今天下雨、雷暴雨、起霧
     G.cold = (COLD_DAYS_W5).includes(G.day);
     G.force5 = ['rain', 'storm', 'fog'].filter(k => q.has(k));
@@ -2501,8 +2575,8 @@ function handSlot4() {
   const ic = h.k === 'plank' ? plankIcon(h.tier, h.door) : h.k === 'furn' ? '<div class="ic"><span>🛋️</span></div>' : itemIcon(h.id);
   const name = h.k === 'plank' ? plankName(h.tier, h.door) : h.k === 'furn' ? h.f.name : itemName(h.id);
   // 設計師第七次紙條：手上可以拿兩個東西，右手只能拿手電筒、左手拿其他的 → 拿著東西時物品列最後面是「右手 🔦」「左手 ✋」兩格
-  const right = `<div class="slot hand rh${G.p.flash ? ' lit' : ''}" data-id="" title="右手：手電筒（${G.p.flash ? '開著' : '關著'}）"><span class="hl">右手</span><div class="ic"><span>🔦</span></div></div>`;
-  return right + `<div class="slot hand" data-id="" title="左手：${name}"><span class="hl">左手</span>${ic}<span class="cnt">${h.k === 'item' && h.n > 1 ? h.n : ''}</span></div>`;
+  // 右手那一格現在每個世界都有（game.js 的 flashSlot）；左手這一格點一下：板子、門收進書包（stowHand4）
+  return `<div class="slot hand" data-id="@hand" title="左手：${name}（點一下收進書包）"><span class="hl">左手</span>${ic}<span class="cnt">${h.k === 'item' && h.n > 1 ? h.n : ''}</span></div>`;
 }
 
 // ====================================================================
@@ -2574,7 +2648,7 @@ function victory4() {
   if (document.pointerLockElement) document.exitPointerLock();
   $('hud').classList.add('hidden');
   $('cutscene').classList.remove('hidden');
-  cutCaption('🌅 天亮了', isW5() ? '草原上的白霧慢慢散開了……' : '日光燈一排一排亮了起來……');
+  cutCaption('🌅 天亮了', isW6() ? '出口的鐵門「喀」地一聲開了……' : isW5() ? '草原上的白霧慢慢散開了……' : '日光燈一排一排亮了起來……');
   for (const e of G.enemies) puff(e.x, e.y);
   G.enemies = [];
 }
@@ -2676,8 +2750,8 @@ const net4On = () => typeof NET_OK !== 'undefined' && NET_OK && Net.active && Ne
 const isGuest4 = () => typeof NET_OK !== 'undefined' && NET_OK && Net.active && Net.guest;
 function net4(a, d = {}) { if (!net4Mute && net4On()) Net.send('b4', { a, ...d }); }
 const inf4 = v => (v === Infinity ? -1 : v), uninf4 = v => (v < 0 ? Infinity : v);
-const pieceSpec4 = w => ({ plies: w.plies && w.plies.length ? w.plies : undefined, pid: w.pid, free: w.free ? 1 : 0, o: w.o, x: w.x, y: w.y, cx: w.cx, cy: w.cy, ang: w.ang, tier: w.tier, hp: inf4(w.hp), door: w.door ? 1 : 0, open: w.open ? 1 : 0, lean: w.lean || 0 });
-const fromSpec4 = d => ({ pid: d.pid, ...(d.free ? { free: true, cx: d.cx, cy: d.cy, ang: d.ang } : { o: d.o, x: d.x, y: d.y }), tier: d.tier, hp: uninf4(d.hp), door: !!d.door, open: !!d.open, lean: d.lean || 0, ...(Array.isArray(d.plies) && d.plies.length ? { plies: d.plies.filter(t => PLANKS[t]), ply: d.plies.length + 1 } : {}) });
+const pieceSpec4 = w => ({ plies: w.plies && w.plies.length ? w.plies : undefined, pid: w.pid, free: w.free ? 1 : 0, o: w.o, x: w.x, y: w.y, cx: w.cx, cy: w.cy, ang: w.ang, tier: w.tier, hp: inf4(w.hp), door: w.door ? 1 : 0, open: w.open ? 1 : 0, lean: w.lean || 0, z0: w.z0 || 0 });
+const fromSpec4 = d => ({ pid: d.pid, ...(d.free ? { free: true, cx: d.cx, cy: d.cy, ang: d.ang } : { o: d.o, x: d.x, y: d.y }), tier: d.tier, hp: uninf4(d.hp), door: !!d.door, open: !!d.open, lean: d.lean || 0, z0: d.z0 > 0 ? d.z0 : 0, ...(Array.isArray(d.plies) && d.plies.length ? { plies: d.plies.filter(t => PLANKS[t]), ply: d.plies.length + 1 } : {}) });
 const pieceById4 = pid => G.b4.list.find(w => w.pid === pid);
 const pkSpec4 = p => ({ uid: uidOf4(p), x: p.x, y: p.y, z: p.z, a: p.a, id: p.id, n: p.n, s: p.s, si: p.si });
 const lampSpec4 = l => ({ uid: uidOf4(l), type: l.type, x: l.x, y: l.y, h: l.h || 0, bulb: l.bulb, free: true, face: l.face });

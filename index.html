@@ -9,8 +9,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <title>在家生存 12 夜</title>
-  <link rel="stylesheet" href="style.css?v=45">
+  <title>生存 12 夜</title>
+  <link rel="stylesheet" href="style.css?v=46">
 </head>
 <body>
   <canvas id="game"></canvas>
@@ -30,6 +30,8 @@
     <div id="stopfx" class="fxl"></div>
     <div id="acidfx" class="fxl"></div>
     <div id="milkfx" class="fxl"></div>
+    <div id="smilefx" class="fxl"></div>
+    <div id="shotfx" class="fxl"></div>
     <div id="cross"></div>
     <div id="prompt"></div>
     <canvas id="minimap"></canvas>
@@ -47,10 +49,12 @@
       <div class="bar"><span class="ico">🏃</span><div class="track"><div id="stamFill" class="fill stam"></div></div></div>
       <div class="bar hidden" id="fireBar"><span class="ico">🔥</span><div class="track"><div id="fireFill" class="fill fire"></div></div><b id="fireText" class="ftier">0 秒</b></div>
       <div class="bar hidden" id="tempBar"><span class="ico">🌡️</span><div class="track"><div id="tempFill" class="fill temp"></div></div></div>
-      <div class="coins">🪙 <b id="coinText">0</b><span id="bagCount" class="bagcount w4only"></span></div>
+      <div class="coins"><span id="coinIco">🪙</span> <b id="coinText">0</b><span id="bagCount" class="bagcount w4only"></span></div>
       <div class="bar hidden" id="noiseBar"><span class="ico">👂</span><div class="track"><div id="noiseFill" class="fill noise"></div></div></div>
     </div>
     <div id="bottom">
+      <!-- 第六關：相機、膠卷、相簿（點一下打開相簿） -->
+      <div id="cam6" class="hidden"></div>
       <div id="itemInfo"></div>
       <div id="hotbar"></div>
     </div>
@@ -89,7 +93,7 @@
         <div id="lvl4" class="hidden"><span>天花板放在第幾層</span><button data-n="0">自動</button><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button><button data-n="5">5</button></div>
         <div id="bbtns">
           <button class="bb" data-ax="x">X</button><button class="bb" data-ax="y">Y</button><button class="bb" data-ax="z">Z</button><button class="bb" data-k="rot">🔄<small>轉</small></button><button class="bb" data-k="step" id="bbStep">90°<small>角度</small></button>
-          <button class="bb" data-k="far">⬆<small>遠</small></button><button class="bb" data-k="near">⬇<small>近</small></button><button class="bb" data-k="lvl">🏠<small>樓層</small></button><button class="bb" data-k="thick">🧱<small>加厚</small></button><button class="bb put" data-k="put">✅<small>放</small></button>
+          <button class="bb" data-k="far">⬆<small>遠</small></button><button class="bb" data-k="near">⬇<small>近</small></button><button class="bb" data-k="lvl">🏠<small>樓層</small></button><button class="bb" data-k="thick">🧱<small>加厚</small></button><button class="bb" data-k="stow">🎒<small>收</small></button><button class="bb put" data-k="put">✅<small>放</small></button>
         </div>
       </div>
     </div>
@@ -111,8 +115,8 @@
     <button id="btnBig1" class="circle t2only" title="回第一大世界">回</button>
     <div class="panel title-panel">
       <div class="logo">🏠</div>
-      <h1>在家生存 <span class="num">12</span> 夜<span class="num2 t2only"> 2</span></h1>
-      <p class="sub t2only">第二大世界。<br>之前玩過的紀錄都在「存檔」裡，可以接著玩。</p>
+      <h1>生存 <span class="num">12</span> 夜<span class="num2 t2only"> 2</span></h1>
+      <p class="sub t2only">第二大世界。按「開始」進第六關「褪色遊園」：帶著相機，把怪物拍下來換錢。<br>之前玩過的紀錄都在「存檔」裡，可以接著玩。</p>
       <p class="sub t1only">停電了。屋子裡有東西。<br>白天找燈泡，晚上拿好手電筒。撐過 12 個夜晚！</p>
       <p class="tag">3D 第一人稱</p>
       <div class="btns">
@@ -129,7 +133,7 @@
         <button id="btnBulbs" class="ghost t1only">燈泡圖鑑</button>
         <button id="btnTransfer" class="ghost">存檔轉移</button>
       </div>
-      <p id="w2Badge" class="t1only w2badge hidden">🌸 第二世界：夢核花園 已解鎖</p>
+      <p id="w2Badge" class="t1only w2badge hidden">🌸 第二世界：家的花園 已解鎖</p>
       <p id="w3Badge" class="t1only w2badge w3badge hidden">🚂 第三世界：末班列車 已解鎖</p>
       <p id="w4Badge" class="t1only w2badge w4badge hidden">🏬 第四世界：無盡賣場 已解鎖</p>
       <p id="w5Badge" class="t1only w2badge w5badge hidden">🌫️ 第五世界：世界夾層 已解鎖</p>
@@ -146,7 +150,7 @@
       <h2>選擇世界</h2>
       <div class="worlds">
         <button class="worldbtn w1" data-w="1"><b>🏠 第一世界：家</b><small>停電的家裡有東西。白天找燈泡，晚上撐過 12 夜。</small></button>
-        <button class="worldbtn w2" data-w="2"><b>🌸 第二世界：夢核花園</b><small>🔒 打贏第一世界的 12 夜就會解鎖</small></button>
+        <button class="worldbtn w2" data-w="2"><b>🌸 第二世界：家的花園</b><small>🔒 打贏第一世界的 12 夜就會解鎖</small></button>
         <button class="worldbtn w3" data-w="3"><b>🚂 第三世界：末班列車</b><small>🔒 打贏第二世界的 12 夜就會解鎖</small></button>
         <button class="worldbtn w4" data-w="4"><b>🏬 第四世界：無盡賣場</b><small>🔒 打贏第三世界的 12 夜就會解鎖（有網路時可以直接玩）</small></button>
         <button class="worldbtn w5" data-w="5"><b>🌫️ 第五世界：世界夾層</b><small>🔒 打贏第四世界的 12 夜就會解鎖</small></button>
@@ -225,13 +229,14 @@
             <li>🎁 每天早上床邊有<b>禮物</b>（前一晚表現越好越好）；⭐ 屋子裡藏著<b>寶藏星星</b>；📦 白天有<b>送貨員</b>敲門；🗝️ 找到<b>鑰匙</b>可以打開上鎖的寶箱。</li>
             <li>👻 打倒怪物有時候會<b>掉東西</b>，走過去就能撿起來。</li>
             <li>😊 開始新遊戲時可以選<b>難度</b>（簡單／普通／困難）。</li>
-            <li>🌸 <b>第二世界：夢核花園</b>：打贏第一世界的 12 夜，打開前門就會走進一座用樹當牆、有天花板的怪花園，背包裡的東西都會帶過去。這裡會<b>跳</b>（空白鍵／平板「跳」按鈕，有重力，跳得快落得也快），天花板比較高，遊樂場的<b>溜滑梯</b>可以玩（對著爬梯那一頭按住 E）。藍鑽、紅鑽、紫鑽燈泡變成<b>花、樹、水燈泡</b>，血月變成<b>萬物甦醒</b>。白天的音樂是〈月亮升起〉，晚上變成〈扭曲的夢境〉。新怪物：向日葵眼、千眼菇、草叢人、大嘴觸角蟲、眼花女孩（去圖鑑看怎麼對付）；第一世界的怪物也都會來，只有爬行女和衣櫃怪不會。</li>
+            <li>🌸 <b>第二世界：家的花園</b>：打贏第一世界的 12 夜，打開前門就會走進一座用樹當牆、有天花板的怪花園，背包裡的東西都會帶過去。這裡會<b>跳</b>（空白鍵／平板「跳」按鈕，有重力，跳得快落得也快），天花板比較高，遊樂場的<b>溜滑梯</b>可以玩（對著爬梯那一頭按住 E）。藍鑽、紅鑽、紫鑽燈泡變成<b>花、樹、水燈泡</b>，血月變成<b>萬物甦醒</b>。白天的音樂是〈月亮升起〉，晚上變成〈扭曲的夢境〉。新怪物：向日葵眼、千眼菇、草叢人、大嘴觸角蟲、眼花女孩（去圖鑑看怎麼對付）；第一世界的怪物也都會來，只有爬行女和衣櫃怪不會。</li>
             <li>🚂 <b>第三世界：末班列車</b>：打贏第二世界就會坐上一列復古蒸汽列車：機車室（駕駛台、火爐）、普通車廂、餐車、景觀車廂一節接一節（車廂很寬，天花板很高），車廂裡的<b>爬梯</b>可以爬上<b>車頂</b>（風很大，大部分的怪物上不來，只有檮杌會跳上來）。狀態列最上面的 🎯 是<b>今天的目標</b>。<b>白天</b>列車停在車站（露天的月台，上面只有藍天白雲，窗外是山和開滿花的草原），從普通車廂、餐車、景觀車廂往南的車門下車找物資和四級<b>寶箱</b>（櫃箱、鐵寶箱、銀寶箱要 1 把鑰匙、鉑寶箱要 2 把；可能是物資也可能跳出怪物；打開拿完東西寶箱就不見，每天到下一站又有新的，今天的寶箱都開完商人就不賣鑰匙），天黑前 3 秒車站會鎖門。<b>晚上</b>列車必須一直開：把<b>木柴、木炭</b>丟進機車室的<b>火爐</b>（狀態列的 🔥 是火還能燒幾秒），火熄了列車停下來就會被車外的東西攻擊。第 3、7、10、12 天是<b>寒寂之境</b>：下雪、多了 🌡️ <b>體溫</b>（歸零就死），靠火爐、<b>大白燈</b>（燈下的大白會抱住你）、熱飲和<b>手上拿著的蠟燭</b>取暖。機車室的門可以對著門按 E 關上。座位、椅子可以<b>坐</b>，床可以<b>躺</b>，還可以跳上桌子、椅子、床和乘客的頭上。早晨禮物在機車室的火爐旁邊，神秘商人在景觀車廂車門外的月台上。晚上乘客會轉頭盯著你。駕駛台可以拉汽笛（很吵）。晚上的音樂是老唱片放的〈恭喜恭喜〉，白天是〈清晨〉。新怪物：克羅諾斯・蕈裂（鬼將級）、熔岩暴君和墮落戰神（判官級）、檮杌・九瞳（羅剎級）。</li>
             <li>🏬 <b>第四世界：無盡賣場</b>：打贏第三世界，列車到站，走進一間走不完的家具賣場（有網路時主選單也可以直接選）。白天 5 分鐘、晚上 4 分鐘；白天日光燈全亮，晚上全部熄掉，穿黃色制服的<b>店員（SCP-3008-2）</b>出來巡邏。<b>房子要自己蓋</b>：撿板子（入口旁邊的地上、西北邊自助倉儲區<b>貨架上</b>一疊一疊的板子；拿錯了站在貨架旁邊按住 E 放回去），板子是 <b>2×2 公尺的正方形</b>（跟人一樣高），拿著板子前面會出現預覽（綠色放得下），按 E 或「放」放下變成一面牆，排一圈就圍起來了；繞 X 或 Z 轉就躺平變<b>屋頂</b>（2 公尺高，屋頂底下跳會撞到頭）、轉 45° 是<b>斜坡</b>。<b>梯子要自己架</b>：倉儲貨架最下層放著長鋁梯，對著貨架按住 E 拿出來，放在貨架、牆或屋頂前面，按 E 抓住，往前推往上爬、往後拉往下爬，按跳放手；爬到貨架的哪一層，按 E 就跨進去（<b>貨架每一層都站得上去，要蹲著</b>）。牆疊兩片高，屋頂就放在 4 公尺，可以蓋好幾層樓；按「加厚」可以把板子釘在同一片上（更耐打）；家具可以斜著放、橫著放；檯燈和電視可以放在桌上、櫃子上、貨架上。板子分五級：木頭（普通）、水泥（稀有）、黃金（史詩）、岩漿（傳說，會發光、會燙怪物）、玻璃（神話，透明、打不破）。怪物會打牆，被圍起來的地方就是你的<b>家</b>（據點）：黑球只吃家裡的燈。第四世界開始沒有早晨禮物，也不會停電。賣場的<b>家具</b>大部分可以按住 E 搬回家（火爐取暖、櫃子收納、家具越多越溫馨）。<b>背包只有 16 格</b>（一種東西一格），食物要自己找（美食區），板子和家具一次只能拿一個。燈泡全部變成<b>檯燈</b>：選燈泡按 Q 就放一盞。神秘店員每天在不同的地方，要自己去找（聽鈴鐺聲）。🎵 <b>口哨</b>：怪物整隻變成紅色的影子、人（朋友、神秘店員）是藍色的影子，隔著牆也看得到；跟朋友一起玩時，你吹口哨朋友會聽到，畫面上你會變成藍色的人影，知道你在哪個方向。第 5、11 夜<b>紅月</b>（地上長草、第二世界的怪物會來）、第 3、6、9、12 天<b>寒寂之境</b>（下雪、體溫；火爐、手上拿著蠟燭、躺在家裡的床或上下鋪、亮著的檯燈和電視旁邊都會暖起來）、隨機幾次<b>酸雨</b>（躲到屋頂底下）。手電筒多了 4～7 級（極光、寒河冷光、光之巨劍、星辰），光會變色。新怪物：葵氏奶昔、紅涎偽人（會敲門，別開！）、SCP-3008-2 和 Hubert（專門拆房子）都會<b>跳到你頭上</b>：看到牠蹲下就往旁邊跑；燼皇（閻羅級大魔王）。</li>
             <li>✋ <b>左手拿東西</b>：點物品列的一格就把它拿在左手（畫面左下角看得到），<b>再點一下同一格就收回書包</b>；右手永遠是手電筒。蠟燭拿在手上才會燒（第一、二世界 90 秒、第三世界 60 秒、第四世界開始 35 秒），收回書包就不燒，按 Q 可以放在地上。第三世界開始找得到<b>電視</b>：放在地上、裝上燈泡就會播廣告。</li>
             <li>🧗 <b>跳和攀</b>（第四、五世界）：站在板子旁邊（不是正下方）往它跳，會抓住邊緣爬上 2 公尺高的板子；樓上也能跳。家具可以放在樓上；拿著家具按「🏠 樓層」選 1～5、貼著柱子放，就黏在柱子上那個高度。</li>
             <li>🪜 <b>蓋到天上</b>（第四世界）：拿著板子按「🏠 樓層」（電腦按 L）選 1～5，天花板就放在你站的地方往上第幾層；站在天花板上也可以架長鋁梯，爬上去再蓋下一層。柱子很粗，板子可以一半插在柱子裡。賣場真正的天花板在 571 公尺高：爬到 98 公尺以上畫面會越來越暗、聽得到心跳。拿著東西時右手是手電筒、左手是拿的東西。怪物是實體，不會穿過你。</li>
             <li>🌫️ <b>第五世界：世界夾層</b>：打贏第四世界，走進一片沒有天花板的草原。白天 6 分鐘、晚上 5 分鐘。<b>用方塊蓋房子</b>（像麥塊一樣）：背包裡有 12 個木頭方塊，選方塊按 Q 放在你看著的地方（地上、別的方塊旁邊或上面），看著方塊按住 E 拿回來；疊兩層高圍一圈就是家，頭上再放一層當屋頂；牆上留一格只放上面那塊，蹲著才鑽得進去，怪物進不來（牠們會打方塊）。<b>砍樹</b>（看著樹按住 E 砍 3 下）掉木頭方塊和木柴；工作台的<b>合成書</b>可以做方塊、門、火爐、床、釣竿。東西長在樹上和花上。<b>水可以踩進去</b>（走得比較慢），站在水邊可以釣魚；<b>沐浴球</b>丟進水裡會冒泡泡、洗出東西。天氣有下雨、雷暴雨、霧、寒寂之境、酸雨、紅月。</li>
+            <li>🎡 <b>第六關：褪色遊園</b>（在「生存 12 夜 2」按「開始」）：一座沒有人的舊遊樂園，白天 5 分鐘、晚上 4 分鐘。新遊戲背包裡只有平底鍋和一台<b>破爛相機</b>。這一關你<b>一直都是用跑的</b>，「走／跑」按鈕變成 <b>📷 相機</b>（鍵盤 V）：一張用 1 張膠卷，晚上把怪物拍下來——怪物越高級、拍得越清楚（越近、越正、越亮）越值錢；白天去攤位街找穿粉紅旗袍的<b>人形模特兒</b>，賣照片換雙頭羊硬幣、買東西和更好的相機（稀有、傳說、神話，一次裝 6、9、12 張膠卷）。點相機那一行（鍵盤 O）可以看相簿。攤位、紙箱、倉庫的鐵架都可以搜；園裡每天藏著幾個寶箱，鑽石寶箱要 3 把鑰匙。用方塊蓋房子。天氣有霧天、紅月、寂寒和<b>畸變天</b>（天空變色、場景突然變大、天地顛倒、白天也有怪物；拍到「怪東西」的畸形照片很值錢）。有時候會有神秘客戶出 2 倍價錢買指定的照片。</li>
             <li>❓ <b>怪物圖鑑</b>：沒見過的怪物只會顯示問號，但說明照樣看得到；在你 8 格內出現超過 1 秒就算見過。所有的鬼分成<b>九級</b>：鬼兵、鬼差、厲鬼、鬼將、鬼王、判官、羅剎、閻羅、酆都，卡片的邊框顏色就是等級。</li>
             <li>👥 <b>跟朋友一起玩</b>（要有網路）：主選單按「朋友」，一個人<b>開房間</b>，把畫面上 4 個字的代碼告訴朋友，朋友輸入代碼按「加入」（最多 4 個人）。大家在房主的世界、同一天、同一個時間，看得到彼此和頭上的名字；大家看到的是同一批怪物，怪物會追離牠最近的人，誰打到、誰的手電筒照到都算數。朋友頭上有血量條，看著朋友按 E 可以送他選著的東西（按住是給 5 枚硬幣）；朋友倒下了，走過去按住 E 就能把他扶起來。加入的朋友用新遊戲的東西開始，自己的存檔不會變；倒下了天亮時會在房主旁邊醒來。沒有網路時照樣可以自己玩。</li>
             <li>💾 每天早上自動存檔。</li>
@@ -245,7 +250,7 @@
   <!-- 工作台／商人／扭蛋機／獎勵共用的視窗 -->
   <div id="modal" class="screen hidden">
     <div class="panel modal-panel">
-      <div class="mhead"><h2 id="mTitle"></h2><span class="coinpill">🪙 <b id="mCoins">0</b></span></div>
+      <div class="mhead"><h2 id="mTitle"></h2><span class="coinpill"><span id="mCoinIco">🪙</span> <b id="mCoins">0</b></span></div>
       <div id="mBody"></div>
       <div class="btns"><button id="mClose" class="ghost">離開</button></div>
     </div>
@@ -302,7 +307,7 @@
   <div id="book" class="screen hidden">
     <div class="panel">
       <h2>生物圖鑑</h2>
-      <div id="bookTabs" class="tabs"><button data-w="1" class="on">🏠 第一世界</button><button data-w="2">🌸 第二世界</button><button data-w="3">🚂 第三世界</button><button data-w="4">🏬 第四世界</button><button data-w="5">🌫️ 第五世界</button></div>
+      <div id="bookTabs" class="tabs"><button data-w="1" class="on">🏠 第一世界</button><button data-w="2">🌸 第二世界</button><button data-w="3">🚂 第三世界</button><button data-w="4">🏬 第四世界</button><button data-w="5">🌫️ 第五世界</button><button data-w="6">🎡 第六關</button></div>
       <p id="bookNote" class="small book-note">所有怪物都有等級（Lv）和血量，夜晚越後面等級越高、越耐打。</p>
       <p id="bookUnseen" class="small book-note hidden">❓ 還沒見過的怪物只會顯示問號（在你 8 格內出現超過 1 秒就算見過），但牠的說明照樣看得到。</p>
       <div id="bookGrades" class="grades"></div>
@@ -364,7 +369,7 @@
     </div>
   </div>
   <!-- 進入第二大世界的動畫 -->
-  <div id="big2Anim" class="hidden"><div class="b2-title">在家生存 <b>12</b> 夜<span class="b2-two">2</span></div><div class="b2-sub">第二大世界</div><div class="b2-skip">點一下畫面跳過</div></div>
+  <div id="big2Anim" class="hidden"><div class="b2-title">生存 <b>12</b> 夜<span class="b2-two">2</span></div><div class="b2-sub">第二大世界</div><div class="b2-skip">點一下畫面跳過</div></div>
 
   <!-- 暫停 -->
   <div id="pause" class="screen hidden">
@@ -405,19 +410,20 @@
     </div>
   </div>
 
-  <script src="js/version.js?v=45"></script>
-  <script src="js/data.js?v=45"></script>
-  <script src="js/audio.js?v=45"></script>
-  <script src="js/world2.js?v=45"></script>
-  <script src="js/world3.js?v=45"></script>
-  <script src="js/world4.js?v=45"></script>
-  <script src="js/world5.js?v=45"></script>
-  <script src="js/vendor/peerjs.min.js?v=45"></script>
-  <script src="js/net.js?v=45"></script>
-  <script src="js/netmon.js?v=45"></script>
-  <script src="js/netshare.js?v=45"></script>
-  <script src="js/netrank.js?v=45"></script>
-  <script src="js/game.js?v=45"></script>
-  <script type="module" src="js/render3d.js?v=45"></script>
+  <script src="js/version.js?v=46"></script>
+  <script src="js/data.js?v=46"></script>
+  <script src="js/audio.js?v=46"></script>
+  <script src="js/world2.js?v=46"></script>
+  <script src="js/world3.js?v=46"></script>
+  <script src="js/world4.js?v=46"></script>
+  <script src="js/world5.js?v=46"></script>
+  <script src="js/world6.js?v=46"></script>
+  <script src="js/vendor/peerjs.min.js?v=46"></script>
+  <script src="js/net.js?v=46"></script>
+  <script src="js/netmon.js?v=46"></script>
+  <script src="js/netshare.js?v=46"></script>
+  <script src="js/netrank.js?v=46"></script>
+  <script src="js/game.js?v=46"></script>
+  <script type="module" src="js/render3d.js?v=46"></script>
 </body>
 </html>

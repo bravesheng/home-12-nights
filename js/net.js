@@ -601,6 +601,7 @@ const Net = (() => {
     if (p.pose) p.pose = null;
     const why = { train: '火熄了，列車停在荒野裡……', cold: '體溫歸零了……', acid: '你被酸雨溶掉了……' }[cause] || '';
     el('netDownWhy').textContent = why;
+    el('netDownQuit').textContent = '離開房間（回主選單）';
     el('netDown').classList.remove('hidden');
     el('bigText').classList.remove('show');
     downTick(now());
@@ -859,7 +860,7 @@ const Net = (() => {
     el('fLeave').onclick = () => { const guest = S.role === 'guest'; leave('left'); S.titleNote = ''; refreshUI(guest ? '已經離開房間' : '房間關掉了'); };
     el('fStartCont').onclick = () => { hidePanel(); el('title').classList.remove('hidden'); el('btnContinue').onclick(); };
     el('fStartNew').onclick = () => { hidePanel(); el('title').classList.remove('hidden'); el('btnNew').onclick(); };
-    el('netDownQuit').onclick = () => leave('left');
+    el('netDownQuit').onclick = () => { if (S.role) leave('left'); else { hideDown(); toTitle(); } };   // 自己玩倒下的時候（game.js 的 gameOver）：回主選單
     addEventListener('online', () => refreshUI());
     addEventListener('offline', () => refreshUI());
     refreshUI('');

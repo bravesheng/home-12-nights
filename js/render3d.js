@@ -11,7 +11,7 @@ const ceilH = () => (isW2() ? CEIL_W2 : isW3() ? CEIL_W3 : isW5() ? 40 : isW4() 
 let LMW = 0, LMH = 0;   // 光照貼圖的大小（跟著地圖走，見 allocLM）
 const SRGB = THREE.SRGBColorSpace;
 
-let renderer, scene, camera, spot, viewFlash, lensMat, placeGhost, strongRing, handCandle = null, poseDrop = 0;
+let renderer, scene, camera, spot, viewFlash, lensMat, placeGhost, strongRing, handCandle = null, poseDrop = 0, big6k = 0, flip6k = 0;
 const uni = { uLM: { value: null }, uLMSize: { value: new THREE.Vector2(MAP_W, MAP_H) }, uAmb: { value: 0.012 } };
 let lmBytes, lmAcc, texRoom, texDoor, lmTex;
 // 光照貼圖的大小跟著地圖走（第三世界的地圖是一列長長的列車）：第一次和換世界時配置
@@ -1040,7 +1040,7 @@ function buildOneFurn(f) {
       }
       r.top = h;
     };
-    if (!meadow5Furniture(f, g, r, W, D) && !gardenFurniture(f, g, r, W, D, side, len, cabinet) && !trainFurniture(f, g, r, W, D, side, len, cabinet) && !store4Furniture(f, g, r, W, D, side, len, cabinet)) switch (f.type) {
+    if (!park6Furniture(f, g, r, W, D, side) && !meadow5Furniture(f, g, r, W, D) && !gardenFurniture(f, g, r, W, D, side, len, cabinet) && !trainFurniture(f, g, r, W, D, side, len, cabinet) && !store4Furniture(f, g, r, W, D, side, len, cabinet)) switch (f.type) {
       case 'rug': {
         const t = canvasTex(128, 128, (c) => {
           c.fillStyle = f.color; c.fillRect(0, 0, 128, 128);
@@ -5909,12 +5909,12 @@ function item3D(id) {
 const pickMap = new Map();
 function syncExtras(t) {
   const shop = !!(G.stock && G.stock.length) && merchantHere() && mode !== 'title';
-  merchant.visible = shop && !isW4();
+  merchant.visible = shop && !isW4();   // 第六關的商人是人形模特兒（syncPark6）
   if (merchant.visible) { merchant.position.set(MERCHANT_POS.x, floorH(MERCHANT_POS.x, MERCHANT_POS.y), MERCHANT_POS.y); merchant.rotation.y = Math.atan2(G.p.x - MERCHANT_POS.x, G.p.y - MERCHANT_POS.y); }
   // 第四世界是神秘店員（每天在不同的地方）：面向你、木棍和鐵桶輕輕晃、炭火一閃一閃（照設計圖重做的，在「第四世界重做的怪物」那一段）
-  if (isW4() && shop && !clerk4) clerk4 = clkNew();
+  if (isW4() && !isW6() && shop && !clerk4) clerk4 = clkNew();
   if (clerk4) {
-    clerk4.g.visible = shop && isW4();
+    clerk4.g.visible = shop && isW4() && !isW6();
     if (clerk4.g.visible) {
       clerk4.g.position.set(MERCHANT_POS.x, 0, MERCHANT_POS.y);
       clerk4.g.rotation.y = Math.atan2(G.p.x - MERCHANT_POS.x, G.p.y - MERCHANT_POS.y);
@@ -13057,13 +13057,19 @@ function updateCamera(dt, t) {
     if (tk > 0) { y += Math.sin(t * 7.3) * 0.012 * tk + Math.sin(t * 1.9) * 0.006 * tk; x += Math.sin(t * 2.7) * 0.012 * tk; roll += Math.sin(t * 1.6) * 0.008 * tk; }
     viewFlash.position.set(0.17 + Math.cos(bobPh * 0.5) * 0.006 * bobAmt, -0.16 + Math.abs(Math.sin(bobPh * 0.5)) * 0.008 * bobAmt, -0.32);
   }
+  // 第六關的畸變天、彩色蘑菇：「場景突然變大」（鏡頭變矮、視野變寬，像你縮小了）、天和地顛倒
+  let big6 = 0;
+  if (mode === 'play' && isW6() && G.w6) {
+    big6k += ((G.w6.bigT > 0.4 ? 1 : 0) - big6k) * Math.min(1, dt * 3); flip6k += ((G.w6.flipT > 0.3 ? 1 : 0) - flip6k) * Math.min(1, dt * 4);
+    big6 = big6k; y -= big6k * 1.05; roll += flip6k * Math.PI;
+  } else { big6k = 0; flip6k = 0; }
   camera.position.set(x, y, z);
   const stare = mode === 'play' ? (G.stare || 0) : 0;
   camera.rotation.set(pitch, yawOf(face), Math.sin(t * 2.3) * 0.05 * stare + roll);
   const dizzy = mode === 'play' ? (G.dizzy || 0) : 0;
-  const fov = baseFov - stare * 8 + Math.sin(t * 1.9) * 4 * dizzy;
+  const fov = baseFov - stare * 8 + Math.sin(t * 1.9) * 4 * dizzy + big6 * 22;
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
-  viewFlash.visible = mode !== 'title' && mode !== 'cutscene';
+  viewFlash.visible = mode !== 'title' && mode !== 'cutscene' && !(G && G.p && G.p.flashAway);   // 收進書包了就不畫
   syncHandCandle(t);
   syncHandItem(t, dt);
   const on = mode !== 'title' && mode !== 'cutscene' && flashOn();
@@ -15601,8 +15607,8 @@ function makeChestTextures() {
 function buildChest3(c) {
   if (!chestTexes) makeChestTextures();
   const g = new THREE.Group(); g.position.set(c.x + 0.5, 0, c.y + 0.5); g.rotation.y = c.face || 0; scene.add(g);
-  const m = c.lv === 4 ? ownPhong('#ffffff', { map: chestTexes[4], specular: 0xffffff, shininess: 60 }) : c.lv === 3 ? ownPhong('#ffffff', { map: chestTexes[3], specular: 0x888888, shininess: 25 }) : ownLM('#ffffff', { map: chestTexes[c.lv] });
-  const edge = lm(c.lv === 1 ? '#4a4a4e' : c.lv === 2 ? '#2a2a2e' : c.lv === 3 ? '#5a5e66' : '#c9cfd8');
+  const m = c.lv === 5 ? ownPhong('#dff6ff', { map: chestTexes[4], specular: 0xffffff, shininess: 120, transparent: true, opacity: 0.72, emissive: 0x1a4a66 }) : c.lv === 4 ? ownPhong('#ffffff', { map: chestTexes[4], specular: 0xffffff, shininess: 60 }) : c.lv === 3 ? ownPhong('#ffffff', { map: chestTexes[3], specular: 0x888888, shininess: 25 }) : ownLM('#ffffff', { map: chestTexes[c.lv] });
+  const edge = lm(c.lv === 1 ? '#4a4a4e' : c.lv === 2 ? '#2a2a2e' : c.lv === 3 ? '#5a5e66' : c.lv === 5 ? '#8fe0ff' : '#c9cfd8');   // 第 5 級：鑽石寶箱（透明、發著藍白色的光）
   const W = 0.82, D = 0.6, H = 0.42;
   const body = new THREE.Mesh(BOX, m); body.scale.set(W, H, D); body.position.set(0, H / 2, 0); body.castShadow = true; body.receiveShadow = true; g.add(body);
   for (const s of [-1, 1]) box(g, s * W / 2 - 0.03, s * W / 2 + 0.03, 0, H + 0.02, -D / 2 - 0.01, D / 2 + 0.01, edge, false);
@@ -15610,8 +15616,8 @@ function buildChest3(c) {
   const piv = new THREE.Group(); piv.position.set(0, H, -D / 2); g.add(piv);
   const lid = new THREE.Mesh(BOX, m); lid.scale.set(W, 0.14, D); lid.position.set(0, 0.07, D / 2); lid.castShadow = true; piv.add(lid);
   box(piv, -0.05, 0.05, 0.02, 0.12, D - 0.02, D + 0.03, edge, false);   // 鎖
-  const inside = ownSprite(glowTex, c.lv === 4 ? 0xcfe0ff : 0xffd060); inside.position.set(0, H + 0.1, 0); inside.scale.setScalar(0.7); inside.visible = false; g.add(inside);
-  const glow = c.lv === 4 ? ownSprite(glowTex, 0xdfe8ff) : null;
+  const inside = ownSprite(glowTex, c.lv >= 4 ? 0xcfe0ff : 0xffd060); inside.position.set(0, H + 0.1, 0); inside.scale.setScalar(0.7); inside.visible = false; g.add(inside);
+  const glow = c.lv >= 4 ? ownSprite(glowTex, c.lv === 5 ? 0x8fe8ff : 0xdfe8ff) : null;
   if (glow) { glow.position.set(0, H / 2, 0); glow.scale.setScalar(1.4); g.add(glow); }
   return { g, piv, inside, glow, k: c.open || c.out ? 1 : 0, wasOpen: !!c.open };
 }
@@ -17133,7 +17139,7 @@ const FLOWER5 = ['#f6a8c8', '#c8b0ee', '#f8f6f0', '#f6dc70', '#a8d4f4'];
 function buildMeadow5() {
   const g = houseGroup;
   // 草地（地圖外面也鋪，一直延伸到霧裡）
-  const gt = makeGrass5Tex(), gm = patchLM(new THREE.MeshLambertMaterial({ map: gt }));
+  const w6 = isW6(), gt = w6 ? makePark6Tex() : makeGrass5Tex(), gm = patchLM(new THREE.MeshLambertMaterial({ map: gt }));   // 第六關：龜裂的柏油地
   gm.userData.own = true;
   // 地圖裡面是一格一格的網格：水底下的角往下凹成河床（data.js 的 W5MAP.corner），岸邊自然是斜坡，河床染成泥沙色；
   // 地圖外面四條大草地一直延伸到霧裡
@@ -17141,7 +17147,7 @@ function buildMeadow5() {
   {
     const pos = [], uv = [], col = [], idx = [], W = MAP_W, H = MAP_H, far = 120, add = (x, y, z, c) => { pos.push(x, y, z); uv.push(x / 2.5, z / 2.5); col.push(c[0], c[1], c[2]); };
     const grass = [1, 1, 1], sand = [0.92, 0.8, 0.52];
-    for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) { const d = W5MAP.corner(i, j); add(i, d, j, d < 0 ? sand : grass); }
+    for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) { const d = OMAP().corner(i, j); add(i, d, j, d < 0 ? sand : grass); }
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const p = j * (W + 1) + i; idx.push(p, p + W + 1, p + 1, p + 1, p + W + 1, p + W + 2); }
     for (const [x0, z0, x1, z1] of [[-far, -far, W + far, 0], [-far, H, W + far, H + far], [-far, 0, 0, H], [W, 0, W + far, H]]) {
       const p = pos.length / 3; add(x0, 0, z0, grass); add(x1, 0, z0, grass); add(x0, 0, z1, grass); add(x1, 0, z1, grass); idx.push(p, p + 2, p + 1, p + 1, p + 2, p + 3);
@@ -17162,24 +17168,24 @@ function buildMeadow5() {
     return geom;
   };
   const river = new Set(), pond = [];
-  for (let y = 0; y < MAP_H; y++) for (let x = W5MAP.riverX(y) - 1; x <= W5MAP.riverX(y) + 1; x++) river.add(x + ',' + y);
-  for (const k of W5MAP.water) if (!river.has(k)) pond.push(k.split(',').map(Number));
+  for (let y = 0; y < MAP_H; y++) for (let x = OMAP().riverX(y) - 1; x <= OMAP().riverX(y) + 1; x++) river.add(x + ',' + y);
+  for (const k of OMAP().water) if (!river.has(k)) pond.push(k.split(',').map(Number));
   // 水面比草地低一點、半透明（看得到河床和水裡的東西）、不寫深度（水裡的東西才不會被切掉）
   const wm = (map, op) => { const m = patchLM(new THREE.MeshPhongMaterial({ map, color: 0xffffff, specular: 0xaaccdd, shininess: 90, transparent: true, opacity: op, depthWrite: false })); m.userData.own = true; return m; };
-  const pm = new THREE.Mesh(quads(pond, W5MAP.surf), wm(wt, 0.5)); pm.userData.ownGeo = true; pm.renderOrder = 2; g.add(pm);
-  const rm = new THREE.Mesh(quads([...river].map(k => k.split(',').map(Number)), W5MAP.surf), wm(riverTex, 0.5)); rm.userData.ownGeo = true; rm.renderOrder = 2; g.add(rm);
+  const pm = new THREE.Mesh(quads(pond, OMAP().surf), wm(wt, 0.5)); pm.userData.ownGeo = true; pm.renderOrder = 2; g.add(pm);
+  const rm = new THREE.Mesh(quads([...river].map(k => k.split(',').map(Number)), OMAP().surf), wm(riverTex, 0.5)); rm.userData.ownGeo = true; rm.renderOrder = 2; g.add(rm);
   water5 = { river: riverTex };
   const shore = [];
   for (let y = 1; y < MAP_H - 1; y++) for (let x = 1; x < MAP_W - 1; x++) {
     const k = x + ',' + y;
-    if (W5MAP.water.has(k) || river.has(k)) continue;
-    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => W5MAP.water.has((x + dx) + ',' + (y + dy)) || river.has((x + dx) + ',' + (y + dy)))) shore.push([x, y]);
+    if (OMAP().water.has(k) || river.has(k)) continue;
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => OMAP().water.has((x + dx) + ',' + (y + dy)) || river.has((x + dx) + ',' + (y + dy)))) shore.push([x, y]);
   }
   const sm = patchLM(new THREE.MeshLambertMaterial({ color: '#7a6a48', transparent: true, opacity: 0.55 })); sm.userData.own = true;
   const shoreM = new THREE.Mesh(quads(shore, 0.012), sm); shoreM.userData.ownGeo = true; g.add(shoreM);
   // 木橋：橫跨河的那三排，兩邊有欄杆
   const plank = lm('#9a7650'), rail = lm('#6e5236');
-  for (const b of W5MAP.bridges) {
+  for (const b of OMAP().bridges) {
     const bg = new THREE.Group(); bg.position.set(b.x + 0.5, 0, b.y + 0.5); g.add(bg);
     for (let i = -6; i <= 6; i++) box(bg, -2.6, 2.6, 0.12 + 0.06 * Math.cos(i / 6 * 1.2), 0.2 + 0.06 * Math.cos(i / 6 * 1.2), i * 0.24 - 0.11, i * 0.24 + 0.11, plank);
     for (const s of [-1, 1]) {
@@ -17192,7 +17198,7 @@ function buildMeadow5() {
   const bark = withDetail(ownLM('#7a6252'), 'bark', 2, 1), stumpM = withDetail(ownLM('#8a6e56'), 'bark', 2, 1);
   const trunk = new THREE.InstancedMesh(geo('tree5t', () => new THREE.CylinderGeometry(0.16, 0.26, 1, 8).translate(0, 0.5, 0)), bark, trees.length);
   const stump = new THREE.InstancedMesh(geo('tree5s', () => new THREE.CylinderGeometry(0.24, 0.3, 0.32, 9).translate(0, 0.16, 0)), stumpM, trees.length);
-  const crowns = TREE5.map((t, k) => { const m = withDetail(ownLM(t.col, { shade: 0.5 }), 'moss', 1.6, 0.9); return new THREE.InstancedMesh(treeCrownGeo(k), m, trees.length); });
+  const crowns = TREE5.map((t, k) => { const m = withDetail(ownLM(w6 ? ['#6f6a52', '#8a8674', '#4a5a40', '#6a7450'][k] : t.col, { shade: 0.5 }), 'moss', 1.6, 0.9); return new THREE.InstancedMesh(treeCrownGeo(k), m, trees.length); });
   // 設計師第七次紙條：有些樹的樹幹是水泥、黃金、岩漿、玻璃方塊（f.ore）→ 方塊狀的樹幹（一格一格疊起來的樣子），顏色照那種方塊
   const oreTex = canvasTex(64, 64, (c, w, h) => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h); for (let i = 0; i < 70; i++) { c.fillStyle = `rgba(0,0,0,${0.03 + Math.random() * 0.08})`; c.fillRect(Math.random() * w, Math.random() * h, 3 + Math.random() * 8, 2 + Math.random() * 5); } c.strokeStyle = 'rgba(0,0,0,.5)'; c.lineWidth = 4; c.strokeRect(1, 1, w - 2, h - 2); });
   oreTex.wrapS = oreTex.wrapT = THREE.RepeatWrapping;
@@ -17230,16 +17236,17 @@ function buildMeadow5() {
   // 地上一叢一叢的草（不長在水裡、樹和家具上）
   const pts = [], rr = seeded(5151);
   for (let y = 1; y < MAP_H - 1; y++) for (let x = 1; x < MAP_W - 1; x++) {
-    if (tiles[y][x] !== 1 || furnGrid[y][x] || W5MAP.wet.has(x + ',' + y) || rr() > 0.42) continue;
+    if (tiles[y][x] !== 1 || furnGrid[y][x] || OMAP().wet.has(x + ',' + y) || rr() > (w6 ? 0.2 : 0.42)) continue;
     pts.push([x + 0.1 + rr() * 0.8, y + 0.1 + rr() * 0.8, 0.6 + rr() * 0.9, rr() * Math.PI]);
   }
-  const bm = patchLM(new THREE.MeshLambertMaterial({ map: bladeTex, alphaTest: 0.45, side: THREE.DoubleSide, color: '#b8e08a' })); bm.userData.own = true;
+  const bm = patchLM(new THREE.MeshLambertMaterial({ map: w6 ? dryBlade6Tex() : bladeTex, alphaTest: 0.45, side: THREE.DoubleSide, color: w6 ? '#ffffff' : '#b8e08a' })); bm.userData.own = true;
   const tufts = new THREE.InstancedMesh(tuftGeo(), bm, pts.length);
   pts.forEach(([x, z, s, a], i) => { M.compose(P.set(x, 0, z), Q.setFromAxisAngle(UP, a), S.set(s, s * (0.8 + (i % 5) * 0.08), s)); tufts.setMatrixAt(i, M); });
   tufts.frustumCulled = false; g.add(tufts);
   // 天空、閃電
   sky5 = makeSky5(); g.add(sky5);
   bolt5Mesh = null;
+  if (w6) buildPark6(g);   // 第六關：鐵欄杆、倉庫
 }
 // 一棵樹的樣子：站著的樹（樹幹、樹冠），砍倒了就只剩樹樁
 const _t5M = new THREE.Matrix4(), _t5Q = new THREE.Quaternion(), _t5S = new THREE.Vector3(), _t5P = new THREE.Vector3(), _t5Z = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -17249,13 +17256,14 @@ function setTree5(f) {
   const sl = trees5.slot.get(f.id);
   if (!sl) return;
   const b = f.big || 1, x = f.x + 0.5, z = f.y + 0.5, T = TREE5[sl.k], up = !f.cut;
+  const leafy = up && !f.dead;   // 第六關有些是枯樹：只有樹幹
   _t5Q.setFromAxisAngle(UP, f.rot || 0);
   trees5.trunk.setMatrixAt(sl.i, up && !f.ore ? _t5M.compose(_t5P.set(x, 0, z), _t5Q, _t5S.set(b, T.h * b + 0.6, b)) : _t5Z);
   trees5.oreTrunk.setMatrixAt(sl.i, up && f.ore ? _t5M.compose(_t5P.set(x, 0, z), _t5Q, _t5S.set(b, T.h * b + 0.6, b)) : _t5Z);
   trees5.oreTrunk.setColorAt(sl.i, _t5C.set(['#ffffff', '#ffffff', '#a4a6a8', '#e8b838', '#d2501c', '#bfe6f2'][f.ore || 0]));
   trees5.oreTrunk.instanceMatrix.needsUpdate = true; if (trees5.oreTrunk.instanceColor) trees5.oreTrunk.instanceColor.needsUpdate = true;
   trees5.stump.setMatrixAt(sl.i, up ? _t5Z : _t5M.compose(_t5P.set(x, 0, z), _t5Q, _t5S.set(b, 1, b)));
-  trees5.crowns[sl.k].setMatrixAt(sl.c, up ? _t5M.compose(_t5P.set(x, T.h * b + 1.2 * b, z), _t5Q, _t5S.set(b, b, b)) : _t5Z);
+  trees5.crowns[sl.k].setMatrixAt(sl.c, leafy ? _t5M.compose(_t5P.set(x, T.h * b + 1.2 * b, z), _t5Q, _t5S.set(b, b, b)) : _t5Z);
   for (const im of [trees5.trunk, trees5.stump, trees5.crowns[sl.k]]) im.instanceMatrix.needsUpdate = true;
 }
 // 第五世界的家具：樹和花（InstancedMesh 已經畫了，這裡什麼都不放）、工作台（上面攤開一本厚厚的合成書）、沐浴球機、木頭方塊
@@ -17327,33 +17335,973 @@ const _s5a = new THREE.Color(), _s5b = new THREE.Color();
 function sky5Colors(k, top, hor) {
   const C = cSky5, rain = rain5(), fog = fog5(), storm = rain >= 1;
   top.copy(G.cold ? C.coldT : C.top); hor.copy(G.cold ? C.coldH : acidOn4() ? C.acidH : C.hor);
+  if (isW6()) {
+    // 第六關：陰陰的、褪色的天空（灰藍帶一點黃）；畸變天顏色一直變（設計圖：天空 color 變來變去）
+    top.lerp(_s5b.set('#6f7f8c'), 0.75); hor.lerp(_s5b.set('#b9b6a4'), 0.75);
+    if (wxOn5('warp')) { const h = (G.time * 0.05) % 1; top.lerp(_s5b.setHSL(h, 0.75, 0.42), 0.8); hor.lerp(_s5b.setHSL((h + 0.33) % 1, 0.7, 0.62), 0.75); }
+  }
   if (rain > 0) { top.lerp(storm ? C.stormT : C.rainT, 0.85); hor.lerp(storm ? C.stormH : C.rainH, 0.8); }
   if (fog) { top.lerp(C.fogT, 0.9); hor.lerp(C.fogH, 0.9); }
   const dusk = G.phase === 'day' ? clamp((G.t - (DAY_LEN - DUSK * 2)) / (DUSK * 2), 0, 1) * (1 - k) : 0;
   if (dusk > 0 && !rain && !fog) { top.lerp(C.duskT, dusk * 0.7); hor.lerp(C.duskH, dusk * 0.7); }
   const blood = G.ev.blood && G.phase === 'night';
-  top.lerp(blood ? C.bloodT : C.nightT, k); hor.lerp(blood ? C.bloodH : C.nightH, k);
+  top.lerp(blood ? C.bloodT : C.nightT, isW6() && wxOn5('warp') ? k * 0.8 : k); hor.lerp(blood ? C.bloodH : C.nightH, isW6() && wxOn5('warp') ? k * 0.8 : k);
   const fl = G.flash5 || 0;
   if (fl > 0) { top.lerp(_s5b.set('#e8ecff'), fl * 0.8); hor.lerp(_s5b.set('#f4f6ff'), fl * 0.8); }
 }
 // 第五世界的怪物很大、貼圖一個一個像素算：第一次出來會卡一下。天快黑的時候（最後 50 秒）每 1.5 秒先蓋一隻再拆掉，
 // 網格和貼圖都記住了（geo、m5Tex），晚上真的出來就不會卡
-const WARM5 = ['daydream', 'gaze', 'slice', 'green', 'cradle', 'clone', 'leak'];
-let warm5i = 0, warm5T = 0;
+const WARM5 = ['daydream', 'gaze', 'slice', 'green', 'cradle', 'clone', 'leak'], WARM6 = ['smile6', 'doctor6', 'cold6', 'teacher6', 'm6', 'plush6'];
+let warm5i = 0, warm5T = 0, warm5w = 0;
 function warmMonsters5(t) {
-  if (warm5i >= WARM5.length || G.phase !== 'day' || G.t < DAY_LEN - 50 || t - warm5T < 1.5) return;
+  const list = isW6() ? WARM6 : WARM5;
+  if (warm5w !== curWorld) { warm5w = curWorld; warm5i = 0; }
+  if (warm5i >= list.length || G.phase !== 'day' || G.t < DAY_LEN - 50 || t - warm5T < 1.5) return;
   warm5T = t;
-  const r = buildEnemy({ kind: WARM5[warm5i++], x: 0, y: 0, wob: 0 });
+  const r = buildEnemy({ kind: list[warm5i++], x: 0, y: 0, wob: 0 });
   disposeGroup(r.g);
 }
 // tools/make-monster5-tex.mjs（網址有 &bake5）：7 隻和重做過的舊怪物（UPG）都蓋一次、當場畫貼圖，把每張貼圖壓成 WebP 傳回去，存成 tex/m5-<key>.webp；
 // 沒有 &bake5 時只傳回每隻蓋多久（量卡頓用）
 function bake5() {
   const ms = {};
-  for (const kind of [...WARM5, ...Object.keys(UPG)]) { const t0 = performance.now(); disposeGroup(buildEnemy({ kind, x: 0, y: 0, wob: 0 }).g); ms[kind] = Math.round(performance.now() - t0); }
+  for (const kind of [...WARM5, ...Object.keys(UPG).filter(k => !WARM6.includes(k))]) { const t0 = performance.now(); disposeGroup(buildEnemy({ kind, x: 0, y: 0, wob: 0 }).g); ms[kind] = Math.round(performance.now() - t0); }
   const tex = !M5_BAKE ? [] : Object.entries(m5Texs).map(([key, t]) => ({ key, w: t.image.width, h: t.image.height, url: t.image.toDataURL('image/webp', 0.9) }));
   return { ms, tex };
 }
+// ====================================================================
+// 第六關「褪色遊園」的場景（照 docs/sketches/褪色遊園/ 的參考圖：生鏽的入口大門、掛著彩色燈泡的攤位、動物展板、怪奇展台、倉庫）
+// 地面、樹、天空用第五關的 buildMeadow5（地面換成龜裂的柏油、樹褪色，有些是枯樹），這裡是第六關多的：
+// buildPark6（四周的鐵欄杆、倉庫的鐵皮牆和屋頂）、park6Furniture（大門、攤位、展板、展台、旋轉木馬、摩天輪……全部程式產生）、
+// 人形模特兒商人和神秘客戶（syncPark6）、畸變天的怪東西、6 隻新怪物（UPG）
+// ====================================================================
+let park6Tex = null, mann6 = null, client6 = null, park6 = null;
+const anom6Map = new Map();
+// 龜裂的柏油地：深灰帶一點褐色，裂縫、補丁、一攤一攤的水漬，縫裡長出來的雜草
+function makePark6Tex() {
+  if (park6Tex) return park6Tex;
+  park6Tex = canvasTex(256, 256, (c, w, h) => {
+    c.fillStyle = '#8f8a82'; c.fillRect(0, 0, w, h);
+    const r = seeded(6606);
+    for (let i = 0; i < 240; i++) { const x = r() * w, y = r() * h, rr = 8 + r() * 34, g = c.createRadialGradient(x, y, 0, x, y, rr), col = r() < 0.5 ? '70,66,62' : r() < 0.6 ? '150,140,124' : '104,98,90'; g.addColorStop(0, `rgba(${col},${(0.12 + r() * 0.2).toFixed(2)})`); g.addColorStop(1, `rgba(${col},0)`); c.fillStyle = g; c.fillRect(x - rr, y - rr, rr * 2, rr * 2); }
+    for (let i = 0; i < 3000; i++) { c.fillStyle = `rgba(${r() < 0.5 ? '40,38,36' : '190,184,170'},${(0.12 + r() * 0.25).toFixed(2)})`; c.fillRect(r() * w, r() * h, 1 + r() * 1.5, 1 + r() * 1.5); }
+    c.lineCap = 'round';
+    for (let i = 0; i < 16; i++) {   // 裂縫
+      let x = r() * w, y = r() * h, a = r() * 6.28;
+      c.strokeStyle = `rgba(28,26,24,${(0.45 + r() * 0.35).toFixed(2)})`; c.lineWidth = 0.8 + r() * 1.4; c.beginPath(); c.moveTo(x, y);
+      for (let k = 0; k < 10; k++) { a += (r() - 0.5) * 1.1; x += Math.cos(a) * (6 + r() * 12); y += Math.sin(a) * (6 + r() * 12); c.lineTo(x, y); }
+      c.stroke();
+    }
+    for (let i = 0; i < 70; i++) { const x = r() * w, y = r() * h; c.strokeStyle = `rgba(${r() < 0.5 ? '84,104,56' : '120,124,70'},.75)`; c.lineWidth = 1; for (let k = 0; k < 4; k++) { c.beginPath(); c.moveTo(x, y); c.lineTo(x + (r() - 0.5) * 7, y - 2 - r() * 5); c.stroke(); } }
+  });
+  return park6Tex;
+}
+// 枯黃的雜草（從柏油的裂縫長出來的）：跟第五關的草一樣的形狀，顏色是乾掉的黃褐色
+let dryBlade6 = null;
+function dryBlade6Tex() {
+  if (dryBlade6) return dryBlade6;
+  dryBlade6 = canvasTex(64, 64, (c) => {
+    const r = seeded(6677);
+    for (let i = 0; i < 14; i++) {
+      const x = 6 + r() * 52, top = 10 + r() * 30, g = 110 + r() * 70 | 0;
+      c.strokeStyle = r() < 0.75 ? `rgb(${g * 1.05 | 0},${g * 0.92 | 0},${g * 0.5 | 0})` : `rgb(${g * 0.6 | 0},${g * 0.72 | 0},${g * 0.4 | 0})`; c.lineWidth = 2 + r() * 2;
+      c.beginPath(); c.moveTo(x, 64); c.quadraticCurveTo(x + (r() - 0.5) * 10, 40, x + (r() - 0.5) * 20, top); c.stroke();
+    }
+  });
+  dryBlade6.wrapS = dryBlade6.wrapT = THREE.ClampToEdgeWrapping;
+  return dryBlade6;
+}
+// 寫字的招牌（鐵牌、布條、霓虹）：底色、字的顏色
+const sign6Cache = new Map();
+function sign6Tex(text, bg, fg, o = {}) {
+  const key = text + bg + fg + (o.rust ? 'r' : '') + (o.v ? 'v' : '');
+  let t = sign6Cache.get(key);
+  if (t) return t;
+  const W = o.v ? 64 : 256, H = o.v ? 256 : 64;
+  t = canvasTex(W, H, (c, w, h) => {
+    c.fillStyle = bg; c.fillRect(0, 0, w, h);
+    const r = seeded(text.length * 131 + 7);
+    if (o.rust) for (let i = 0; i < 60; i++) { const x = r() * w, y = r() * h, rr = 3 + r() * 14, g = c.createRadialGradient(x, y, 0, x, y, rr); g.addColorStop(0, `rgba(${110 + r() * 50 | 0},${50 + r() * 30 | 0},24,${(0.25 + r() * 0.4).toFixed(2)})`); g.addColorStop(1, 'rgba(110,50,24,0)'); c.fillStyle = g; c.fillRect(x - rr, y - rr, rr * 2, rr * 2); }
+    c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (o.v) { c.font = 'bold 44px sans-serif'; [...text].forEach((ch, i) => c.fillText(ch, w / 2, (i + 0.5) * h / text.length)); }
+    else { c.font = `bold ${Math.min(46, Math.floor(w * 0.92 / text.length))}px sans-serif`; c.fillText(text, w / 2, h / 2 + 2); }
+    if (o.rust) for (let i = 0; i < 20; i++) { c.fillStyle = `rgba(60,36,20,${(0.2 + r() * 0.3).toFixed(2)})`; c.fillRect(r() * w, r() * h, 1 + r() * 3, 3 + r() * 16); }
+  });
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  sign6Cache.set(key, t);
+  return t;
+}
+const signMat6 = (text, bg, fg, o) => { const m = patchLM(new THREE.MeshLambertMaterial({ map: sign6Tex(text, bg, fg, o) })); m.userData.own = true; return m; };
+// 褪色的條紋棚子（攤位的遮雨棚、售票亭、旋轉木馬的屋頂）
+const stripe6Cache = new Map();
+function stripe6Mat(a, b) {
+  const key = a + b;
+  let m = stripe6Cache.get(key);
+  if (m) return m;
+  const t = canvasTex(128, 64, (c, w, h) => {
+    const r = seeded(a.length * 17 + b.charCodeAt(1));
+    for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? a : b; c.fillRect(i * w / 8, 0, w / 8, h); }
+    for (let i = 0; i < 90; i++) { c.fillStyle = `rgba(${r() < 0.6 ? '40,34,30' : '230,224,210'},${(0.05 + r() * 0.16).toFixed(2)})`; c.fillRect(r() * w, r() * h, 2 + r() * 14, 1 + r() * 6); }
+  });
+  m = patchLM(new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide }));
+  stripe6Cache.set(key, m);
+  return m;
+}
+const BULB6 = ['#ffd27a', '#ff7a6a', '#7ad0ff', '#b98aff', '#8aff9a', '#ffb04a'];
+const bulb6Mats = [];
+const bulbMat6 = i => bulb6Mats[i % BULB6.length] || (bulb6Mats[i % BULB6.length] = new THREE.MeshBasicMaterial({ color: BULB6[i % BULB6.length] }));
+// 一串彩色燈泡：從 (x0, y, z0) 拉到 (x1, y, z1)，中間垂下來一點
+function bulbString6(g, x0, z0, x1, z1, y, n, wire) {
+  for (let i = 0; i <= n; i++) {
+    const k = i / n, sag = Math.sin(k * Math.PI) * 0.14;
+    sph(g, 0.045, x0 + (x1 - x0) * k, y - sag - 0.05, z0 + (z1 - z0) * k, bulbMat6(i), 1, 1.25, 1, 8);
+  }
+  const L = Math.hypot(x1 - x0, z1 - z0), m = box(g, 0, 1, 0, 1, 0, 1, wire, false);
+  m.scale.set(L, 0.012, 0.012); m.position.set((x0 + x1) / 2, y - 0.06, (z0 + z1) / 2); m.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
+}
+// 四周的鐵欄杆（一根一根的直桿、上下兩條橫桿、每 4 公尺一根水泥柱）、倉庫的鐵皮牆和屋頂
+function buildPark6(g) {
+  const W = MAP_W, H = MAP_H, iron = lm('#3a3530'), post = withDetail(ownLM('#7c7a72'), 'steel', 1.2, 1);
+  const bars = [], M = new THREE.Matrix4();
+  const edge = (x0, z0, x1, z1) => {
+    const L = Math.hypot(x1 - x0, z1 - z0), n = Math.round(L / 0.25);
+    for (let i = 0; i <= n; i++) bars.push([x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n]);
+    for (const y of [0.35, 2.3]) { const m = box(g, 0, 1, 0, 1, 0, 1, iron, false); m.scale.set(Math.abs(x1 - x0) + 0.06, 0.06, Math.abs(z1 - z0) + 0.06); m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); }
+    for (let d = 0; d <= L; d += 4) box(g, x0 + (x1 - x0) * d / L - 0.2, x0 + (x1 - x0) * d / L + 0.2, 0, 2.9, z0 + (z1 - z0) * d / L - 0.2, z0 + (z1 - z0) * d / L + 0.2, post);
+  };
+  edge(1, 1, W - 1, 1); edge(1, H - 1, W - 1, H - 1); edge(1, 1, 1, H - 1); edge(W - 1, 1, W - 1, H - 1);
+  const im = new THREE.InstancedMesh(geo('fence6bar', () => new THREE.CylinderGeometry(0.018, 0.018, 2.6, 5).translate(0, 1.3, 0)), iron, bars.length);
+  bars.forEach(([x, z], i) => { M.makeTranslation(x, 0, z); im.setMatrixAt(i, M); });
+  im.frustumCulled = false; g.add(im);
+  // 倉庫：生鏽的藍灰色鐵皮牆（3.2 公尺高）、水泥屋頂、門上的招牌
+  const st = W6MAP.store, wallT = canvasTex(128, 128, (c, w, h) => {
+    c.fillStyle = '#4c5c66'; c.fillRect(0, 0, w, h);
+    const r = seeded(6161);
+    for (let x = 0; x < w; x += 16) { c.fillStyle = 'rgba(0,0,0,.22)'; c.fillRect(x, 0, 2, h); c.fillStyle = 'rgba(255,255,255,.07)'; c.fillRect(x + 8, 0, 2, h); }
+    for (let i = 0; i < 70; i++) { const x = r() * w, y = r() * h, rr = 4 + r() * 18, gd = c.createRadialGradient(x, y, 0, x, y, rr); gd.addColorStop(0, `rgba(${120 + r() * 40 | 0},${58 + r() * 26 | 0},30,${(0.3 + r() * 0.4).toFixed(2)})`); gd.addColorStop(1, 'rgba(120,58,30,0)'); c.fillStyle = gd; c.fillRect(x - rr, y - rr, rr * 2, rr * 2); }
+    for (let i = 0; i < 24; i++) { c.fillStyle = `rgba(30,24,20,${(0.15 + r() * 0.25).toFixed(2)})`; c.fillRect(r() * w, r() * h, 1 + r() * 2, 8 + r() * 30); }
+  });
+  const wm = patchLM(new THREE.MeshLambertMaterial({ map: wallT })); wm.userData.own = true;
+  const wg = new THREE.Group(); g.add(wg);
+  for (const [x, y] of W6MAP.walls) box(wg, x, x + 1, 0, 3.2, y, y + 1, wm);
+  box(wg, st.x - 0.2, st.x + st.w + 0.2, 3.2, 3.42, st.y - 0.2, st.y + st.h + 0.2, withDetail(ownLM('#6a6862'), 'steel', 1.2, 1));
+  const sg = box(wg, st.x + 5.6, st.x + 8.4, 2.45, 3.05, st.y + st.h + 0.01, st.y + st.h + 0.05, signMat6('倉庫', '#2c3438', '#e8e4d8', { rust: true }), false);
+  sg.userData.keep = true;
+  mergeByMat(wg);
+  park6 = { warp: null };
+}
+// 兩顆頭的羊（怪奇展台的標本、硬幣上刻的那隻）：羊毛的身體、四條細腿、兩個脖子兩顆頭
+function sheep6(g, x, y, z, s, twoHeads, rot = 0) {
+  const o = new THREE.Group(); o.position.set(x, y, z); o.rotation.y = rot; o.scale.setScalar(s); g.add(o);
+  const wool = withDetail(ownLM('#8a7c6c'), 'fur', 5, 1), skin = withDetail(ownLM('#7a6c5e'), 'fur', 7, 0.8), dark = lm('#141010');
+  sph(o, 0.32, 0, 0.72, 0, wool, 1.55, 1, 1, 14);
+  for (const [lx, lz] of [[-0.32, -0.14], [-0.32, 0.14], [0.3, -0.14], [0.3, 0.14]]) { cyl(o, 0.04, 0.03, 0.5, lx, 0, lz, dark, 6); }
+  const head = (hz, tilt) => {
+    const nk = cyl(o, 0.09, 0.12, 0.42, 0.48, 0.78, hz, wool, 8); nk.rotation.z = -0.75; nk.rotation.x = tilt; nk.position.set(0.52, 0.98, hz);
+    sph(o, 0.115, 0.74, 1.19, hz * 1.5, skin, 1.6, 0.95, 0.85, 12);   // 長長的臉
+    sph(o, 0.018, 0.8, 1.235, hz * 1.5 + 0.085, dark); sph(o, 0.018, 0.8, 1.235, hz * 1.5 - 0.085, dark);   // 小小的黑眼睛，分得很開
+    for (const s2 of [-1, 1]) { const ear = sph(o, 0.04, 0.62, 1.25, hz * 1.5 + s2 * 0.12, wool, 0.5, 0.35, 1.5, 6); ear.rotation.x = s2 * 0.9; }
+  };
+  if (twoHeads) { head(-0.12, -0.25); head(0.12, 0.25); } else head(0, 0);
+  return o;
+}
+// 第六關的家具
+function park6Furniture(f, g, r, W, D, side) {
+  if (!isW6()) return false;
+  const rust = lm('#5a4436'), iron = lm('#3a3530'), woodD = withDetail(ownLM('#5c4634'), 'bark', 3, 0.8), wood = withDetail(ownLM('#7a6148'), 'bark', 3, 0.7), conc = withDetail(ownLM('#7c7a72'), 'steel', 1.2, 1);
+  const F = (u0, u1, y0, y1, v0, v1, mat, sh) => fb(g, f, side, u0, u1, y0, y1, v0, v1, mat, sh);
+  const len = frontLen(f, side), dep = side === 's' || side === 'n' ? D : W;
+  // 家具正面座標（u 沿正面、v 往裡面）換成這件家具自己的 x、z
+  const at = (u, v) => (side === 's' ? [u, D - v] : side === 'n' ? [u, v] : side === 'e' ? [W - v, u] : [v, u]);
+  switch (f.type) {
+    case 'gate6': {
+      // 入口大門：兩根長青苔的水泥柱、生鏽的鐵柵門（鎖著）、上面一塊鐵牌「入口大門」、柵門上掛著破布條、中間一顆紅燈
+      F(0, 0.9, 0, 3.5, 0, 0.9, conc); F(len - 0.9, len, 0, 3.5, 0, 0.9, conc);
+      for (let u = 1.05; u < len - 0.95; u += 0.21) F(u, u + 0.04, 0.1, 2.9 + (Math.round(u * 5) % 2) * 0.12, 0.42, 0.46, rust, false);
+      for (const y of [0.25, 1.5, 2.75]) F(0.9, len - 0.9, y, y + 0.07, 0.4, 0.48, rust, false);
+      F(len / 2 - 0.05, len / 2 + 0.05, 0, 3.0, 0.38, 0.5, iron);
+      F(1.6, len - 1.6, 3.05, 3.75, 0.36, 0.44, signMat6('入口大門', '#4a4238', '#e6d9a8', { rust: true }), false).userData.keep = true;
+      F(1.5, len - 1.5, 3.0, 3.08, 0.34, 0.5, iron, false);
+      F(1.3, 3.3, 2.0, 2.5, 0.36, 0.38, signMat6('集齊權限　逃離園區', '#cfc6b0', '#8a1a14'), false).userData.keep = true;
+      F(len / 2 - 0.2, len / 2 + 0.2, 1.05, 1.6, 0.3, 0.4, lm('#2a2c30'), false);
+      const [lx, lz] = at(len / 2, 0.3);
+      r.lamp = sph(g, 0.08, lx, 1.75, lz, new THREE.MeshBasicMaterial({ color: 0xff2a1a }), 1, 1, 1, 10); r.lamp.userData.keep = true;
+      r.top = 3.5;
+      return true;
+    }
+    case 'exit6': {
+      // 出口的鐵門：厚厚的生鏽鐵門板、門框、「出口」兩個大字、撕破的紙條「逃離園區」、紅色的警示燈、密碼鎖
+      F(-0.25, 0, 0, 3.0, 0.2, 0.9, conc); F(len, len + 0.25, 0, 3.0, 0.2, 0.9, conc); F(-0.25, len + 0.25, 2.8, 3.1, 0.2, 0.9, conc);
+      const dm = canvasTex(128, 192, (c, w, h) => {
+        c.fillStyle = '#56646c'; c.fillRect(0, 0, w, h);
+        const rr = seeded(6262);
+        for (let i = 0; i < 80; i++) { const x = rr() * w, y = rr() * h, q = 3 + rr() * 16, gd = c.createRadialGradient(x, y, 0, x, y, q); gd.addColorStop(0, `rgba(${118 + rr() * 40 | 0},${56 + rr() * 26 | 0},28,${(0.3 + rr() * 0.4).toFixed(2)})`); gd.addColorStop(1, 'rgba(118,56,28,0)'); c.fillStyle = gd; c.fillRect(x - q, y - q, q * 2, q * 2); }
+        c.fillStyle = '#16181a'; c.font = 'bold 40px sans-serif'; c.textAlign = 'center'; c.fillText('出口', w / 2, 52);
+        c.fillStyle = '#d8ccb4'; c.fillRect(22, 66, 84, 22); c.fillStyle = '#9a1c16'; c.font = 'bold 17px sans-serif'; c.fillText('逃離園區', w / 2, 83);
+        c.fillStyle = '#22262a'; c.fillRect(18, 104, 20, 36); c.fillStyle = '#8ad0ff'; for (let i = 0; i < 9; i++) c.fillRect(21 + (i % 3) * 5, 108 + Math.floor(i / 3) * 5, 3, 3);
+        c.strokeStyle = 'rgba(20,20,20,.6)'; c.lineWidth = 3; c.strokeRect(3, 3, w - 6, h - 6);
+      });
+      const dmat = patchLM(new THREE.MeshLambertMaterial({ map: dm })); dmat.userData.own = true;
+      F(0, len, 0, 2.8, 0.4, 0.56, dmat).userData.keep = true;
+      const [lx, lz] = at(len - 0.4, 0.36);
+      r.lamp = sph(g, 0.09, lx, 2.25, lz, new THREE.MeshBasicMaterial({ color: 0xff2a1a }), 1, 1.2, 1, 10); r.lamp.userData.keep = true;
+      r.top = 3;
+      return true;
+    }
+    case 'notice6': {
+      F(0.05, 0.13, 0, 2.2, 0.4, 0.5, iron); F(len - 0.13, len - 0.05, 0, 2.2, 0.4, 0.5, iron);
+      const nt = canvasTex(160, 110, (c, w, h) => {
+        c.fillStyle = '#2f3a36'; c.fillRect(0, 0, w, h);
+        c.fillStyle = '#e8e4d8'; c.font = 'bold 15px sans-serif'; c.textAlign = 'center'; c.fillText('入口廣場', w / 2, 17);
+        const rr = seeded(6363);
+        for (let i = 0; i < 9; i++) { const x = 8 + (i % 3) * 50, y = 26 + Math.floor(i / 3) * 27; c.fillStyle = ['#e6dcc0', '#d8c8a0', '#e8d0b0', '#c8d4c0'][i % 4]; c.fillRect(x, y, 44, 23); c.fillStyle = 'rgba(50,40,30,.6)'; for (let k = 0; k < 4; k++) c.fillRect(x + 3, y + 4 + k * 4.5, 20 + rr() * 18, 1.5); }
+      });
+      const nm = patchLM(new THREE.MeshLambertMaterial({ map: nt })); nm.userData.own = true;
+      F(0.1, len - 0.1, 0.85, 2.1, 0.42, 0.48, nm, false).userData.keep = true;
+      F(0, len, 2.1, 2.18, 0.3, 0.6, rust, false);
+      r.top = 2.2;
+      return true;
+    }
+    case 'booth6': {
+      // 售票亭：褪色的紅白條紋、一個黑黑的售票口、斜屋頂
+      const st = stripe6Mat('#a8463c', '#d8d0c0');
+      box(g, 0.1, W - 0.1, 0, 2.3, 0.1, D - 0.1, st);
+      box(g, -0.1, W + 0.1, 2.3, 2.45, -0.1, D + 0.1, rust);
+      F(0.5, len - 0.5, 1.0, 1.75, 0.06, 0.12, lm('#0c0c0e'), false);
+      F(0.4, len - 0.4, 0.92, 1.0, -0.12, 0.14, wood, false);
+      F(0.3, len - 0.3, 1.85, 2.2, 0.04, 0.1, signMat6('售票亭', '#3a2c26', '#f0d890', { rust: true }), false).userData.keep = true;
+      r.top = 2.45;
+      return true;
+    }
+    case 'stall6': case 'mstall6': {
+      // 攤位：四根木柱撐著褪色的帆布棚、前面一張木頭櫃台、後面的層架擺著東西，棚子前緣掛一串彩色燈泡
+      const big = f.type === 'mstall6', k = f.kind || 0, H = 2.35;
+      const cols = [['#8a4a40', '#cfc6b4'], ['#4a5f7a', '#cfc6b4'], ['#5a7052', '#d4ccb8'], ['#a8884a', '#d8d0bc']][k % 4];
+      for (const [u, v] of [[0.08, 0.08], [len - 0.08, 0.08], [0.08, dep - 0.08], [len - 0.08, dep - 0.08]]) F(u - 0.05, u + 0.05, 0, H, v - 0.05, v + 0.05, woodD);
+      const tarp = big ? withDetail(ownLM('#5a5a48', { side: THREE.DoubleSide }), 'cotton', 2, 1) : stripe6Mat(cols[0], cols[1]);
+      const roof = F(-0.2, len + 0.2, H, H + 0.05, -0.45, dep + 0.1, tarp); roof.userData.keep = true;
+      roof.rotation[side === 's' || side === 'n' ? 'x' : 'z'] = (side === 's' || side === 'w' ? 1 : -1) * (side === 's' || side === 'n' ? 0.1 : -0.1);
+      F(-0.2, len + 0.2, H - 0.32, H - 0.02, -0.47, -0.44, tarp, false);
+      F(0.1, len - 0.1, 0, 0.92, 0.12, 0.6, wood); F(0.05, len - 0.05, 0.92, 0.97, 0.08, 0.66, woodD);
+      if (dep > 0.9) { F(0.1, len - 0.1, 0, 1.8, dep - 0.3, dep - 0.1, wood); for (const y of [0.7, 1.25, 1.8]) F(0.1, len - 0.1, y, y + 0.04, dep - 0.55, dep - 0.1, woodD, false); }
+      // 櫃台上的東西：水瓶、一盤一盤的點心、罐頭、紙盒
+      const bottle = ownPhong('#cfe6f2', { transparent: true, opacity: 0.6, specular: 0xffffff, shininess: 80 }), cap = lm('#3a6ad0');
+      const stuff = k % 4, n = Math.round(len * 2.2);
+      for (let i = 0; i < n; i++) {
+        const u = 0.3 + (len - 0.6) * (i + 0.5) / n, [x, z] = at(u, 0.3 + (i % 2) * 0.14), kind = (i + stuff) % 4;
+        if (kind === 0) { cyl(g, 0.035, 0.04, 0.2, x, 0.97, z, bottle, 8); cyl(g, 0.02, 0.02, 0.03, x, 1.17, z, cap, 6); }
+        else if (kind === 1) { cyl(g, 0.12, 0.09, 0.03, x, 0.97, z, lm('#e8e4dc'), 12); for (let q = 0; q < 4; q++) sph(g, 0.035, x + Math.cos(q * 1.6) * 0.05, 1.02, z + Math.sin(q * 1.6) * 0.05, lm(['#d8a058', '#e8c890', '#c87a3a'][q % 3]), 1, 0.7, 1, 6); }
+        else if (kind === 2) cyl(g, 0.04, 0.04, 0.11, x, 0.97, z, lm(['#c83a3a', '#3a8a5a', '#e8b83a', '#b03ab0'][i % 4]), 8);
+        else box(g, x - 0.08, x + 0.08, 0.97, 1.06, z - 0.06, z + 0.06, lm(['#e8e4dc', '#9ac8a8', '#d8c8a0'][i % 3]));
+      }
+      const [a0, b0] = at(-0.1, -0.44), [a1, b1] = at(len + 0.1, -0.44);
+      bulbString6(g, a0, b0, a1, b1, H - 0.3, Math.round(len * 2.4), iron);
+      if (big) {
+        // 人形模特兒的攤位：招牌「交換物資」、多一層貨架、旁邊一個木箱
+        F(0.6, len - 0.6, H - 0.02, H + 0.42, -0.5, -0.46, signMat6('交換物資', '#2a2420', '#f2e6c0'), false).userData.keep = true;
+        const [a2, b2] = at(-0.1, dep * 0.5), [a3, b3] = at(len + 0.1, dep * 0.5);
+        bulbString6(g, a2, b2, a3, b3, H - 0.12, Math.round(len * 2), iron);
+      }
+      r.top = 0.97;
+      return true;
+    }
+    case 'board6': {
+      // 動物展板：鐵管架撐著一大張褪色、剝落的帆布畫（草原上的獅子、蛇、猴子、羊，身上貼著寫了字的紙條），旁邊直的黑牌子「動物展板」
+      const bt = canvasTex(512, 256, (c, w, h) => {
+        const sky = c.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#9ab8c8'); sky.addColorStop(0.5, '#c4d0c4'); sky.addColorStop(0.52, '#7a9a5a'); sky.addColorStop(1, '#56783e');
+        c.fillStyle = sky; c.fillRect(0, 0, w, h);
+        const rr = seeded(6464), blob = (x, y, rx, ry, col) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, 7); c.fill(); };
+        // 獅子
+        blob(96, 150, 62, 44, '#b98a4a'); blob(118, 92, 52, 54, '#6a4422'); blob(124, 98, 30, 34, '#c89a5a'); blob(114, 92, 4, 4, '#1a1410'); blob(136, 92, 4, 4, '#1a1410'); blob(125, 110, 8, 5, '#3a2a1c');
+        for (const x of [60, 84, 118, 140]) { c.fillStyle = '#a87a40'; c.fillRect(x, 170, 16, 56); }
+        // 蛇
+        c.strokeStyle = '#3e6a34'; c.lineWidth = 12; c.lineCap = 'round'; c.beginPath(); c.moveTo(200, 222); c.bezierCurveTo(240, 180, 190, 150, 236, 120); c.bezierCurveTo(262, 100, 240, 76, 262, 62); c.stroke(); blob(266, 58, 11, 8, '#3e6a34');
+        // 猴子
+        blob(300, 170, 36, 46, '#6a5a48'); blob(302, 112, 26, 24, '#7a6a56'); blob(302, 116, 15, 15, '#c89a8a'); blob(296, 112, 2.5, 2.5, '#1a1410'); blob(308, 112, 2.5, 2.5, '#1a1410');
+        blob(352, 96, 34, 40, '#5a6a50'); blob(354, 70, 22, 20, '#6a7a5e'); blob(354, 74, 13, 13, '#c8908a');
+        // 羊
+        blob(416, 172, 50, 34, '#e8e4dc'); blob(376, 132, 18, 16, '#f0ece4'); blob(371, 130, 2.5, 2.5, '#1a1410'); for (const x of [384, 404, 430, 448]) { c.fillStyle = '#d8d4cc'; c.fillRect(x, 196, 9, 36); }
+        blob(470, 110, 34, 24, '#dcd8d0'); blob(446, 84, 13, 12, '#eeeae2');
+        // 編號、紙條、剝落、污漬
+        [[40, 40], [200, 40], [270, 30], [396, 34], [486, 70]].forEach(([x, y], i) => { blob(x, y, 11, 11, i === 1 || i === 2 ? '#e8b0b0' : '#e8d890'); c.fillStyle = i === 1 || i === 2 ? '#a01818' : '#5a4a2a'; c.font = 'bold 15px sans-serif'; c.textAlign = 'center'; c.fillText(i + 1, x, y + 5); });
+        for (let i = 0; i < 16; i++) { const x = 30 + rr() * 450, y = 110 + rr() * 120; c.save(); c.translate(x, y); c.rotate((rr() - 0.5) * 0.3); c.fillStyle = '#e8e4d4'; c.fillRect(-5, -13, 10, 26); c.fillStyle = 'rgba(40,30,20,.7)'; for (let k = 0; k < 5; k++) c.fillRect(-2.5, -10 + k * 4.5, 5, 1.6); c.restore(); }
+        for (let i = 0; i < 26; i++) { c.fillStyle = `rgba(232,228,216,${(0.6 + rr() * 0.4).toFixed(2)})`; c.beginPath(); const x = rr() * w, y = rr() * h; c.moveTo(x, y); for (let k = 0; k < 5; k++) c.lineTo(x + (rr() - 0.5) * 30, y + (rr() - 0.5) * 22); c.fill(); }
+        c.fillStyle = 'rgba(40,44,40,.28)'; c.fillRect(0, 0, w, h);
+        for (let i = 0; i < 30; i++) { c.fillStyle = `rgba(30,26,22,${(0.08 + rr() * 0.14).toFixed(2)})`; c.fillRect(rr() * w, 0, 2 + rr() * 5, h * (0.3 + rr() * 0.7)); }
+      });
+      bt.wrapS = bt.wrapT = THREE.ClampToEdgeWrapping;
+      const bm = patchLM(new THREE.MeshLambertMaterial({ map: bt })); bm.userData.own = true;
+      for (const u of [0.1, len / 2, len - 0.1]) F(u - 0.04, u + 0.04, 0, 3.5, 0.5, 0.58, iron);
+      for (const y of [0.3, 3.45]) F(0.05, len - 0.05, y, y + 0.06, 0.5, 0.58, iron, false);
+      F(0.5, len - 0.15, 0.4, 3.4, 0.44, 0.48, bm, false).userData.keep = true;
+      F(0.0, 0.42, 1.5, 3.3, 0.36, 0.42, signMat6('動物展板', '#1e2022', '#e8e4d8', { v: true }), false).userData.keep = true;
+      r.top = 3.5;
+      return true;
+    }
+    case 'freak6': {
+      // 怪奇展台：藍色的鐵框、裂開的玻璃櫃，裡面站著一隻雙頭羊和一隻黑山羊（都是標本……吧），上面的牌子「怪奇展台」兩邊各一顆紅燈
+      const blue = lm('#27407a'), blueD = lm('#1a2c58');
+      box(g, 0, W, 0, 0.75, 0, D, blueD);
+      for (const [x, z] of [[0.06, 0.06], [W - 0.06, 0.06], [0.06, D - 0.06], [W - 0.06, D - 0.06]]) box(g, x - 0.06, x + 0.06, 0.75, 2.75, z - 0.06, z + 0.06, blue);
+      box(g, -0.05, W + 0.05, 2.75, 3.0, -0.05, D + 0.05, blueD);
+      const glass = ownPhong('#bcd8e8', { transparent: true, opacity: 0.22, specular: 0xffffff, shininess: 100, depthWrite: false });
+      const gl = box(g, 0.08, W - 0.08, 0.78, 2.72, 0.08, D - 0.08, glass, false); gl.userData.keep = true; gl.renderOrder = 3;
+      box(g, 0.1, W - 0.1, 0.75, 0.8, 0.1, D - 0.1, lm('#9a9488'));
+      sheep6(g, W * 0.36, 0.8, D * 0.5, 0.95, true, side === 's' ? -Math.PI / 2 - 0.3 : Math.PI / 2 - 0.3).userData.keep = true;
+      const goat = sheep6(g, W * 0.74, 0.8, D * 0.45, 0.8, false, side === 's' ? -Math.PI / 2 + 0.4 : Math.PI / 2 + 0.4); goat.userData.keep = true;
+      goat.traverse(o => { if (o.isMesh && o.material.color) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.45); o.material.userData.own = true; } });
+      F(0.6, len - 0.6, 3.0, 3.5, 0.02, 0.08, signMat6('怪奇展台', '#c8d0d8', '#18243c'), false).userData.keep = true;
+      const red = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
+      for (const u of [0.3, len - 0.3]) { const [x, z] = at(u, 0.06); const m = sph(g, 0.09, x, 3.22, z, red, 1, 1, 1, 10); m.userData.keep = true; }
+      r.top = 3;
+      return true;
+    }
+    case 'rack6': {
+      // 倉庫的鐵架：四根角鋼、三層層板，上面擺著罐子、工具箱、急救箱
+      const steel = lm('#5a6066');
+      for (const [u, v] of [[0.04, 0.06], [len - 0.04, 0.06], [0.04, dep - 0.06], [len - 0.04, dep - 0.06]]) F(u - 0.03, u + 0.03, 0, 2.0, v - 0.03, v + 0.03, steel);
+      for (const y of [0.25, 0.85, 1.45, 1.98]) F(0, len, y, y + 0.04, 0.02, dep - 0.02, lm('#4a4f54'), false);
+      const cans = ['#c8483a', '#3a6aa0', '#d8b03a', '#4a8a5a'];
+      for (let i = 0; i < 7; i++) { const [x, z] = at(0.2 + i * 0.25, dep * 0.5), y = [0.29, 0.89, 1.49][i % 3]; if (i % 3 === 1) box(g, x - 0.11, x + 0.11, y, y + 0.16, z - 0.16, z + 0.16, lm(i === 1 ? '#c02a2a' : '#4a6a70')); else cyl(g, 0.07, 0.07, 0.2, x, y, z, lm(cans[i % 4]), 8); }
+      r.top = 2.0;
+      return true;
+    }
+    case 'locker6': {
+      const grey = lm('#6a7278');
+      box(g, 0.08, W - 0.08, 0, 1.5, 0.08, D - 0.08, grey);
+      for (let i = 0; i < 4; i++) { F(0.12, len - 0.12, 0.06 + i * 0.36, 0.38 + i * 0.36, 0.05, 0.09, lm('#7a838a'), false); F(len / 2 - 0.08, len / 2 + 0.08, 0.24 + i * 0.36, 0.27 + i * 0.36, 0.02, 0.06, lm('#2a2c30'), false); }
+      r.top = 1.5;
+      return true;
+    }
+    case 'crate6': {
+      // 紙箱：一個大的、或兩個疊著、或一個打開的（蓋子掀起來）
+      const cb = withDetail(ownLM('#a88860'), 'cotton', 3, 0.6), tape = lm('#c8b48a'), k = f.kind || 0;
+      if (k === 1) { box(g, 0.1, 0.9, 0, 0.5, 0.12, 0.88, cb); box(g, 0.2, 0.75, 0.5, 0.9, 0.2, 0.75, cb); box(g, 0.44, 0.52, 0.9, 0.905, 0.2, 0.75, tape, false); r.top = 0.9; }
+      else if (k === 2) { box(g, 0.12, 0.88, 0, 0.55, 0.14, 0.86, cb); const fl = box(g, 0.12, 0.88, 0.55, 0.57, -0.12, 0.14, cb, false); fl.rotation.x = 0.7; fl.position.y = 0.63; const fl2 = box(g, 0.12, 0.88, 0.55, 0.57, 0.86, 1.12, cb, false); fl2.rotation.x = -0.5; fl2.position.y = 0.6; r.top = 0.55; }
+      else { box(g, 0.08, 0.92, 0, 0.62, 0.1, 0.9, cb); box(g, 0.46, 0.54, 0.62, 0.625, 0.1, 0.9, tape, false); r.top = 0.62; }
+      return true;
+    }
+    case 'bench6': {
+      const slat = withDetail(ownLM('#6a5a48'), 'bark', 3, 0.7);
+      for (let i = 0; i < 3; i++) F(0.05, len - 0.05, 0.42, 0.46, 0.2 + i * 0.16, 0.33 + i * 0.16, slat);
+      for (let i = 0; i < 2; i++) F(0.05, len - 0.05, 0.6 + i * 0.2, 0.74 + i * 0.2, 0.68, 0.72, slat);
+      for (const u of [0.2, len - 0.2]) { F(u - 0.03, u + 0.03, 0, 0.42, 0.2, 0.7, iron); F(u - 0.03, u + 0.03, 0.42, 0.98, 0.66, 0.74, iron); }
+      r.top = 0.46;
+      return true;
+    }
+    case 'lamp6': {
+      // 路燈：細細的黑鐵桿、彎彎的燈臂、玻璃燈罩；亮著的那幾盞晚上發出昏黃的光（一閃一閃）
+      const piv = new THREE.Group(); piv.position.set(W / 2, 0, D / 2); g.add(piv); piv.userData.keep = true; r.piv = piv;
+      const pole = cyl(piv, 0.035, 0.06, 3.6, 0, 0, 0, iron, 8);
+      const arm = cyl(piv, 0.025, 0.025, 0.7, 0.3, 3.5, 0, iron, 6); arm.rotation.z = Math.PI / 2 - 0.25; arm.position.set(0.3, 3.62, 0);
+      const head = cyl(piv, 0.07, 0.16, 0.2, 0.62, 3.42, 0, lm('#2a2c30'), 10);
+      r.bulb = sph(piv, 0.09, 0.62, 3.4, 0, new THREE.MeshBasicMaterial({ color: 0x3a3428 }), 1, 0.8, 1, 10);
+      r.glow = ownSprite(glowTex, 0xffc470); r.glow.position.set(0.62, 3.35, 0); r.glow.scale.setScalar(2.6); r.glow.visible = false; piv.add(r.glow);
+      for (const o of [pole, arm, head, r.bulb]) o.userData.keep = true;
+      r.top = 3.6;
+      return true;
+    }
+    case 'carousel6': {
+      // 旋轉木馬：圓形的平台、中間一根柱子、褪色的條紋圓錐屋頂；八匹木馬串在鐵桿上，晚上還會自己慢慢地轉
+      const cx = W / 2, cz = D / 2, st = stripe6Mat('#9a4a52', '#d4ccba');
+      cyl(g, 2.35, 2.4, 0.28, cx, 0, cz, withDetail(ownLM('#6a5a4a'), 'bark', 2, 0.7), 28);
+      cyl(g, 0.3, 0.34, 3.3, cx, 0.28, cz, lm('#b8a078'), 12);
+      const roof = new THREE.Mesh(geo('car6roof', () => new THREE.ConeGeometry(2.7, 1.3, 24, 1, true).translate(0, 0.65, 0)), st); roof.position.set(cx, 3.5, cz); roof.castShadow = true; g.add(roof);
+      cyl(g, 2.7, 2.7, 0.22, cx, 3.3, cz, st, 24, true);
+      sph(g, 0.16, cx, 4.9, cz, lm('#c8a84a'), 1, 1, 1, 10);
+      const spin = new THREE.Group(); spin.position.set(cx, 0, cz); spin.userData.keep = true; g.add(spin); r.spin = spin;
+      const hc = ['#d8d0c4', '#b8a890', '#8a6a56', '#c8b8c0'], pole = lm('#b8a070'), dark = lm('#3a302a');
+      for (let i = 0; i < 8; i++) {
+        const a = i / 8 * Math.PI * 2, R = 1.75, hx = Math.cos(a) * R, hz = Math.sin(a) * R, up = 0.95 + (i % 2) * 0.25, m = lm(hc[i % 4]);
+        cyl(spin, 0.022, 0.022, 3.0, hx, 0.28, hz, pole, 6);
+        const body = sph(spin, 0.2, hx, up, hz, m, 1.9, 1, 0.8, 10); body.rotation.y = -a + Math.PI / 2;
+        const tx = -Math.sin(a), tz = Math.cos(a);   // 木馬朝著轉的方向
+        const nk = sph(spin, 0.11, hx + tx * 0.34, up + 0.22, hz + tz * 0.34, m, 0.8, 1.7, 0.7, 8); nk.rotation.y = -a + Math.PI / 2; nk.rotation.z = -0.5;
+        sph(spin, 0.09, hx + tx * 0.5, up + 0.4, hz + tz * 0.5, m, 1.6, 0.9, 0.7, 8).rotation.y = -a + Math.PI / 2;
+        for (const s of [-1, 1]) for (const q of [-0.26, 0.26]) cyl(spin, 0.03, 0.022, 0.42, hx + tx * q + Math.cos(a) * s * 0.07, up - 0.52, hz + tz * q + Math.sin(a) * s * 0.07, dark, 5);
+      }
+      r.top = 0.28;
+      return true;
+    }
+    case 'wheel6': {
+      // 摩天輪：兩個 A 字形的鐵架、15 公尺的大輪子（輪圈、輻條）、十二個生鏽的車廂。很久沒轉了
+      const cx = W / 2, cz = D / 2, HY = 9.2, R = 7.6, steel = lm('#4a4640');
+      for (const s of [-1, 1]) for (const k of [-1, 1]) { const leg = cyl(g, 0.12, 0.16, 10, cx + k * 2.6, 0, cz + s * 0.7, steel, 8); leg.rotation.z = k * 0.275; leg.position.set(cx + k * 1.3, HY / 2, cz + s * 0.7); }
+      cyl(g, 0.22, 0.22, 1.8, cx, HY, cz, steel, 10).rotation.x = Math.PI / 2;
+      const wheel = new THREE.Group(); wheel.position.set(cx, HY, cz); wheel.rotation.z = 0.13; g.add(wheel);
+      for (const s of [-0.35, 0.35]) { const rim = new THREE.Mesh(geo('wh6rim', () => new THREE.TorusGeometry(R, 0.07, 6, 48)), steel); rim.position.z = s; wheel.add(rim); }
+      const gc = ['#a8483e', '#4a6a8a', '#c8a04a', '#5a7a5a'];
+      for (let i = 0; i < 12; i++) {
+        const a = i / 12 * Math.PI * 2;
+        for (const s of [-0.35, 0.35]) { const sp = box(wheel, 0, 1, 0, 1, 0, 1, steel, false); sp.scale.set(R, 0.05, 0.05); sp.position.set(Math.cos(a) * R / 2, Math.sin(a) * R / 2, s); sp.rotation.z = a; }
+        const gx = Math.cos(a) * R, gy = Math.sin(a) * R;
+        box(wheel, gx - 0.55, gx + 0.55, gy - 1.25, gy - 0.3, -0.42, 0.42, lm(gc[i % 4]));
+        box(wheel, gx - 0.6, gx + 0.6, gy - 0.3, gy - 0.22, -0.46, 0.46, steel, false);
+        box(wheel, gx - 0.03, gx + 0.03, gy - 0.3, gy, -0.03, 0.03, steel, false);
+      }
+      r.top = 2;
+      return true;
+    }
+  }
+  return false;
+}
+
+// ====================================================================
+// 第六關的 6 隻新怪物（照設計師第九次紙條 docs/sketches/IMG_7620.jpeg，寫實風）。
+// 設計圖上有 3 隻是別人作品裡的角色，問過設計師之後改成原創的樣子（docs/world6-plan.md）：
+// 「黑化丁丁」→ 細細長長的紫色舊布偶「黑化布偶」；「BALDI」→ 胖胖的「老師」；「實驗體 M-6」→ 更細長、滿嘴尖牙。
+// 模型的正面朝 +z（syncEnemy 會把整隻轉向你）；身體用 loftGeo 一圈一圈疊、手腳用 tubeGeo，臉畫在畫布上
+// ====================================================================
+const T6 = { transparent: true };
+const tex6Cache = {};
+const tex6 = (key, w, h, paint) => tex6Cache[key] || (tex6Cache[key] = (() => { const t = canvasTex(w, h, paint, true); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; })());
+// 一塊有深淺斑點的底色（皮膚、布、焦黑的肉）
+function mottle6(c, w, h, base, spots, seed, n = 260) {
+  c.fillStyle = base; c.fillRect(0, 0, w, h);
+  const r = seeded(seed);
+  for (let i = 0; i < n; i++) { const x = r() * w, y = r() * h, rr = 4 + r() * 26, g = c.createRadialGradient(x, y, 0, x, y, rr), col = spots[Math.floor(r() * spots.length)]; g.addColorStop(0, `rgba(${col},${(0.1 + r() * 0.22).toFixed(2)})`); g.addColorStop(1, `rgba(${col},0)`); c.fillStyle = g; c.fillRect(x - rr, y - rr, rr * 2, rr * 2); }
+  return r;
+}
+// 球的貼圖上，正面（+z）在 u = 0.25：在畫布上是 x = w / 4。回傳把「臉上的座標」（-1～1）換成畫布座標的函式
+const facePt6 = (w, h, sx, sy) => (x, y) => [w * 0.25 + x * w * sx, h * 0.5 - y * h * sy];
+function limb6(parent, key, pts, rs, mat, seg = 8, n = 12) {
+  const piv = new THREE.Group(); piv.position.set(...pts[0]); parent.add(piv);
+  const loc = pts.map(p => [p[0] - pts[0][0], p[1] - pts[0][1], p[2] - pts[0][2]]);
+  const m = new THREE.Mesh(tubeGeo(key, loc, rs, seg, n), mat); m.castShadow = true; piv.add(m);
+  return { piv, end: loc[loc.length - 1], loc };
+}
+const walkPh6 = (e, r, dt, k = 3.2) => { const mv = moveSpeed4(e, r, dt); r.wph = (r.wph || 0) + dt * mv * k; return clamp(mv / 1.6, 0, 1.3); };
+
+// ---------- 微笑傳染病（酆都）：綠色的大圓頭、兩個黑眼窩、咧到耳朵的大嘴和一排黃牙，底下四根細細的綠腳 ----------
+function smlPaint(c, w, h) {
+  const r = mottle6(c, w, h, '#7d9a5c', ['60,84,44', '150,170,100', '96,120,70', '50,66,40'], 6601, 420);
+  for (let i = 0; i < 46; i++) {   // 細細的血管
+    let x = r() * w, y = r() * h, a = r() * 6.28;
+    c.strokeStyle = `rgba(52,74,40,${(0.25 + r() * 0.3).toFixed(2)})`; c.lineWidth = 0.6 + r() * 1.2; c.beginPath(); c.moveTo(x, y);
+    for (let k = 0; k < 7; k++) { a += (r() - 0.5) * 1.2; x += Math.cos(a) * 9; y += Math.sin(a) * 9; c.lineTo(x, y); }
+    c.stroke();
+  }
+  const P = facePt6(w, h, 0.2, 0.42);
+  // 眼窩：兩個又大又黑的洞，裡面一顆小小的、灰濁的眼睛
+  for (const s of [-1, 1]) {
+    const [x, y] = P(s * 0.33, 0.3), g = c.createRadialGradient(x, y, 4, x, y, 40);
+    g.addColorStop(0, '#050505'); g.addColorStop(0.75, '#0a0c08'); g.addColorStop(1, 'rgba(30,44,24,0)');
+    c.fillStyle = g; c.beginPath(); c.ellipse(x, y, 34, 42, s * 0.15, 0, 7); c.fill();
+    c.fillStyle = '#7a8078'; c.beginPath(); c.arc(x + s * 3, y + 6, 6.5, 0, 7); c.fill(); c.fillStyle = '#0a0a0a'; c.beginPath(); c.arc(x + s * 3, y + 6, 2.6, 0, 7); c.fill();
+  }
+  // 嘴：咧到兩邊的大笑，暗紅色的牙齦、一顆一顆又長又黃的牙
+  const [mx, my] = P(0, -0.3), mw = 104, mh = 44;
+  c.fillStyle = '#3a0c0c'; c.beginPath(); c.moveTo(mx - mw, my - mh * 0.75); c.quadraticCurveTo(mx, my + mh * 1.7, mx + mw, my - mh * 0.75); c.quadraticCurveTo(mx, my + mh * 0.35, mx - mw, my - mh * 0.75); c.fill();
+  c.strokeStyle = '#7a1c18'; c.lineWidth = 5; c.stroke();
+  for (let i = 0; i < 13; i++) {
+    const u = (i + 0.5) / 13, x = mx - mw * 0.86 + u * mw * 1.72, k = Math.sin(u * Math.PI), yTop = my - mh * 0.72 + k * mh * 0.86, th = 9 + k * 15;
+    c.fillStyle = `rgb(${214 + r() * 20 | 0},${196 + r() * 16 | 0},${120 + r() * 30 | 0})`; c.beginPath(); c.moveTo(x - 6, yTop); c.lineTo(x + 6, yTop); c.lineTo(x + 4, yTop + th); c.lineTo(x - 4, yTop + th); c.fill();
+    c.strokeStyle = 'rgba(90,60,20,.6)'; c.lineWidth = 1; c.stroke();
+  }
+}
+function smlBuild(r, g) {
+  const skin = withDetail(ownPhong('#ffffff', { map: tex6('smlHead', 1024, 512, smlPaint), specular: 0x2a3a20, shininess: 18, shade: 0.7, ...T6 }), 'slug', 2, 0.6);
+  const leg = withDetail(ownPhong('#6f8a52', { specular: 0x223018, shininess: 14, shade: 0.7, ...T6 }), 'slug', 4, 0.6);
+  r.mats.push(skin, leg);
+  r.body = new THREE.Group(); g.add(r.body);
+  r.head = new THREE.Mesh(geo('smlHead', () => { const s = new THREE.SphereGeometry(0.62, 36, 26); const P = s.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = 1 + 0.035 * Math.sin(x * 9 + y * 7) * Math.sin(z * 8); P.setXYZ(i, x * k * 1.04, y * k * 0.96, z * k); } s.computeVertexNormals(); return s; }), skin);
+  r.head.position.y = 1.72; r.head.castShadow = true; r.body.add(r.head);
+  r.legs = [];
+  for (const [sx, sz] of [[-1, 0.5], [1, 0.5], [-1, -0.5], [1, -0.5]]) {
+    const L = limb6(r.body, 'smlLeg' + sx + sz, [[sx * 0.26, 1.26, sz * 0.4], [sx * 0.42, 0.78, sz * 0.62], [sx * 0.5, 0.36, sz * 0.74], [sx * 0.56, 0.02, sz * 0.86]], [0.07, 0.05, 0.042, 0.03], leg);
+    sph(L.piv, 0.06, L.end[0], L.end[1] + 0.02, L.end[2] + 0.05, leg, 1, 0.5, 1.6, 8);
+    r.legs.push(L.piv);
+  }
+}
+function smlSync(e, r, t, p, dt) {
+  const walk = walkPh6(e, r, dt, 5), w = r.wph, rest = (e.burst ?? 1) < 0;
+  r.legs.forEach((L, i) => { L.rotation.x = Math.sin(w + (i % 2 ? Math.PI : 0) + (i > 1 ? 1.2 : 0)) * 0.5 * walk; });
+  r.body.position.y = Math.abs(Math.sin(w)) * 0.06 * walk;
+  r.head.rotation.z = rest ? Math.sin(t * 9) * 0.22 : Math.sin(t * 2.2) * 0.06;
+  r.head.rotation.x = rest ? 0.1 : 0.04 * Math.sin(t * 3.1);
+  r.head.scale.setScalar(1 + 0.02 * Math.sin(t * 4));
+}
+UPG.smile6 = { build: smlBuild, sync: smlSync, view: { h: 2.4, d: 4.6, cy: 1.2 } };
+
+// ---------- 沸騰醫生（酆都）：一條又粗又長、焦黑的身體直直立著，尾巴拖在後面的地上；頂著一顆燒紅、冒泡的頭，黑色的笑臉 ----------
+function docPaintBody(c, w, h) {
+  const r = mottle6(c, w, h, '#2e2a28', ['12,10,10', '70,62,58', '40,34,32', '6,6,6'], 6602, 500);
+  for (let i = 0; i < 60; i++) {   // 往下流的焦痕和裂縫
+    let x = r() * w, y = r() * h * 0.7;
+    c.strokeStyle = `rgba(${r() < 0.75 ? '6,5,5' : '120,48,30'},${(0.35 + r() * 0.4).toFixed(2)})`; c.lineWidth = 0.8 + r() * 2.2; c.beginPath(); c.moveTo(x, y);
+    for (let k = 0; k < 9; k++) { x += (r() - 0.5) * 12; y += 8 + r() * 16; c.lineTo(x, y); }
+    c.stroke();
+  }
+}
+function docPaintHead(c, w, h) {
+  const r = mottle6(c, w, h, '#9a2c20', ['200,70,40', '90,18,14', '150,40,26', '60,10,10'], 6603, 360);
+  for (let i = 0; i < 90; i++) { const x = r() * w, y = r() * h, q = 2 + r() * 7; c.strokeStyle = `rgba(255,${150 + r() * 70 | 0},110,${(0.25 + r() * 0.35).toFixed(2)})`; c.lineWidth = 1; c.beginPath(); c.arc(x, y, q, 0, 7); c.stroke(); }   // 一顆一顆的泡泡
+  const P = facePt6(w, h, 0.2, 0.42);
+  for (const s of [-1, 1]) { const [x, y] = P(s * 0.3, 0.12); c.fillStyle = '#080404'; c.beginPath(); c.ellipse(x, y, 13, 9, s * 0.25, 0, 7); c.fill(); }
+  const [mx, my] = P(0, -0.3);
+  c.strokeStyle = '#080404'; c.lineWidth = 9; c.lineCap = 'round'; c.beginPath(); c.moveTo(mx - 62, my - 20); c.quadraticCurveTo(mx, my + 34, mx + 62, my - 20); c.stroke();
+  c.fillStyle = '#080404'; c.beginPath(); c.moveTo(mx - 58, my - 18); c.quadraticCurveTo(mx, my + 30, mx + 58, my - 18); c.quadraticCurveTo(mx, my + 2, mx - 58, my - 18); c.fill();
+}
+function docBuild(r, g) {
+  const body = withDetail(ownPhong('#ffffff', { map: tex6('docBody', 512, 1024, docPaintBody), specular: 0x1c1816, shininess: 26, shade: 0.75, ...T6 }), 'corpse', 2.5, 0.9);
+  const head = ownPhong('#ffffff', { map: tex6('docHead', 1024, 512, docPaintHead), emissive: 0x5a1208, specular: 0x802010, shininess: 50, shade: 0.5, ...T6 });
+  const bub = ownPhong('#d8482c', { emissive: 0x7a1c0a, specular: 0xffa080, shininess: 80, transparent: true, opacity: 0.85 });
+  r.mats.push(body, head, bub);
+  r.body = new THREE.Group(); g.add(r.body);
+  const tube = new THREE.Mesh(tubeGeo('docBody', [[0, 2.5, 0], [0.02, 1.9, 0.06], [-0.03, 1.2, 0.02], [0, 0.6, -0.08], [0.12, 0.22, -0.5], [0.5, 0.14, -1.15], [1.15, 0.1, -1.7], [1.9, 0.07, -2.0], [2.5, 0.04, -2.05]], [0.2, 0.3, 0.37, 0.4, 0.36, 0.3, 0.2, 0.11, 0.03], 16, 44), body);
+  tube.castShadow = true; r.body.add(tube);
+  r.head = new THREE.Mesh(geo('docHead', () => { const s = new THREE.SphereGeometry(0.44, 30, 22); const P = s.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = 1 + 0.07 * Math.sin(x * 14) * Math.sin(y * 11 + z * 13); P.setXYZ(i, x * k * 1.18, y * k * 0.72, z * k); } s.computeVertexNormals(); return s; }), head);
+  r.head.position.set(0, 2.68, 0.02); r.head.castShadow = true; r.body.add(r.head);
+  r.bubs = [];
+  const rr = seeded(6613);
+  for (let i = 0; i < 9; i++) { const a = rr() * 6.28, b = sph(r.head, 0.05 + rr() * 0.05, Math.cos(a) * 0.36 * rr(), 0.22 + rr() * 0.08, Math.sin(a) * 0.3 * rr(), bub, 1, 1, 1, 8); b.userData.ph = rr() * 6; r.bubs.push(b); }
+  r.glow = ownSprite(glowTex, 0xff5a2a); r.glow.position.set(0, 2.7, 0.1); r.glow.scale.setScalar(1.7); g.add(r.glow);
+  r.mats.push(r.glow.material);
+}
+function docSync(e, r, t) {
+  r.body.rotation.z = Math.sin(t * 0.9 + e.wob) * 0.06; r.body.rotation.x = Math.sin(t * 0.7) * 0.04;
+  r.head.rotation.z = Math.sin(t * 1.3) * 0.12;
+  for (const b of r.bubs) { const k = (t * 1.6 + b.userData.ph) % 1; b.scale.setScalar(0.3 + k * 1.1); b.visible = k < 0.9; }
+  r.glow.material.opacity *= 0.35 + 0.12 * Math.sin(t * 6);
+}
+UPG.doctor6 = { build: docBuild, sync: docSync, view: { h: 3.2, d: 6.6, cy: 1.5 } };
+
+// ---------- 冷頭怪物（閻羅）：粉紅色、像駱馬的四腳獸，背上一點一點的斑；長長的紅脖子上一顆深紅色的頭，黑色的笑臉 ----------
+function cldPaintBody(c, w, h) {
+  const r = mottle6(c, w, h, '#c98a94', ['168,96,110', '226,170,176', '150,80,96', '236,196,196'], 6604, 420);
+  for (let i = 0; i < 150; i++) { const x = w * (0.2 + r() * 0.6), y = h * (0.1 + r() * 0.45); c.fillStyle = `rgba(110,52,60,${(0.3 + r() * 0.4).toFixed(2)})`; c.beginPath(); c.arc(x, y, 1.2 + r() * 2.2, 0, 7); c.fill(); }   // 背上的斑點
+  for (let i = 0; i < 700; i++) { const x = r() * w, y = r() * h; c.strokeStyle = `rgba(${r() < 0.5 ? '120,60,72' : '240,200,204'},${(0.12 + r() * 0.2).toFixed(2)})`; c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (r() - 0.5) * 3, y + 4 + r() * 7); c.stroke(); }   // 短短的毛
+}
+function cldPaintHead(c, w, h) {
+  mottle6(c, w, h, '#8c2030', ['150,40,50', '70,12,22', '190,70,76', '50,8,16'], 6605, 320);
+  const P = facePt6(w, h, 0.2, 0.42);
+  for (const s of [-1, 1]) { const [x, y] = P(s * 0.34, 0.2); c.fillStyle = '#060304'; c.beginPath(); c.ellipse(x, y, 9, 11, 0, 0, 7); c.fill(); c.fillStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.arc(x - 2, y - 3, 1.8, 0, 7); c.fill(); }
+  const [mx, my] = P(0, -0.28);
+  c.strokeStyle = '#060304'; c.lineWidth = 10; c.lineCap = 'round'; c.beginPath(); c.moveTo(mx - 50, my - 26); c.quadraticCurveTo(mx - 6, my + 40, mx + 56, my - 34); c.stroke();
+  c.lineWidth = 5; c.beginPath(); c.moveTo(mx - 50, my - 26); c.lineTo(mx - 60, my - 34); c.moveTo(mx + 56, my - 34); c.lineTo(mx + 66, my - 40); c.stroke();
+}
+function cldBuild(r, g) {
+  const fur = withDetail(ownLM('#ffffff', { map: tex6('cldBody', 512, 512, cldPaintBody), shade: 0.7, ...T6 }), 'fur', 4, 1);
+  const leg = withDetail(ownLM('#a8606e', { shade: 0.7, ...T6 }), 'fur', 5, 1), hoof = ownLM('#3a2228', { shade: 0.6, ...T6 });
+  const neck = withDetail(ownLM('#b23a48', { shade: 0.7, ...T6 }), 'fur', 4, 0.9);
+  const head = ownPhong('#ffffff', { map: tex6('cldHead', 1024, 512, cldPaintHead), specular: 0x401018, shininess: 24, shade: 0.65, ...T6 });
+  r.mats.push(fur, leg, hoof, neck, head);
+  r.body = new THREE.Group(); g.add(r.body);
+  // 身體：橫著的一顆長橢圓（頭朝 +z）
+  const torso = new THREE.Mesh(geo('cldTorso', () => { const s = new THREE.SphereGeometry(0.5, 30, 22); s.rotateX(Math.PI / 2); s.scale(0.92, 0.9, 1.75); return s; }), fur);
+  torso.position.set(0, 1.18, -0.35); torso.castShadow = true; r.body.add(torso);
+  sph(r.body, 0.16, 0, 1.3, -1.25, fur, 0.7, 1, 1.5, 10).rotation.x = -0.7;   // 短尾巴
+  r.legs = [];
+  for (const [sx, z] of [[-1, 0.3], [1, 0.3], [-1, -0.95], [1, -0.95]]) {
+    const L = limb6(r.body, 'cldLeg' + sx + z, [[sx * 0.26, 1.0, z], [sx * 0.28, 0.6, z + 0.05], [sx * 0.27, 0.3, z - 0.03], [sx * 0.27, 0.05, z]], [0.13, 0.085, 0.06, 0.055], leg, 8, 10);
+    sph(L.piv, 0.075, L.end[0], L.end[1], L.end[2] + 0.03, hoof, 1, 0.7, 1.3, 8);
+    r.legs.push(L.piv);
+  }
+  // 脖子和頭：脖子從肩膀往上、往前伸；頭上兩隻豎起來的小耳朵
+  r.neck = new THREE.Group(); r.neck.position.set(0, 1.42, 0.38); r.body.add(r.neck);
+  const nm = new THREE.Mesh(tubeGeo('cldNeck', [[0, -0.1, -0.05], [0, 0.4, 0.1], [0, 0.85, 0.16], [0, 1.22, 0.24]], [0.24, 0.17, 0.15, 0.14], 12, 14), neck); nm.castShadow = true; r.neck.add(nm);
+  r.head = new THREE.Mesh(geo('cldHead', () => { const s = new THREE.SphereGeometry(0.27, 28, 20); s.scale(0.95, 1.12, 1.05); return s; }), head);
+  r.head.position.set(0, 1.4, 0.3); r.head.castShadow = true; r.neck.add(r.head);
+  for (const s of [-1, 1]) { const ear = sph(r.neck, 0.07, s * 0.17, 1.68, 0.24, neck, 0.6, 1.6, 0.4, 8); ear.rotation.z = -s * 0.35; }
+  r.frost = ownSprite(glowTex, 0x9ad8ff); r.frost.position.set(0, 0.25, 0); r.frost.scale.set(4.5, 1.2, 1); g.add(r.frost); r.mats.push(r.frost.material);
+}
+function cldSync(e, r, t, p, dt) {
+  const walk = walkPh6(e, r, dt, 3), w = r.wph, ch = e.charge;
+  r.legs.forEach((L, i) => { L.rotation.x = Math.sin(w + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.45 * walk; });
+  r.body.position.y = Math.abs(Math.sin(w * 2)) * 0.03 * walk;
+  const low = ch ? (ch.wind > 0 ? 1 : 0.85) : 0;   // 要衝之前把頭低下來
+  r.neck.rotation.x += (low * 1.05 + Math.sin(t * 0.8) * 0.05 - r.neck.rotation.x) * Math.min(1, dt * 6);
+  r.head.rotation.z = Math.sin(t * 0.6 + e.wob) * 0.14;
+  if (ch) r.g.rotation.y = faceRot(e.face || 0);
+  r.frost.material.opacity *= 0.25 + 0.08 * Math.sin(t * 2);
+}
+UPG.cold6 = { build: cldBuild, sync: cldSync, view: { h: 3.0, d: 6.0, cy: 1.5 } };
+
+// ---------- 老師（域主）：設計師說「變成胖的」。圓滾滾的肚子把綠色長袖撐得緊緊的、藍色的褲子、兩隻手垂在身體兩邊；
+// 光頭上幾根亂翹的頭髮、黑眼圈的大眼睛、粗眉毛、一條長鼻子、紅嘴唇 ----------
+function tchPaintHead(c, w, h) {
+  const r = mottle6(c, w, h, '#c9a26e', ['168,128,84', '222,186,136', '140,100,66', '196,150,110'], 6606, 300);
+  const P = facePt6(w, h, 0.2, 0.42);
+  for (const s of [-1, 1]) {
+    const [x, y] = P(s * 0.3, 0.22);
+    const g = c.createRadialGradient(x, y, 6, x, y, 34); g.addColorStop(0, 'rgba(40,20,22,.95)'); g.addColorStop(1, 'rgba(60,30,30,0)'); c.fillStyle = g; c.beginPath(); c.arc(x, y, 34, 0, 7); c.fill();   // 黑眼圈
+    c.fillStyle = '#ece6da'; c.beginPath(); c.ellipse(x, y, 19, 15, 0, 0, 7); c.fill();
+    c.fillStyle = '#3a1410'; c.beginPath(); c.arc(x + s * 2, y + 1, 9, 0, 7); c.fill(); c.fillStyle = '#050303'; c.beginPath(); c.arc(x + s * 2, y + 1, 4.5, 0, 7); c.fill();
+    c.strokeStyle = 'rgba(150,30,30,.6)'; c.lineWidth = 0.8; for (let k = 0; k < 6; k++) { c.beginPath(); c.moveTo(x + (r() - 0.5) * 30, y + (r() - 0.5) * 22); c.lineTo(x + s * 2, y + 1); c.stroke(); }
+    c.strokeStyle = '#17100c'; c.lineWidth = 8; c.lineCap = 'round'; c.beginPath(); c.moveTo(x - s * 26, y - 30); c.lineTo(x + s * 20, y - 20); c.stroke();   // 往中間壓下來的粗眉毛
+  }
+  const [nx, ny] = P(0, 0.2);
+  c.strokeStyle = 'rgba(90,56,34,.9)'; c.lineWidth = 4; c.beginPath(); c.moveTo(nx, ny - 10); c.lineTo(nx - 3, ny + 64); c.lineTo(nx + 9, ny + 68); c.stroke();
+  const [mx, my] = P(0, -0.42);
+  c.fillStyle = '#b8201c'; c.beginPath(); c.ellipse(mx, my, 34, 10, 0, 0, 7); c.fill(); c.strokeStyle = '#5a0c0a'; c.lineWidth = 2; c.beginPath(); c.moveTo(mx - 34, my); c.quadraticCurveTo(mx, my + 5, mx + 34, my); c.stroke();
+  for (let i = 0; i < 26; i++) { c.fillStyle = `rgba(110,74,48,${(0.2 + r() * 0.3).toFixed(2)})`; c.beginPath(); c.arc(w * 0.25 + (r() - 0.5) * 220, h * 0.5 + (r() - 0.5) * 220, 1 + r() * 2.5, 0, 7); c.fill(); }   // 斑
+}
+function tchPaintShirt(c, w, h) {
+  const r = mottle6(c, w, h, '#a9bf52', ['130,150,60', '196,210,110', '110,128,50'], 6607, 200);
+  for (let x = 0; x < w; x += 6) { c.fillStyle = `rgba(70,84,30,${(0.08 + r() * 0.1).toFixed(2)})`; c.fillRect(x, 0, 2, h); }   // 直條的針織紋
+  for (let i = 0; i < 26; i++) { const x = r() * w, y = h * (0.3 + r() * 0.7), q = 6 + r() * 20, g = c.createRadialGradient(x, y, 0, x, y, q); g.addColorStop(0, `rgba(70,60,30,${(0.2 + r() * 0.25).toFixed(2)})`); g.addColorStop(1, 'rgba(70,60,30,0)'); c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2); }   // 污漬
+}
+function tchBuild(r, g) {
+  const skin = withDetail(ownLM('#c9a26e', { shade: 0.7, ...T6 }), 'skin', 5, 1);
+  const headM = withDetail(ownLM('#ffffff', { map: tex6('tchHead', 1024, 512, tchPaintHead), shade: 0.7, ...T6 }), 'skin', 4, 0.7);
+  const shirt = withDetail(ownLM('#ffffff', { map: tex6('tchShirt', 256, 256, tchPaintShirt), shade: 0.7, ...T6 }), 'cotton', 4, 1);
+  const sleeve = withDetail(ownLM('#a9bf52', { shade: 0.7, ...T6 }), 'cotton', 5, 1), pants = withDetail(ownLM('#3552a0', { shade: 0.7, ...T6 }), 'cotton', 5, 1);
+  const shoe = ownLM('#b89a5c', { shade: 0.6, ...T6 }), hairM = ownLM('#15100c', { shade: 0.4, ...T6 });
+  r.mats.push(skin, headM, shirt, sleeve, pants, shoe, hairM);
+  r.body = new THREE.Group(); g.add(r.body);
+  // 身體：大肚子（往前凸）、窄一點的胸口和肩膀
+  r.torso = new THREE.Mesh(loftGeo('tchTorso', [
+    { y: 0.86, w: 0.4, d: 0.34 }, { y: 1.0, w: 0.5, d: 0.44, z: 0.04 }, { y: 1.2, w: 0.56, f: 0.6, b: 0.4, z: 0.04 }, { y: 1.4, w: 0.52, f: 0.52, b: 0.36, z: 0.03 },
+    { y: 1.58, w: 0.44, d: 0.34 }, { y: 1.72, w: 0.4, d: 0.27 }, { y: 1.8, w: 0.2, d: 0.17 },
+  ], { seg: 28, sub: 4, capA: 0.1, capB: 0.04 }), shirt);
+  r.torso.castShadow = true; r.body.add(r.torso);
+  cyl(r.body, 0.1, 0.12, 0.12, 0, 1.78, 0.01, skin, 12);
+  // 頭：下巴寬寬的光頭，頭頂幾根亂翹的頭髮
+  r.head = new THREE.Group(); r.head.position.set(0, 2.08, 0.03); r.body.add(r.head);
+  const hm = new THREE.Mesh(geo('tchHead', () => { const s = new THREE.SphereGeometry(0.26, 30, 22); const P = s.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), jaw = y < 0 ? 1 + 0.1 * (-y / 0.26) : 1; P.setXYZ(i, x * jaw, y * 1.22, z * 1.02); } s.computeVertexNormals(); return s; }), headM);
+  hm.castShadow = true; r.head.add(hm);
+  for (const s of [-1, 1]) sph(r.head, 0.06, s * 0.27, -0.02, -0.02, skin, 0.5, 1.2, 0.9, 8);   // 耳朵
+  const rr = seeded(6616);
+  for (let i = 0; i < 9; i++) { const a = rr() * 6.28, q = rr() * 0.16, x = Math.cos(a) * q, z = Math.sin(a) * q - 0.02; r.head.add(new THREE.Mesh(tubeGeo('tchHair' + i, [[x, 0.3, z], [x + (rr() - 0.5) * 0.14, 0.38, z + (rr() - 0.5) * 0.12], [x + (rr() - 0.5) * 0.3, 0.42 + rr() * 0.1, z + (rr() - 0.5) * 0.26]], [0.006, 0.005, 0.003], 4, 6), hairM)); }
+  // 手臂：綠色的袖子、粗粗的手垂到大腿
+  r.arms = [];
+  for (const s of [-1, 1]) {
+    const A = limb6(r.body, 'tchArm' + s, [[s * 0.44, 1.68, 0], [s * 0.6, 1.36, 0.02], [s * 0.66, 1.02, 0.06], [s * 0.66, 0.84, 0.08]], [0.115, 0.1, 0.085, 0.07], sleeve, 10, 12);
+    sph(A.piv, 0.085, A.end[0], A.end[1] - 0.09, A.end[2], skin, 0.85, 1.25, 0.6, 10);
+    for (let i = 0; i < 4; i++) cyl(A.piv, 0.016, 0.012, 0.12, A.end[0] - 0.045 + i * 0.03, A.end[1] - 0.3, A.end[2], skin, 5);
+    r.arms.push(A.piv);
+  }
+  // 腿：短短粗粗的藍褲子、土黃色的鞋
+  r.legs = [];
+  for (const s of [-1, 1]) {
+    const L = limb6(r.body, 'tchLeg' + s, [[s * 0.2, 0.92, 0], [s * 0.21, 0.56, 0.01], [s * 0.2, 0.2, 0], [s * 0.2, 0.08, 0]], [0.2, 0.15, 0.115, 0.1], pants, 10, 10);
+    sph(L.piv, 0.11, L.end[0], L.end[1] - 0.03, L.end[2] + 0.08, shoe, 0.95, 0.6, 1.75, 10);
+    r.legs.push(L.piv);
+  }
+}
+function tchSync(e, r, t, p, dt) {
+  const walk = walkPh6(e, r, dt, 3.0), w = r.wph;
+  r.g.rotation.y = faceRot(e.face ?? Math.atan2(G.p.y - e.y, G.p.x - e.x));
+  r.legs[0].rotation.x = Math.sin(w) * 0.42 * walk; r.legs[1].rotation.x = -Math.sin(w) * 0.42 * walk;
+  const slap = e.cd > 1.7 ? (e.cd - 1.7) / 0.5 : 0;
+  r.arms[0].rotation.x = -Math.sin(w) * 0.25 * walk; r.arms[1].rotation.x = Math.sin(w) * 0.25 * walk - slap * 1.9;
+  r.body.position.y = Math.abs(Math.sin(w)) * 0.035 * walk;
+  r.body.rotation.z = Math.sin(w) * 0.05 * walk;   // 胖胖的，走起來左右晃
+  // 用聽的：頭歪著、慢慢轉來轉去；聽到你的時候轉過來
+  const hy = (e.alert || 0) > 0.3 ? clamp(wrapA(Math.atan2(p.x - e.x, p.y - e.y) - r.g.rotation.y), -1.2, 1.2) : Math.sin(t * 0.6 + e.wob) * 0.7;
+  r.head.rotation.y += (hy - r.head.rotation.y) * Math.min(1, dt * 2);
+  r.head.rotation.z = 0.16 + Math.sin(t * 0.9) * 0.05;
+}
+UPG.teacher6 = { build: tchBuild, sync: tchSync, view: { h: 2.5, d: 4.8, cy: 1.2 } };
+
+// ---------- 實驗體 M-6（域主）：設計師說「長出尖牙、變得更細長」。又黑又瘦的身體、長手長腳，駝著背；
+// 一張佔了半個頭的大嘴和上下兩排又長又亂的尖牙，兩顆白點一樣的小眼睛，兩片破破爛爛的耳朵；灰白的長手指；腰上一塊紅色的破布 ----------
+function m6PaintSkin(c, w, h) {
+  const r = mottle6(c, w, h, '#1f1d1e', ['8,8,9', '52,48,50', '30,26,28', '70,64,66'], 6608, 420);
+  for (let i = 0; i < 900; i++) { const x = r() * w, y = r() * h; c.strokeStyle = `rgba(${r() < 0.6 ? '6,6,6' : '80,76,78'},${(0.2 + r() * 0.3).toFixed(2)})`; c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (r() - 0.5) * 3, y + 5 + r() * 9); c.stroke(); }   // 短短硬硬的毛
+}
+function m6PaintHead(c, w, h) {
+  const r = mottle6(c, w, h, '#1c1a1b', ['6,6,7', '48,44,46', '28,24,26'], 6609, 320);
+  const P = facePt6(w, h, 0.2, 0.42);
+  for (const s of [-1, 1]) { const [x, y] = P(s * 0.3, 0.52); c.fillStyle = '#040404'; c.beginPath(); c.ellipse(x, y, 20, 13, s * 0.3, 0, 7); c.fill(); c.fillStyle = '#f2f0e8'; c.beginPath(); c.arc(x + s * 3, y + 1, 4.2, 0, 7); c.fill(); }
+  // 嘴：從這邊的臉頰裂到那邊的臉頰，裡面是暗紅色的肉
+  const [mx, my] = P(0, -0.12), mw = 112, mh = 96;
+  c.fillStyle = '#2a0808'; c.beginPath(); c.moveTo(mx - mw, my - mh * 0.55); c.quadraticCurveTo(mx, my - mh * 0.2, mx + mw, my - mh * 0.55); c.quadraticCurveTo(mx + mw * 0.8, my + mh * 0.9, mx, my + mh); c.quadraticCurveTo(mx - mw * 0.8, my + mh * 0.9, mx - mw, my - mh * 0.55); c.fill();
+  c.strokeStyle = '#5a1414'; c.lineWidth = 4; c.stroke();
+  for (let i = 0; i < 80; i++) { c.fillStyle = `rgba(${90 + r() * 60 | 0},16,16,${(0.2 + r() * 0.3).toFixed(2)})`; c.beginPath(); c.arc(mx + (r() - 0.5) * mw * 1.5, my + (r() - 0.2) * mh, 2 + r() * 5, 0, 7); c.fill(); }
+}
+function m6Build(r, g) {
+  const skin = withDetail(ownPhong('#ffffff', { map: tex6('m6Skin', 512, 512, m6PaintSkin), specular: 0x242224, shininess: 20, shade: 0.75, ...T6 }), 'fur', 5, 0.9);
+  const headM = withDetail(ownPhong('#ffffff', { map: tex6('m6Head', 1024, 512, m6PaintHead), specular: 0x242224, shininess: 20, shade: 0.75, ...T6 }), 'fur', 4, 0.6);
+  const hand = withDetail(ownLM('#b4aea6', { shade: 0.7, ...T6 }), 'skin', 6, 1), claw = ownPhong('#1a1414', { specular: 0x555050, shininess: 50, shade: 0.6, ...T6 });
+  const tooth = withDetail(ownPhong('#e2d9bf', { specular: 0x66604c, shininess: 46, shade: 0.7, ...T6 }), 'bone', 8, 0.7);
+  const rag = withDetail(ownLM('#a52a20', { side: THREE.DoubleSide, shade: 0.6, ...T6 }), 'rag', 3, 1.2);
+  r.mats.push(skin, headM, hand, claw, tooth, rag);
+  r.body = new THREE.Group(); g.add(r.body);
+  r.lean = new THREE.Group(); r.lean.position.y = 1.18; r.lean.rotation.x = 0.22; r.body.add(r.lean);   // 腰以上往前駝
+  // 身體：細細的腰、一根一根凸出來的肋骨、聳起來的肩膀
+  const torso = new THREE.Mesh(loftGeo('m6Torso', [
+    { y: -0.1, w: 0.17, d: 0.13 }, { y: 0.12, w: 0.13, d: 0.11 }, { y: 0.36, w: 0.2, d: 0.15, wv: 0.006 }, { y: 0.6, w: 0.26, d: 0.18, wv: 0.008 },
+    { y: 0.8, w: 0.31, d: 0.17 }, { y: 0.92, w: 0.2, d: 0.13 }, { y: 1.0, w: 0.08, d: 0.08 }, { y: 1.12, w: 0.075, d: 0.075 },
+  ], { seg: 22, sub: 4, capA: 0.06 }), skin);
+  torso.castShadow = true; r.lean.add(torso);
+  // 腰上那塊紅色的破布：一圈參差不齊的布條
+  for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, L = 0.26 + (i * 37 % 5) * 0.05, m = box(r.lean, -0.07, 0.07, -L, 0, -0.006, 0.006, rag, false); m.position.set(Math.sin(a) * 0.19, -0.04 - L / 2, Math.cos(a) * 0.15); m.rotation.y = a; m.rotation.x = 0.12; }
+  cyl(r.lean, 0.19, 0.17, 0.1, 0, -0.1, 0, rag, 12);
+  // 頭：扁扁寬寬的，嘴佔了下半張臉；牙是一顆一顆真的尖牙
+  r.head = new THREE.Group(); r.head.position.set(0, 1.36, 0.06); r.lean.add(r.head);
+  const hm = new THREE.Mesh(geo('m6Head', () => { const s = new THREE.SphereGeometry(0.3, 32, 24); s.scale(1.12, 0.98, 0.95); return s; }), headM);
+  hm.castShadow = true; r.head.add(hm);
+  const rr = seeded(6626);
+  for (const up of [1, -1]) for (let i = 0; i < 12; i++) {
+    const u = -0.85 + 1.7 * (i + 0.5) / 12, ang = u * 1.05, y = up > 0 ? -0.02 - Math.cos(u * 1.4) * 0.02 : -0.26 + Math.abs(u) * 0.1, rad = up > 0 ? 0.31 : 0.26 + Math.abs(u) * 0.04;
+    const L = (0.07 + rr() * 0.07) * (1 - 0.35 * Math.abs(u));
+    const t = new THREE.Mesh(geo('m6Tooth', () => new THREE.ConeGeometry(0.02, 1, 6).translate(0, -0.5, 0)), tooth);
+    t.scale.set(1 + rr() * 0.5, L, 0.8); t.position.set(Math.sin(ang) * rad * 1.08, y, Math.cos(ang) * rad * 0.93); t.rotation.set(up > 0 ? 0.12 : Math.PI - 0.12, 0, (rr() - 0.5) * 0.3);
+    r.head.add(t);
+  }
+  // 耳朵：兩片薄薄的、邊緣被咬得破破爛爛的皮，往外斜斜地豎著
+  const earG = geo('m6Ear', () => { const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(0.1, 0.02); sh.lineTo(0.17, 0.16); sh.lineTo(0.12, 0.2); sh.lineTo(0.15, 0.3); sh.lineTo(0.07, 0.27); sh.lineTo(0.05, 0.36); sh.lineTo(-0.02, 0.24); sh.lineTo(-0.07, 0.28); sh.lineTo(-0.06, 0.12); sh.closePath(); const s = new THREE.ShapeGeometry(sh); s.computeVertexNormals(); return s; });
+  const earM = withDetail(ownLM('#201c1d', { side: THREE.DoubleSide, shade: 0.6, ...T6 }), 'rag', 6, 1); r.mats.push(earM);
+  for (const s of [-1, 1]) { const ear = new THREE.Mesh(earG, earM); ear.position.set(s * 0.22, 0.2, -0.04); ear.rotation.set(-0.15, s * 0.5, -s * 0.55); ear.scale.x = s; r.head.add(ear); }
+  // 手臂：又細又長，垂到膝蓋；灰白的大手、四根長手指和黑爪
+  r.arms = [];
+  for (const s of [-1, 1]) {
+    const A = limb6(r.lean, 'm6Arm' + s, [[s * 0.3, 0.84, 0], [s * 0.4, 0.44, 0.02], [s * 0.42, 0.0, 0.1], [s * 0.4, -0.4, 0.22]], [0.07, 0.05, 0.04, 0.035], skin, 8, 14);
+    sph(A.piv, 0.075, A.end[0], A.end[1] - 0.07, A.end[2], hand, 0.9, 1.3, 0.5, 10);
+    for (let i = 0; i < 4; i++) {
+      const fx = A.end[0] - 0.05 + i * 0.033, L = 0.2 - Math.abs(i - 1.5) * 0.025;
+      const fg = new THREE.Mesh(tubeGeo('m6F' + i, [[0, 0, 0], [0, -L * 0.5, 0.03], [0, -L, 0.08]], [0.016, 0.013, 0.008], 5, 6), hand); fg.position.set(fx, A.end[1] - 0.15, A.end[2]); A.piv.add(fg);
+      const cl = sph(A.piv, 0.009, fx, A.end[1] - 0.17 - L, A.end[2] + 0.1, claw, 0.8, 2.6, 0.8, 6); cl.rotation.x = -0.5;
+    }
+    r.arms.push(A.piv);
+  }
+  r.legs = [];
+  for (const s of [-1, 1]) {
+    const L = limb6(r.body, 'm6Leg' + s, [[s * 0.11, 1.12, 0], [s * 0.15, 0.72, 0.1], [s * 0.15, 0.4, -0.04], [s * 0.16, 0.07, 0.02]], [0.085, 0.06, 0.045, 0.04], skin, 8, 14);
+    sph(L.piv, 0.07, L.end[0], L.end[1] - 0.03, L.end[2] + 0.1, skin, 0.8, 0.5, 2.2, 8);
+    r.legs.push(L.piv);
+  }
+}
+function m6Sync(e, r, t, p, dt) {
+  const walk = walkPh6(e, r, dt, 3.6), w = r.wph, L = e.leap, wind = L && L.wind > 0 ? 1 : 0, land = e.landT > 0 ? e.landT / 0.5 : 0;
+  r.legs[0].rotation.x = Math.sin(w) * 0.6 * walk - wind * 0.7; r.legs[1].rotation.x = -Math.sin(w) * 0.6 * walk - wind * 0.7;
+  r.arms[0].rotation.x = -Math.sin(w) * 0.4 * walk; r.arms[1].rotation.x = Math.sin(w) * 0.4 * walk;
+  if (L) { r.arms[0].rotation.x = r.arms[1].rotation.x = -2.5; }
+  r.lean.rotation.x = 0.22 + wind * 0.5 + land * 0.3 + Math.sin(t * 1.1) * 0.03;
+  r.body.position.y = Math.abs(Math.sin(w)) * 0.04 * walk - wind * 0.35 - land * 0.15;
+  r.g.position.y = floorH(e.x, e.y) + (e.z || 0);   // 撲過來的時候在半空中（world4.js 的 leap4）
+  r.head.rotation.z = Math.sin(t * 5 + e.wob) * 0.05 + Math.sin(t * 0.7) * 0.18;   // 頭一抽一抽地歪
+  r.head.rotation.x = L ? -0.4 : 0;
+}
+UPG.m6 = { build: m6Build, sync: m6Sync, view: { h: 3.3, d: 6.0, cy: 1.6 } };
+
+// ---------- 黑化布偶（主宰，大魔王）：設計師說「變成細長的」。2.7 公尺高、細細長長的紫色舊布偶裝，絨毛一塊一塊地禿了；
+// 兩片長長的布耳朵垂在頭的兩邊；白色的臉、兩個流著血的黑眼窩、張到最大的黑嘴；肚子上縫著一塊發黃的補丁，棉花從縫線跑出來 ----------
+function plsPaintFur(c, w, h) {
+  const r = mottle6(c, w, h, '#6a3f96', ['84,48,124', '128,88,170', '56,30,86', '150,110,186'], 6610, 380);
+  for (let i = 0; i < 1400; i++) { const x = r() * w, y = r() * h; c.strokeStyle = `rgba(${r() < 0.5 ? '40,20,66' : '170,130,206'},${(0.15 + r() * 0.25).toFixed(2)})`; c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (r() - 0.5) * 4, y + 3 + r() * 6); c.stroke(); }
+  for (let i = 0; i < 18; i++) { const x = r() * w, y = r() * h, q = 8 + r() * 20, g = c.createRadialGradient(x, y, 0, x, y, q); g.addColorStop(0, `rgba(40,30,44,${(0.3 + r() * 0.3).toFixed(2)})`); g.addColorStop(1, 'rgba(40,30,44,0)'); c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2); }   // 禿掉、髒掉的地方
+}
+function plsPaintHead(c, w, h) {
+  plsPaintFur(c, w, h);
+  const r = seeded(6611), P = facePt6(w, h, 0.2, 0.42);
+  // 臉：一塊橢圓的白布（發黃、有裂紋）
+  const [fx, fy] = P(0, 0.02);
+  c.fillStyle = '#d9d2c4'; c.beginPath(); c.ellipse(fx, fy, 104, 132, 0, 0, 7); c.fill();
+  for (let i = 0; i < 90; i++) { const a = r() * 6.28, q = r(); c.fillStyle = `rgba(${r() < 0.5 ? '150,136,110' : '236,230,220'},${(0.12 + r() * 0.2).toFixed(2)})`; c.beginPath(); c.arc(fx + Math.cos(a) * q * 98, fy + Math.sin(a) * q * 124, 3 + r() * 10, 0, 7); c.fill(); }
+  c.strokeStyle = 'rgba(70,50,40,.55)'; c.lineWidth = 1; for (let i = 0; i < 14; i++) { let x = fx + (r() - 0.5) * 170, y = fy + (r() - 0.5) * 220; c.beginPath(); c.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (r() - 0.5) * 22; y += (r() - 0.5) * 22; c.lineTo(x, y); } c.stroke(); }
+  // 眼窩：兩個黑洞，洞底一顆小小的眼睛；血從眼窩一直流到下巴
+  for (const s of [-1, 1]) {
+    const [x, y] = P(s * 0.27, 0.3);
+    c.fillStyle = '#050405'; c.beginPath(); c.ellipse(x, y, 30, 36, 0, 0, 7); c.fill();
+    c.fillStyle = '#6a6462'; c.beginPath(); c.arc(x, y + 8, 6, 0, 7); c.fill(); c.fillStyle = '#060404'; c.beginPath(); c.arc(x, y + 8, 2.6, 0, 7); c.fill();
+    for (let k = 0; k < 3; k++) { let bx = x - 12 + k * 12, by = y + 30; c.strokeStyle = `rgba(${120 + r() * 40 | 0},10,10,.9)`; c.lineWidth = 3 + r() * 3; c.lineCap = 'round'; c.beginPath(); c.moveTo(bx, by); const L = 60 + r() * 110; for (let q = 0; q < 6; q++) { bx += (r() - 0.5) * 5; by += L / 6; c.lineTo(bx, by); } c.stroke(); }
+  }
+  // 嘴：張到最大的黑洞（在尖叫）
+  const [mx, my] = P(0, -0.36);
+  const g = c.createRadialGradient(mx, my, 6, mx, my, 54); g.addColorStop(0, '#000'); g.addColorStop(0.8, '#0a0406'); g.addColorStop(1, '#2a1014');
+  c.fillStyle = g; c.beginPath(); c.ellipse(mx, my, 40, 54, 0, 0, 7); c.fill();
+  c.strokeStyle = '#3a1418'; c.lineWidth = 4; c.stroke();
+}
+function plsBuild(r, g) {
+  const fur = withDetail(ownLM('#ffffff', { map: tex6('plsFur', 512, 512, plsPaintFur), shade: 0.7, ...T6 }), 'fur', 4, 1.2);
+  const headM = withDetail(ownLM('#ffffff', { map: tex6('plsHead', 1024, 512, plsPaintHead), shade: 0.7, ...T6 }), 'cotton', 4, 0.5);
+  const patch = withDetail(ownLM('#c9b98a', { shade: 0.6, ...T6 }), 'rag', 5, 1.2), stuff = ownLM('#e8e2d4', { shade: 0.5, ...T6 }), thread = ownLM('#241a1c', { ...T6 });
+  r.mats.push(fur, headM, patch, stuff, thread);
+  r.body = new THREE.Group(); g.add(r.body);
+  r.torso = new THREE.Mesh(loftGeo('plsTorso', [
+    { y: 1.18, w: 0.2, d: 0.17 }, { y: 1.4, w: 0.24, d: 0.2, z: 0.01 }, { y: 1.7, w: 0.25, d: 0.2, z: 0.02 }, { y: 1.95, w: 0.23, d: 0.18 },
+    { y: 2.12, w: 0.27, d: 0.17 }, { y: 2.22, w: 0.16, d: 0.13 }, { y: 2.3, w: 0.1, d: 0.1 },
+  ], { seg: 24, sub: 4, capA: 0.1 }), fur);
+  r.torso.castShadow = true; r.body.add(r.torso);
+  // 肚子上的補丁：一塊發黃的布、一圈黑線、角落跑出來的棉花
+  const pt = box(r.body, -0.12, 0.12, 1.5, 1.78, 0.19, 0.2, patch, false); pt.rotation.z = 0.08; pt.rotation.x = -0.03;
+  for (let i = 0; i < 10; i++) { const u = i / 10, side = Math.floor(u * 4), k = (u * 4) % 1, x = side === 0 ? -0.12 + k * 0.24 : side === 1 ? 0.12 : side === 2 ? 0.12 - k * 0.24 : -0.12, y = side === 0 ? 1.78 : side === 1 ? 1.78 - k * 0.28 : side === 2 ? 1.5 : 1.5 + k * 0.28; box(r.body, x - 0.012, x + 0.012, y - 0.003, y + 0.003, 0.2, 0.207, thread, false).rotation.z = side % 2 ? 0 : 1.2; }
+  sph(r.body, 0.045, 0.12, 1.5, 0.2, stuff, 1.2, 0.8, 0.7, 8); sph(r.body, 0.03, 0.15, 1.46, 0.19, stuff, 1, 1, 0.7, 6);
+  // 頭：比身體大的圓頭，兩片長長的布耳朵從頭頂兩邊垂下來
+  r.head = new THREE.Group(); r.head.position.set(0, 2.62, 0.02); r.body.add(r.head);
+  const hm = new THREE.Mesh(geo('plsHead', () => { const s = new THREE.SphereGeometry(0.33, 34, 26); s.scale(0.98, 1.16, 0.96); return s; }), headM);
+  hm.castShadow = true; r.head.add(hm);
+  r.ears = [];
+  for (const s of [-1, 1]) {
+    const piv = new THREE.Group(); piv.position.set(s * 0.26, 0.26, -0.02); r.head.add(piv);
+    const ear = new THREE.Mesh(tubeGeo('plsEar', [[0, 0, 0], [0.1, -0.08, 0], [0.16, -0.36, 0.01], [0.15, -0.7, 0.03], [0.13, -0.84, 0.04]], [0.07, 0.085, 0.1, 0.085, 0.03], 8, 14), fur);
+    ear.scale.set(s, 1, 0.45); ear.castShadow = true; piv.add(ear);
+    r.ears.push(piv);
+  }
+  // 手臂和腿：細細長長，手是圓圓的布手套
+  r.arms = [];
+  for (const s of [-1, 1]) {
+    const A = limb6(r.body, 'plsArm' + s, [[s * 0.27, 2.12, 0], [s * 0.36, 1.74, 0.02], [s * 0.38, 1.3, 0.05], [s * 0.37, 0.92, 0.08]], [0.09, 0.07, 0.062, 0.06], fur, 10, 14);
+    sph(A.piv, 0.095, A.end[0], A.end[1] - 0.07, A.end[2], fur, 0.9, 1.2, 0.8, 10);
+    r.arms.push(A.piv);
+  }
+  r.legs = [];
+  for (const s of [-1, 1]) {
+    const L = limb6(r.body, 'plsLeg' + s, [[s * 0.11, 1.24, 0], [s * 0.12, 0.84, 0.02], [s * 0.12, 0.42, 0], [s * 0.12, 0.1, 0]], [0.115, 0.09, 0.078, 0.075], fur, 10, 14);
+    sph(L.piv, 0.1, L.end[0], L.end[1] - 0.04, L.end[2] + 0.06, fur, 1, 0.7, 1.6, 10);
+    r.legs.push(L.piv);
+  }
+}
+function plsSync(e, r, t, p, dt) {
+  const walk = walkPh6(e, r, dt, 2.2), w = r.wph, hug = G.w6 && G.w6.hug === e, still = e.seen || e.flashed > 0;
+  r.legs[0].rotation.x = Math.sin(w) * 0.5 * walk; r.legs[1].rotation.x = -Math.sin(w) * 0.5 * walk;
+  // 手：你看著牠的時候垂著；沒看著、衝過來的時候往前伸；抱住你的時候合起來
+  const reach = hug ? 1.5 : still ? 0 : clamp(walk, 0, 1) * 1.25;
+  for (let i = 0; i < 2; i++) { const s = i ? 1 : -1; r.arms[i].rotation.x += (-reach - r.arms[i].rotation.x) * Math.min(1, dt * 6); r.arms[i].rotation.z = hug ? -s * 0.3 : 0; }
+  r.body.position.y = still ? 0 : Math.abs(Math.sin(w)) * 0.03 * walk;
+  r.head.rotation.z = still ? 0.34 : Math.sin(t * 7) * 0.08;   // 被看著：頭歪著一動也不動
+  r.head.rotation.x = still ? 0 : 0.12;
+  r.ears.forEach((ear, i) => { ear.rotation.z = (i ? -1 : 1) * (still ? 0 : Math.sin(t * 6 + i) * 0.12 * walk); ear.rotation.x = still ? 0 : -0.3 * clamp(walk, 0, 1); });
+}
+UPG.plush6 = { build: plsBuild, sync: plsSync, view: { h: 3.3, d: 6.2, cy: 1.6 } };
+
+// ---------- 人形模特兒商人（設計圖：商人是 102627.jpg 的人形模特兒）：亮亮的塑膠皮膚、一體成形的金色短髮、粉紅碎花的旗袍，
+// 一隻手微微抬著；站在一個圓鐵盤上。白天頭會慢慢跟著你轉，晚上也是（它不做生意，只是看著你） ----------
+function mnqPaintDress(c, w, h) {
+  const r = mottle6(c, w, h, '#e0688c', ['236,120,150', '200,70,110', '244,150,170'], 6630, 160);
+  for (let i = 0; i < 150; i++) {   // 碎花：小小的五瓣花和葉子
+    const x = r() * w, y = r() * h, s = 3 + r() * 5, col = r() < 0.5 ? '#fbe4ea' : r() < 0.5 ? '#f6c84a' : '#c8306a';
+    c.fillStyle = col; for (let k = 0; k < 5; k++) { c.beginPath(); c.arc(x + Math.cos(k * 1.257) * s, y + Math.sin(k * 1.257) * s, s * 0.62, 0, 7); c.fill(); }
+    c.fillStyle = '#f2b23a'; c.beginPath(); c.arc(x, y, s * 0.4, 0, 7); c.fill();
+    if (r() < 0.5) { c.fillStyle = '#5a8a52'; c.beginPath(); c.ellipse(x + s * 1.8, y + s, s * 0.9, s * 0.4, 0.6, 0, 7); c.fill(); }
+  }
+}
+function mnqPaintHead(c, w, h) {
+  mottle6(c, w, h, '#e8c8a8', ['240,214,188', '220,182,150'], 6631, 80);
+  const P = facePt6(w, h, 0.2, 0.42);
+  // 金色的頭髮（畫上去的、有一點光澤）：頭頂和後面全部，前面到額頭
+  c.fillStyle = '#c9a050'; c.fillRect(0, 0, w, h * 0.3); c.fillRect(w * 0.5, 0, w * 0.5, h * 0.78);
+  c.beginPath(); c.ellipse(w * 0.25, h * 0.22, w * 0.3, h * 0.17, 0, 0, 7); c.fill();
+  const r = seeded(6632);
+  for (let i = 0; i < 260; i++) { const x = r() * w, y = r() * h * 0.8; if (x < w * 0.5 && y > h * 0.36) continue; c.strokeStyle = `rgba(${r() < 0.5 ? '240,212,130' : '140,104,44'},.4)`; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + 8, y + 12, x + (r() - 0.5) * 10, y + 26); c.stroke(); }
+  for (const s of [-1, 1]) {
+    const [x, y] = P(s * 0.3, 0.16);
+    c.fillStyle = '#f4f0ea'; c.beginPath(); c.ellipse(x, y, 17, 9, 0, 0, 7); c.fill();
+    c.fillStyle = '#3a5a78'; c.beginPath(); c.arc(x, y, 8, 0, 7); c.fill(); c.fillStyle = '#0a0a0c'; c.beginPath(); c.arc(x, y, 3.6, 0, 7); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.8)'; c.beginPath(); c.arc(x - 2.5, y - 2.5, 1.8, 0, 7); c.fill();
+    c.strokeStyle = '#2a1c14'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(x - 18, y - 2); c.quadraticCurveTo(x, y - 13, x + 18, y - 3); c.stroke();
+    c.strokeStyle = '#8a6a3a'; c.lineWidth = 3; c.beginPath(); c.moveTo(x - 20, y - 22); c.quadraticCurveTo(x, y - 30, x + 20, y - 23); c.stroke();
+  }
+  const [mx, my] = P(0, -0.42);
+  c.fillStyle = '#c0384a'; c.beginPath(); c.ellipse(mx, my, 20, 7, 0, 0, 7); c.fill(); c.strokeStyle = '#7a1c2a'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(mx - 20, my); c.lineTo(mx + 20, my); c.stroke();
+  c.fillStyle = 'rgba(230,130,130,.3)'; for (const s of [-1, 1]) { const [x, y] = P(s * 0.5, -0.12); c.beginPath(); c.arc(x, y, 22, 0, 7); c.fill(); }
+}
+function buildMannequin6() {
+  const g = new THREE.Group(); scene.add(g);
+  const plastic = ownPhong('#e8c8a8', { specular: 0xfff0e0, shininess: 70, shade: 0.5 });
+  const headM = ownPhong('#ffffff', { map: tex6('mnqHead', 1024, 512, mnqPaintHead), specular: 0xfff0e0, shininess: 70, shade: 0.5 });
+  const dress = withDetail(ownPhong('#ffffff', { map: tex6('mnqDress', 256, 512, mnqPaintDress), specular: 0x664450, shininess: 26, shade: 0.55 }), 'cotton', 5, 0.8);
+  const steel = lm('#7a7e84');
+  cyl(g, 0.3, 0.32, 0.03, 0, 0, 0, steel, 20); cyl(g, 0.015, 0.015, 0.9, 0, 0.03, -0.1, steel, 6);
+  // 旗袍：合身、到小腿，右邊開衩；立領、短袖
+  const body = new THREE.Mesh(loftGeo('mnqBody', [
+    { y: 0.42, w: 0.17, d: 0.12 }, { y: 0.7, w: 0.19, d: 0.13 }, { y: 0.98, w: 0.215, d: 0.15 }, { y: 1.12, w: 0.17, d: 0.12 },
+    { y: 1.3, w: 0.2, f: 0.165, b: 0.12 }, { y: 1.42, w: 0.215, d: 0.12 }, { y: 1.5, w: 0.09, d: 0.075 }, { y: 1.56, w: 0.07, d: 0.065 },
+  ], { seg: 26, sub: 4 }), dress);
+  body.castShadow = true; g.add(body);
+  for (const s of [-1, 1]) { const lg = limb6(g, 'mnqLeg' + s, [[s * 0.08, 0.5, 0], [s * 0.085, 0.3, 0.01], [s * 0.08, 0.1, 0]], [0.06, 0.045, 0.035], plastic, 8, 8); sph(lg.piv, 0.045, lg.end[0], lg.end[1] - 0.05, lg.end[2] + 0.05, plastic, 0.9, 0.7, 2, 8); }
+  cyl(g, 0.045, 0.05, 0.1, 0, 1.56, 0, plastic, 10);
+  const head = new THREE.Group(); head.position.set(0, 1.76, 0.01); g.add(head);
+  const hm = new THREE.Mesh(geo('mnqHead', () => { const s = new THREE.SphereGeometry(0.12, 30, 22); s.scale(0.92, 1.2, 1); return s; }), headM); hm.castShadow = true; head.add(hm);
+  const hairM = ownPhong('#c9a050', { specular: 0xfff0c0, shininess: 60, shade: 0.5 });
+  const hair = new THREE.Mesh(geo('mnqHair', () => { const s = new THREE.SphereGeometry(0.127, 28, 16, 0, Math.PI * 2, 0, 1.75); s.scale(0.97, 1.2, 1.06); s.rotateX(-0.62); return s; }), hairM); hair.position.set(0, 0.012, -0.012); head.add(hair);
+  for (const s of [-1, 1]) sph(head, 0.05, s * 0.095, -0.04, -0.03, hairM, 0.7, 1.9, 1.3, 10);   // 兩邊到下巴的鬢髮
+  // 手臂：短袖底下是塑膠的手臂，左手垂著、右手手肘彎著往前抬（像在招呼客人），關節的接縫看得到
+  const arms = [];
+  for (const s of [-1, 1]) {
+    const up = s > 0;
+    const A = limb6(g, 'mnqArm' + s, up ? [[s * 0.22, 1.4, 0], [s * 0.27, 1.14, 0.02], [s * 0.3, 1.02, 0.14], [s * 0.29, 1.06, 0.36]] : [[s * 0.22, 1.4, 0], [s * 0.26, 1.14, 0.01], [s * 0.27, 0.9, 0.03], [s * 0.26, 0.72, 0.06]], [0.045, 0.038, 0.032, 0.027], plastic, 8, 12);
+    sph(A.piv, 0.035, A.end[0], A.end[1] - (up ? 0 : 0.05), A.end[2] + (up ? 0.05 : 0), plastic, 0.8, up ? 0.5 : 1.5, up ? 1.6 : 0.5, 8);
+    sph(A.piv, 0.048, 0, 0, 0, dress, 1.1, 1, 1, 8);
+    cyl(A.piv, 0.04, 0.04, 0.012, A.loc[1][0], A.loc[1][1], A.loc[1][2], steel, 8);
+    arms.push(A.piv);
+  }
+  return { g, head, arms };
+}
+// 神秘客戶：一個黑黑的、戴帽子的人影，站在攤位旁邊（看不清楚臉）
+function buildClient6() {
+  const g = new THREE.Group(); scene.add(g);
+  const m = ownLM('#08080a', { shade: 0.3 });
+  g.add(new THREE.Mesh(loftGeo('cl6Body', [{ y: 0, w: 0.2, d: 0.14 }, { y: 0.9, w: 0.24, d: 0.16 }, { y: 1.42, w: 0.27, d: 0.15 }, { y: 1.52, w: 0.1, d: 0.09 }, { y: 1.6, w: 0.08, d: 0.08 }], { seg: 18, sub: 3 }), m));
+  sph(g, 0.12, 0, 1.72, 0, m, 0.9, 1.1, 1, 12);
+  cyl(g, 0.2, 0.2, 0.015, 0, 1.8, 0, m, 16); cyl(g, 0.11, 0.12, 0.11, 0, 1.81, 0, m, 14);
+  return { g };
+}
+// 畸變天的怪東西（world6.js 的 G.w6.anoms）：天上降下來的梯子、倒著長的樹、飄在半空中的木馬、掉到地上的月亮
+function buildAnom6(a) {
+  const g = new THREE.Group(); scene.add(g);
+  const r = { g, t: a.type };
+  if (a.type === 'ladder') {
+    const m = ownBasic({ color: 0xe8e2c8 });
+    for (const s of [-1, 1]) box(g, s * 0.26 - 0.025, s * 0.26 + 0.025, 0, 40, -0.025, 0.025, m, false);
+    for (let y = 0.4; y < 40; y += 0.38) box(g, -0.26, 0.26, y - 0.015, y + 0.015, -0.02, 0.02, m, false);
+    mergeByMat(g);
+  } else if (a.type === 'tree') {
+    const k = 2, T = TREE5[k];
+    const cr = new THREE.Mesh(treeCrownGeo(k), withDetail(ownLM('#7a8a6a', { shade: 0.5 }), 'moss', 1.6, 0.9)); cr.position.y = 1.3; g.add(cr);
+    cyl(g, 0.24, 0.15, T.h + 0.6, 0, 2.2, 0, withDetail(ownLM('#6a5648'), 'bark', 2, 1), 8);
+    for (let i = 0; i < 5; i++) { const rt = cyl(g, 0.05, 0.02, 0.9, 0, T.h + 2.7, 0, lm('#5a4a3e'), 5); rt.rotation.z = (i - 2) * 0.45; rt.rotation.y = i * 1.3; }
+  } else if (a.type === 'horse') {
+    const m = lm('#d8d0c4'), dark = lm('#3a302a');
+    sph(g, 0.24, 0, 0, 0, m, 1.9, 1, 0.8, 12); sph(g, 0.13, 0.42, 0.26, 0, m, 0.8, 1.7, 0.7, 8).rotation.z = -0.5; sph(g, 0.1, 0.6, 0.46, 0, m, 1.6, 0.9, 0.7, 8);
+    for (const s of [-1, 1]) for (const q of [-0.3, 0.3]) cyl(g, 0.034, 0.025, 0.5, q, -0.62, s * 0.09, dark, 5);
+    cyl(g, 0.022, 0.022, 2.4, 0, -0.9, 0, lm('#b8a070'), 6);
+  } else {
+    const m = ownBasic({ color: 0xf4eecf, map: tex6('anomMoon', 256, 128, (c, w, h) => { const rr = mottle6(c, w, h, '#efe8c8', ['200,192,160', '250,246,226'], 6640, 120); for (let i = 0; i < 16; i++) { c.fillStyle = `rgba(170,160,130,${(0.3 + rr() * 0.3).toFixed(2)})`; c.beginPath(); c.arc(rr() * w, rr() * h, 3 + rr() * 9, 0, 7); c.fill(); } }) });
+    sph(g, 1.1, 0, 1.0, 0, m, 1, 1, 1, 24);
+  }
+  r.glow = ownSprite(glowTex, a.type === 'moon' ? 0xfff4c0 : 0xc8ff5a); r.glow.scale.setScalar(a.type === 'moon' ? 7 : 3.5); g.add(r.glow);
+  return r;
+}
+// 每一幀：商人、神秘客戶、怪東西、路燈、旋轉木馬、畸變天顛倒的東西
+function syncPark6(t, dark) {
+  const on = isW6() && mode !== 'title' && !!G;
+  if (mann6) mann6.g.visible = on;
+  if (client6) client6.g.visible = false;
+  if (!on) { for (const [a, r] of anom6Map) { disposeGroup(r.g); anom6Map.delete(a); } return; }
+  const p = G.p, k = clamp(dark / NIGHT_DARK, 0, 1), w = G.w6 || {}, warp = wxOn5('warp');
+  if (!mann6) mann6 = buildMannequin6();
+  mann6.g.position.set(W6.merchant.x, 0, W6.merchant.y);
+  mann6.g.rotation.y = 0;   // 身體一直朝南（面向走道），只有頭會轉
+  const hy = clamp(wrapA(Math.atan2(p.x - W6.merchant.x, p.y - W6.merchant.y)), -1.9, 1.9);
+  mann6.head.rotation.y += (hy - mann6.head.rotation.y) * (k > 0.5 ? 0.02 : 0.05);
+  mann6.arms[1].rotation.x = Math.hypot(p.x - W6.merchant.x, p.y - W6.merchant.y) < 3 && k < 0.5 ? Math.sin(t * 3) * 0.12 - 0.15 : 0;
+  if (w.client && merchantHere()) {
+    if (!client6) client6 = buildClient6();
+    client6.g.visible = true; client6.g.position.set(W6.merchant.x + 1.7, 0, W6.merchant.y - 0.3);
+    client6.g.rotation.y = Math.atan2(p.x - client6.g.position.x, p.y - client6.g.position.z);
+  }
+  // 怪東西
+  const seen = new Set();
+  for (const a of w.anoms || []) {
+    seen.add(a);
+    let r = anom6Map.get(a);
+    if (!r) { r = buildAnom6(a); anom6Map.set(a, r); }
+    const fade = clamp(Math.min(a.t / 2, (a.life - a.t) / 2), 0, 1);
+    if (a.type === 'ladder') { r.g.position.set(a.x, 2.2 + (1 - clamp(a.t / 6, 0, 1)) * 30 + Math.sin(t * 0.8) * 0.15, a.y); r.g.rotation.y = a.rot; r.glow.position.set(0, 0.5, 0); }
+    else if (a.type === 'tree') { r.g.position.set(a.x, Math.sin(t * 0.6 + a.rot) * 0.2, a.y); r.g.rotation.y = a.rot; r.glow.position.set(0, 1.4, 0); }
+    else if (a.type === 'horse') { r.g.position.set(a.x, 2.6 + Math.sin(t * 1.2) * 0.4, a.y); r.g.rotation.y = t * 0.9; r.g.rotation.z = Math.sin(t * 0.7) * 0.3; r.glow.position.set(0, 0, 0); }
+    else { r.g.position.set(a.x, Math.sin(t * 0.5) * 0.08, a.y); r.g.rotation.y = t * 0.1; r.glow.position.set(0, 1, 0); }
+    r.g.scale.setScalar(0.2 + 0.8 * fade);
+    r.glow.material.opacity = (0.35 + 0.15 * Math.sin(t * 3)) * fade;
+  }
+  for (const [a, r] of anom6Map) if (!seen.has(a)) { disposeGroup(r.g); anom6Map.delete(a); }
+  // 路燈：亮著的那幾盞晚上一閃一閃；畸變天有些路燈上下顛倒。旋轉木馬晚上自己慢慢轉；大門和出口的紅燈
+  for (const f of FURN) {
+    const r = furn3d[f.id];
+    if (!r) continue;
+    if (f.type === 'lamp6') {
+      const lit = f.lit && k > 0.3 && Math.sin(t * 13 + f.x * 7) > -0.86;
+      r.glow.visible = !!lit; r.bulb.material.color.setHex(lit ? 0xffd890 : 0x3a3428);
+      const flip = warp && (f.x * 7 + f.y * 3) % 3 === 0 ? 1 : 0;
+      r.piv.rotation.x += (flip * Math.PI - r.piv.rotation.x) * 0.05; r.piv.position.y = r.piv.rotation.x / Math.PI * 3.6;
+    } else if (f.type === 'carousel6') r.spin.rotation.y = t * (k > 0.5 ? 0.22 : 0.03) * (warp ? -3 : 1);
+    else if (r.lamp) r.lamp.material.color.setHex(Math.sin(t * 2.4) > 0 ? 0xff2a1a : 0x5a0c08);
+  }
+}
+
 // 第五世界的方塊（world5.js 的 G.b4.vox）：每一種一個 InstancedMesh，方塊有變動（G.b4.ver）才重排；
 // 選著方塊的時候，你看著的地方畫一個半透明的框（綠色放得下、紅色放不下）
 let vox5 = null, voxGhost5 = null;
@@ -17424,7 +18372,7 @@ function syncBath5(t) {
       for (let i = 0; i < 16; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubble5Tex, color: i % 3 ? 0xffffff : hex, transparent: true, depthWrite: false })); sp.material.userData.own = true; sp.userData.ph = Math.random(); sp.userData.a = Math.random() * 6.28; sp.userData.rr = 0.15 + Math.random() * 0.95; g.add(sp); r.bub.push(sp); }
       bath5Map.set(b, r);
     }
-    const age = b.age || 0, fly = clamp(age / 0.45, 0, 1), fizz = b.done ? 0 : clamp(b.t / 2, 0, 1), fade = b.done ? clamp(b.fade / BATH_FADE, 0, 1) : 1, y0 = W5MAP.surf;
+    const age = b.age || 0, fly = clamp(age / 0.45, 0, 1), fizz = b.done ? 0 : clamp(b.t / 2, 0, 1), fade = b.done ? clamp(b.fade / BATH_FADE, 0, 1) : 1, y0 = OMAP().surf;
     r.g.position.set(b.x, 0, b.y);
     // 球：先從手上飛過來（拋物線），再浮在水面上晃、越泡越小
     const fx = (b.fx ?? b.x) - b.x, fz = (b.fy ?? b.y) - b.y;
@@ -17446,6 +18394,7 @@ function syncBath5(t) {
 }
 function syncMeadow5(t, dark) {
   warmMonsters5(t);
+  if (isW6()) syncPark6(t, dark);
   const k = clamp(dark / NIGHT_DARK, 0, 1);
   if (sky5) {
     sky5.position.copy(camera.position);
@@ -17667,7 +18616,7 @@ function updateAtmosphere(dark, t) {
     sky5Colors(k, _s5a, tmpC);   // 地平線的顏色就是霧的顏色（遠處的草地融進天空）
     scene.fog.color.copy(tmpC); scene.background.copy(tmpC);
     const fog = fog5(), rain = rain5();
-    scene.fog.near = (fog ? 2 : rain ? 9 : 16) * (1 - 0.75 * k); scene.fog.far = (fog ? 17 : rain ? 48 : 75) - (fog ? 4 : 40) * k;
+    scene.fog.near = (fog ? 2 : rain ? 9 : isW6() ? 10 : 16) * (1 - 0.75 * k); scene.fog.far = (fog ? 17 : rain ? 48 : isW6() ? 58 : 75) - (fog ? 4 : isW6() ? 30 : 40) * k;   // 第六關：遠處一直霧霧的
     return;
   }
   if (isW4()) {
@@ -17886,6 +18835,7 @@ function render(dt) {
   syncProjectiles(t);
   syncWorld2(t);
   if (isW3()) { syncChests3(t); syncStopEyes(t); syncLava3(t); }
+  else if (isW6() || chestMap.size) syncChests3(t);   // 第六關也有寶箱（world6.js）
   if (isW4()) { syncBuild4(t); syncStore4(t, dark); syncGrass4(); syncPuddles4(t); syncWaves4(); }
   if (isW5()) syncMeadow5(t, dark);   // 第五世界：天空、河水、閃電
   syncRain5(Math.min(dt, 0.1));

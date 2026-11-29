@@ -214,6 +214,7 @@ const Sound = (() => {
     // 大白：抱住你
     hug() { tone(220, 1.2, 'sine', 0.05, 330); tone(330, 1.2, 'sine', 0.04, 440, 0.3); noise(0.8, 0.05, 1200, 0, 0.8); },
     // 寶箱：打開、跑出怪物
+    shutter() { noise(0.03, 0.3, 4200, 0, 6); noise(0.05, 0.22, 1800, 0.07, 4); tone(2400, 0.03, 'square', 0.03); tone(620, 0.25, 'sine', 0.03, 1900, 0.1); },   // 第六關的相機：喀嚓，閃光燈充電的咻——
     chestOpen() { noise(0.4, 0.2, 700, 0, 2); tone(140, 0.5, 'sawtooth', 0.06, 90); [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.4, 'sine', 0.05, null, 0.4 + i * 0.08)); },
     chestMonster() { noise(0.6, 0.6, 500, 0, 0.6); tone(60, 0.5, 'sine', 0.5, 30); tone(500, 0.5, 'sawtooth', 0.12, 1000, 0.1); noise(0.4, 0.3, 2500, 0.2, 1); },
   };
@@ -333,7 +334,7 @@ const Sound = (() => {
     [0, 1], [3, 1], [7, 1], [8, 1], [7, 1], [3, 1], [2, 1], [-1, 2.5], [null, 4],
     [7, 1], [8, 1], [7, 1], [3, 1], [2, 1], [0, 1], [-1, 1], [0, 3], [null, 6],
   ];
-  // 第二世界白天：〈月亮升起〉（Rise the Moon）——自己寫的 D 大調圓舞曲，輕飄飄的夢核花園；晚上同一首變成〈扭曲的夢境〉
+  // 第二世界白天：〈月亮升起〉（Rise the Moon）——自己寫的 D 大調圓舞曲，輕飄飄的家的花園；晚上同一首變成〈扭曲的夢境〉
   const RISE = [
     [5, 1], [7, 1], [9, 2], [12, 1], [9, 1], [7, 2], [5, 1], [2, 1], [0, 3], [null, 1],
     [5, 1], [7, 1], [9, 2], [14, 1], [12, 1], [9, 2], [7, 1], [9, 1], [5, 3], [null, 1],
@@ -356,7 +357,11 @@ const Sound = (() => {
   ];
   const NIGHT_CHORDS = [[38, 39, 45], [36, 42, 43], [41, 42, 48], [33, 39, 40]];
   // 白天的和弦（跟著各世界的曲子的調）：第一世界 A 小調、第二世界 D 大調、第三世界 E 大調
-  const DAY_CHORDS = { 1: [57, 60, 64], 2: [50, 54, 57], 3: [52, 56, 59] };
+  const DAY_CHORDS = { 1: [57, 60, 64], 2: [50, 54, 57], 3: [52, 56, 59], 6: [45, 48, 52] };
+  // 第六關白天：〈褪色的旋轉木馬〉——自己寫的 a 小調圓舞曲，像遊樂園裡沒人顧的音樂盒：慢慢的、有一點走音、偶爾漏一個音；
+  // 晚上同一首低八度、走音更多、音會往下滑（跟第二世界晚上一樣的做法）。[半音（從 A4 算起，null 是休止）, 幾拍]
+  const CAROUSEL = [[0, 1], [3, 1], [7, 1], [12, 2], [10, 1], [8, 1], [7, 1], [3, 1], [2, 2], [null, 1], [0, 1], [2, 1], [3, 1], [7, 2], [5, 1], [3, 1], [2, 1], [-1, 1], [0, 3],
+    [7, 1], [8, 1], [7, 1], [5, 2], [3, 1], [2, 1], [3, 1], [5, 1], [7, 3], [8, 1], [7, 1], [5, 1], [3, 2], [2, 1], [0, 1], [-1, 1], [2, 1], [0, 3], [null, 3]];
 
   // 長笛（〈清晨〉）：正弦波加一點抖音，起音慢
   function flute(freq, t0, vol, dur) {
@@ -444,13 +449,14 @@ const Sound = (() => {
   function scheduleNote(state, inten, world) {
     const night = state === 'night', title = state === 'title';
     if (world === 4 && !title) { scheduleStore4(night, inten); return; }
-    const tune = title || world === 1 ? LULLABY : world === 3 ? (night ? GONGXI : MORNING) : RISE;
+    const tune = title || world === 1 ? LULLABY : world === 3 ? (night ? GONGXI : MORNING) : world === 6 ? CAROUSEL : RISE;
     const [semi, beats] = tune[seq % tune.length];
     seq++;
     let beat;
     if (title) beat = 0.7;
     else if (world === 3) beat = night ? 0.6 + inten * 0.15 : 0.3;     // 老唱片慢慢放；〈清晨〉是 6/8 的八分音符，流動感
     else if (world === 2) beat = night ? 0.85 + inten * 0.3 : 0.4;     // 圓舞曲輕快；扭曲的夢境慢
+    else if (world === 6) beat = night ? 0.9 + inten * 0.3 : 0.46;     // 褪色的旋轉木馬：慢慢轉
     else beat = state === 'day' ? 0.55 : 0.95 + inten * 0.3;
     if (semi !== null) {
       if (world === 3 && !night && !title) flute(mtof(69 + semi), nextNote, 0.04, beats * beat * 1.15);
@@ -459,7 +465,7 @@ const Sound = (() => {
         const cents = rnd(-10, 10) * (1 + inten * 2);
         gramo(440 * Math.pow(2, (semi - 12) / 12 + cents / 1200), nextNote, 0.055, beats * beat * 1.7);
         if (Math.random() < 0.4 + inten * 0.4) crackle(nextNote + rnd(0, beat), 0.04 + inten * 0.05);
-      } else if (world === 2 && night && !title) {
+      } else if ((world === 2 || world === 6) && night && !title) {
         // 扭曲的夢境：〈月亮升起〉低八度、走音、會漏音，音還會往下滑（像錄音帶被拉慢）
         if (Math.random() > 0.15 + inten * 0.35) {
           const cents = rnd(-30, 30) * (1 + inten * 2);
@@ -467,6 +473,9 @@ const Sound = (() => {
           musicBox(f, nextNote, 0.05, 2.6, Math.random() < 0.45 + inten * 0.4 ? f * rnd(0.7, 0.9) : null);
           if (Math.random() < inten * 0.3) musicBox(f * Math.pow(2, -1 / 12), nextNote + 0.05, 0.03, 2);
         }
+      } else if (world === 6 && !title) {
+        // 沒人顧的音樂盒：每個音有一點走音，偶爾漏一個音
+        if (Math.random() > 0.08) musicBox(440 * Math.pow(2, semi / 12 + rnd(-14, 14) / 1200), nextNote, 0.04, 2.1);
       } else if (world === 2 && !title) {
         const f = 440 * Math.pow(2, semi / 12);
         musicBox(f, nextNote, 0.045);

@@ -11,7 +11,7 @@ export function makeTest(html) {
   let out = html;
   const rep = (a, b) => { if (!out.includes(a)) throw new Error('index.html 裡找不到：' + a); out = out.replace(a, b); };
   rep('<!DOCTYPE html>\n', '<!DOCTYPE html>\n<!-- 測試版：這個檔案是 tools/make-test.mjs 從 index.html 產生的，不要手改 -->\n');
-  rep('<title>在家生存 12 夜</title>', '<title>在家生存 12 夜（測試版）</title>');
+  rep('<title>生存 12 夜</title>', '<title>生存 12 夜（測試版）</title>');
   rep('href="manifest.webmanifest"', 'href="manifest-test.webmanifest"');
   rep('<script src="js/version.js', '<script>window.TEST_MODE = true;</script>\n  <script src="js/version.js');
   return out;
