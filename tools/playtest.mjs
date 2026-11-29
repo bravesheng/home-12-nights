@@ -1874,6 +1874,105 @@ await scenario('w6', '第六關「褪色遊園」（?world=6&kit=1，設計師�
   await shot('4-book6');
 });
 
+await scenario('n10', '設計師第十次紙條：站在高處地上的怪物打不到、掉落傷害（40 公尺受傷、80 公尺倒下）和高度顯示、8 級以上的檯燈和電視才取暖、放在樓上的家具是實體、第六關的寶箱和怪東西同步、口哨、測試版的存檔轉移', {}, async ({ page, shot, check }) => {
+  await page.goto(BASE + '?world=4&kit=1', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play' && curWorld === 4, null, { timeout: 60000 });
+  const r = await page.evaluate(() => {
+    const out = {}, p = G.p;
+    G.enemies = [];
+    // 怪物貼著你：站在地上會被打，站在 5 公尺高的地方打不到
+    const e = Object.assign(spawnEnemy('tall', { x: p.x + 0.3, y: p.y }), { spawn: 0 });
+    Object.assign(p, { z: 5, inv: 0, hp: 100 });
+    for (let i = 0; i < 5; i++) { e.x = p.x + 0.3; e.y = p.y; e.spawn = 0; updateEnemies(0.05); }
+    out.highHp = p.hp; out.highInv = p.inv;
+    Object.assign(p, { z: 0, inv: 0, hp: 100 });
+    e.x = p.x + 0.3; e.y = p.y; e.spawn = 0; updateEnemies(0.05);
+    out.lowHp = p.hp;
+    G.enemies = []; Object.assign(p, { hp: 100, inv: 0 });
+    // 掉落傷害
+    fallHurt(30); out.f30 = p.hp;
+    fallHurt(60); out.f60 = p.hp; out.killer = G.killer && G.killer.kind;
+    p.hp = 100; fallHurt(85); out.f85 = p.hp; p.hp = 100;
+    // 高度顯示
+    p.z = 12; overlays4(); out.alt = $('alt4').textContent; out.altShown = !$('alt4').classList.contains('hidden');
+    p.z = 50; overlays4(); out.altWarn = $('alt4').classList.contains('warn');
+    p.z = 0; overlays4(); out.altHidden = $('alt4').classList.contains('hidden');
+    // 8 級以上才取暖
+    const tx = Math.floor(p.x), ty = Math.floor(p.y);
+    G.power = true; G.lamps = G.lamps.filter(l => !l.free);
+    const lamp = { kind: 'lamp', type: 'desk', x: tx, y: ty, h: 0, room: roomGrid[ty][tx], bulb: 7, dying: 0, free: true, face: 0 };
+    G.lamps.push(lamp);
+    out.heat7 = heat4(p.x, p.y); lamp.bulb = 8; out.heat8 = heat4(p.x, p.y);
+    G.lamps = G.lamps.filter(l => l !== lamp);
+    // 放在樓上的家具是實體：撞得到、站得上去、從底下走得過去
+    const f = FURN.find(o => o.type === 'desk4' && o.move && !o.held);
+    liftFurn4(f); G.hand = null;
+    Object.assign(f, { x: tx + 3, y: ty, w: 1, h: 1, z: 2 }); addFurn4(f);
+    const cx = f.x + 0.5, cy = f.y + 0.5, top = highTop4(f);
+    moveWho = p;
+    p.z = 2; out.hitAt = hits(cx, cy, 0.3);
+    p.z = 0; out.under = hits(cx, cy, 0.3);
+    p.z = top; out.onTop = hits(cx, cy, 0.3); out.ground = groundUnder(cx, cy) === top;
+    moveWho = null; p.z = 0;
+    out.onFloor = !solid[f.y][f.x];
+    out.whistle = whistleOK4();
+    return out;
+  });
+  check(r.highHp === 100 && r.highInv === 0 && r.lowHp < 100, `站在 5 公尺高的地方，貼著你的怪物打不到；站在地上會被打（${JSON.stringify(r)}）`);
+  check(r.f30 === 100 && r.f60 < 100 && r.f60 > 0 && r.killer === 'fall' && r.f85 <= 0, `掉落傷害：30 公尺沒事、60 公尺受傷、85 公尺倒下（${JSON.stringify(r)}）`);
+  check(r.alt === '↕ 12 公尺' && r.altShown && r.altWarn && r.altHidden, `畫面旁邊顯示爬到幾公尺，超過 40 公尺變色，在地上不顯示（${JSON.stringify(r)}）`);
+  check(r.heat7 === 0 && r.heat8 > 0, `7 級的檯燈不會暖、8 級的才會（${JSON.stringify(r)}）`);
+  check(r.hitAt && !r.under && !r.onTop && r.ground && r.onFloor, `放在 2 公尺高的書桌：同一層撞得到、站得上去、從底下走得過去、不擋地上的怪物（${JSON.stringify(r)}）`);
+  check(r.whistle, '第四關可以吹口哨');
+  // 真的從 45 公尺高掉下來
+  await page.evaluate(() => { G.enemies = []; Object.assign(G.p, { hp: 100, z: 45, vz: 0 }); });
+  await page.waitForFunction(() => G.p.z < 0.01 || mode !== 'play', null, { timeout: 60000 });
+  const fall = await page.evaluate(() => ({ hp: G.p.hp, mode }));
+  check(fall.hp < 100 && fall.hp > 0 && fall.mode === 'play', `從 45 公尺高掉到地上會受傷（${JSON.stringify(fall)}）`);
+  await shot('n10-fall');
+  // 第一關自己玩不能吹口哨（跟朋友一起玩才有）
+  await page.goto(BASE + '?world=1', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play' && curWorld === 1, null, { timeout: 60000 });
+  const w1 = await page.evaluate(() => ({ ok: whistleOK4(), fwh: document.body.classList.contains('fwh') }));
+  check(!w1.ok && !w1.fwh, `第一關自己玩沒有口哨（${JSON.stringify(w1)}）`);
+  // 第六關：寶箱、神秘客戶、怪東西照房主的
+  await page.goto(BASE + '?world=6&kit=1&warp', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play' && curWorld === 6, null, { timeout: 60000 });
+  const s6 = await page.evaluate(() => {
+    const st = JSON.parse(JSON.stringify(net6State())), n = st.chests.length;
+    st.chests[0][3] = 1; st.client = { want: 'weird', name: '畸形照片' };
+    st.anoms = [{ id: 'a1', type: Object.keys(ANOM6)[0], x: W6.start.x, y: W6.start.y - 4, t: 0, life: 30, rot: 0 }];
+    net6Apply(st);
+    const out = { n, open: G.chests3[0].open, same: G.chests3.length === n, client: G.w6.client && G.w6.client.want, anoms: G.w6.anoms.length };
+    net6Event({ a: 'ch6', x: G.chests3[1].x, y: G.chests3[1].y, open: 1 }); out.ev = G.chests3[1].open;
+    net6Event({ a: 'an6', o: { id: 'a2', type: Object.keys(ANOM6)[0], x: W6.start.x + 2, y: W6.start.y - 4, t: 0, life: 30, rot: 0 } }); out.anoms2 = G.w6.anoms.length;
+    return out;
+  });
+  check(s6.n >= 5 && s6.open && s6.same && s6.client === 'weird' && s6.anoms === 1 && s6.ev && s6.anoms2 === 2, `第六關跟朋友一起玩：寶箱開了沒、神秘客戶、怪東西照房主送來的（${JSON.stringify(s6)}）`);
+  // 測試版的存檔轉移：貼上存檔可以按「繼續遊戲」，不會寫進正式版的存檔
+  await page.goto(BASE + 'test.html', { waitUntil: 'load' });
+  await page.waitForFunction(() => typeof refreshTitle === 'function' && mode === 'title', null, { timeout: 60000 });
+  const tr = await page.evaluate(() => {
+    const before = localStorage.getItem(SAVE_KEY);
+    const save = JSON.stringify({ v: 1, day: 3, diff: 'easy', world: 1, p: { x: 19.5, y: 23, hp: 80, san: 100, hunger: 100, bat: 100, flashLv: 1 }, inv: { pan: 1, bulb1: 2 }, sockets: [], lamps: [], containers: {}, stats: { searched: 0, dissolved: 0, bestTier: 1 } });
+    const out = { btn: !$('btnTransfer').classList.contains('hidden'), cont0: $('btnContinue').disabled };
+    $('btnTransfer').onclick();
+    out.h2 = $('transferH2').textContent;
+    $('saveIn').value = SAVE_PREFIX + btoa(unescape(encodeURIComponent(save)));
+    $('btnLoadSave').onclick();
+    out.msg = $('transferMsg').textContent;
+    $('btnTransferBack').onclick();
+    out.cont1 = $('btnContinue').disabled; out.info = $('saveInfo').textContent;
+    out.untouched = localStorage.getItem(SAVE_KEY) === before;
+    $('btnContinue').onclick();
+    out.day = G.day; out.hp = G.p.hp; out.mode = mode;
+    out.untouched2 = localStorage.getItem(SAVE_KEY) === before;
+    return out;
+  });
+  check(tr.btn && tr.cont0 && tr.h2.includes('測試') && tr.msg.startsWith('✅') && !tr.cont1 && tr.info.includes('測試用的存檔'), `測試版有「存檔轉移」，貼上存檔後可以繼續遊戲（${JSON.stringify(tr)}）`);
+  check(tr.day === 3 && tr.hp === 80 && tr.mode === 'play' && tr.untouched && tr.untouched2, `用貼上的存檔從第 3 天開始玩，正式版的存檔沒有變（${JSON.stringify(tr)}）`);
+});
+
 await scenario('big2', '第二大世界「生存12夜2」（設計師第八次紙條）：五個世界都解鎖才有「完」、進去的動畫、選單（存檔、開始、圖鑑四種、排行榜、朋友、玩法說明、存檔轉移、回）、存檔清單（照片、第幾關、第幾天、幾秒，繼續、刪除）', {}, async ({ page, shot, check }) => {
   await page.goto(BASE, { waitUntil: 'load' });
   await page.waitForFunction(() => typeof refreshTitle === 'function' && window.Renderer);
@@ -2534,8 +2633,8 @@ await scenario('test', '測試版頁面（test.html）：所有世界都開著�
   });
   await page.reload({ waitUntil: 'load' });
   await page.waitForSelector('#btnNew');
-  const t = await page.evaluate(() => ({ test: TEST_MODE, title: document.title.includes('測試版'), w2: w2Unlocked(), w3: w3Unlocked(), noContinue: document.getElementById('btnContinue').disabled, badge: !document.getElementById('testBadge').classList.contains('hidden'), noTransfer: document.getElementById('btnTransfer').classList.contains('hidden'), seen: seenSet().size === BESTIARY.length }));
-  check(Object.values(t).every(Boolean), `測試版要全部解鎖、圖鑑全部見過、沒有繼續遊戲和存檔轉移（${JSON.stringify(t)}）`);
+  const t = await page.evaluate(() => ({ test: TEST_MODE, title: document.title.includes('測試版'), w2: w2Unlocked(), w3: w3Unlocked(), noContinue: document.getElementById('btnContinue').disabled, badge: !document.getElementById('testBadge').classList.contains('hidden'), transfer: !document.getElementById('btnTransfer').classList.contains('hidden'), seen: seenSet().size === BESTIARY.length }));
+  check(Object.values(t).every(Boolean), `測試版要全部解鎖、圖鑑全部見過、沒有繼續遊戲、有存檔轉移（第十次紙條）（${JSON.stringify(t)}）`);
   await shot('1-title');
   await page.click('#btnNew');
   check(await page.evaluate(() => [...document.querySelectorAll('#worldPick .worldbtn')].every(b => !b.disabled)), '測試版三個世界都要能選');

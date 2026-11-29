@@ -726,6 +726,31 @@ function liftFurn4(f) {
   b4Changed();
   if (window.Renderer && Renderer.furn4) Renderer.furn4(f);
 }
+// 放在樓上、黏在柱子高處的家具和梯子（f.z > 0）也是實體（設計師第十次紙條：梯子還有所有物品都是實體）：
+// 不佔地上的格子（地上的怪物從底下走過去），玩家照高度算：撞得到、站得上去、從底下走得過去（game.js 的 hits、groundUnder）
+let highCache = null, highVer = -1;
+function highFurn4() {
+  if (!G || !G.b4) return [];
+  if (highVer !== G.b4.ver || !highCache) { highVer = G.b4.ver; highCache = FURN.filter(f => f.z > 0 && !f.held && f.solid !== false); }
+  return highCache;
+}
+const highTop4 = f => f.z + (f.type === 'lad4' ? LAD4_LEN * Math.cos((f.lean ?? 15) * Math.PI / 180) : furnTopH(f, 0, 0) || 1);
+const inFurn4 = (f, x, y, r) => { const nx = clamp(x, f.x, f.x + f.w), ny = clamp(y, f.y, f.y + f.h); return (x - nx) ** 2 + (y - ny) ** 2 < r * r; };
+function hitsHigh4(x, y, r, p) {
+  const pz = p.z || 0;
+  for (const f of highFurn4()) {
+    if (!inFurn4(f, x, y, r)) continue;
+    if (pz >= highTop4(f) - STEP_H || pz + bodyH(p) <= f.z) continue;   // 站在它上面、從它底下走過去
+    if (inFurn4(f, p.x, p.y, r * 0.9)) continue;                        // 已經卡在裡面（放的時候人站在那裡）：讓你走出來
+    return true;
+  }
+  return false;
+}
+function highGround4(x, y, r, pz) {
+  let h = 0;
+  for (const f of highFurn4()) { const top = highTop4(f); if (f.type !== 'lad4' && top > h && pz >= top - STEP_H && inFurn4(f, x, y, r)) h = top; }
+  return h;
+}
 function addFurn4(f) {
   f.held = false;
   f.room = roomGrid[f.y][f.x];
@@ -1337,14 +1362,15 @@ function addLights4(L) {
   }
 }
 // 寒寂之境的熱源：火爐（3 格內 +3）、岩漿板子（2 格內 +1.5）；
-// 亮著的檯燈和電視（設計師：火爐沒火了有檯燈電視也可以回溫暖）：檯燈 2.5 格內 +1.5、電視 +2，加起來最多 +3
+// 亮著的檯燈和電視（設計師：火爐沒火了有檯燈電視也可以回溫暖；第十次紙條：8 級以上才有）：檯燈 2.5 格內 +1.5、電視 +2，加起來最多 +3
+const WARM_TIER = 8;
 function heat4(x, y) {
   let h = 0, lamp = 0;
   for (const f of burningFires4()) if (Math.hypot(f.x + f.w / 2 - x, f.y + f.h / 2 - y) < 3) h += 3;
   for (const w of G.b4.list) if (w.tier === LAVA_TIER && distToWall(x, y, w) < 2) { h += 1.5; break; }
   if (G.power) {
-    for (const l of G.lamps) if (l.bulb && !BULBS[l.bulb].noLight && Math.hypot(l.x + 0.5 - x, l.y + 0.5 - y) < 2.5) lamp += l.type === 'tv' || isTvTier(l.bulb) ? 2 : 1.5;
-    for (const f of FURN) if (f.type === 'tv4' && f.on && !f.held && Math.hypot(f.x + f.w / 2 - x, f.y + f.h / 2 - y) < 2.5) lamp += 2;
+    // 設計師第十次紙條：電視和燈泡 8 級以上才有暖爐的作用（WARM_TIER）；賣場本來擺著的電視沒有等級，不算
+    for (const l of G.lamps) if (l.bulb >= WARM_TIER && !BULBS[l.bulb].noLight && Math.hypot(l.x + 0.5 - x, l.y + 0.5 - y) < 2.5) lamp += l.type === 'tv' || isTvTier(l.bulb) ? 2 : 1.5;
   }
   if (isW6()) for (const f of FURN) if (f.type === 'lamp6' && f.lit && Math.hypot(f.x + 0.5 - x, f.y + 0.5 - y) < 3) lamp += 1.5;   // 第六關：亮著的路燈底下也暖一點
   return h + Math.min(3, lamp);
@@ -1436,7 +1462,7 @@ function startDay4(d) {
   net4Day();   // 跟朋友一起玩：把今天的補貨和神秘店員的位置送給客人
   const wx = (G.wx4 && G.wx4.acid || []).find(a => a.day === d);
   if (wx) G.acid = { ...wx, started: false };
-  if (G.cold) toast('❄️ 寒寂之境：今天整天下雪（雪從賣場的天花板飄下來），體溫歸零就會死。把火爐搬回家、丟木柴或煤炭進去燒；手上拿著蠟燭、躺在家裡的床上、待在亮著的檯燈和電視旁邊也會暖起來。', 'warn');
+  if (G.cold) toast('❄️ 寒寂之境：今天整天下雪（雪從賣場的天花板飄下來），體溫歸零就會死。把火爐搬回家、丟木柴或煤炭進去燒；手上拿著蠟燭、躺在家裡的床上、待在亮著的 8 級以上的檯燈和電視旁邊也會暖起來。', 'warn');
 }
 // 賣場裡一個空的地方（離你至少 minD 格、四周也是空地、不在樣品間和小房間裡）
 function randomSpot4(minD = 10) {
@@ -1485,8 +1511,6 @@ function updateDay4(dt) {
 // 每一幀（白天晚上都會跑）：火爐、背包、酸雨、寒寂之境
 function update4(dt) {
   settleHand4();
-  G.whistleT = Math.max(0, (G.whistleT || 0) - dt); G.whistleCd = Math.max(0, (G.whistleCd || 0) - dt);
-  for (const k in G.fwhistle || {}) if ((G.fwhistle[k].t -= dt) <= 0) delete G.fwhistle[k];
   updateFires4(dt);
   updateAcid4(dt);
   updateTemp4(dt);
@@ -1500,6 +1524,12 @@ function update4(dt) {
 // 1742 studs 有一層懸浮的金屬網格；2024 studs 撞到天花板。另外：酸雨有雨聲、寒寂之境有呼嘯的風聲。
 // game.js 的 frame 每一幀呼叫（不在玩的時候把聲音關掉）
 function ambient4(dt) {
+  // 口哨的時間（每個世界都算：第一到第三關跟朋友一起玩時也能吹，設計師第十次紙條）
+  if (G && (mode === 'play' || mode === 'modal')) {
+    G.whistleT = Math.max(0, (G.whistleT || 0) - dt); G.whistleCd = Math.max(0, (G.whistleCd || 0) - dt);
+    for (const k in G.fwhistle || {}) if ((G.fwhistle[k].t -= dt) <= 0) delete G.fwhistle[k];
+  }
+  document.body.classList.toggle('fwh', !!G && !isW4() && typeof Net !== 'undefined' && !!Net.active);
   const on = G && curWorld === 4 && (mode === 'play' || mode === 'modal');
   if (!on) { if (G) G.altFx = 0; Sound.setAlt(0); Sound.setWind(0); if (!G || curWorld !== 5) Sound.setRain(0); return; }
   const p = G.p, z = p.z || 0;
@@ -1661,6 +1691,12 @@ function overlays4() {
   $('milkfx').style.opacity = clamp(G.milk || 0, 0, 1).toFixed(3);
   $('coldfx').style.opacity = (G.frost || 0).toFixed(3);
   $('timefx').style.opacity = (G.timeFlash || 0).toFixed(3);
+  // 爬到多高（設計師第十次紙條）：腳離地 2 公尺以上才顯示
+  const al = $('alt4'), z = mode === 'play' || mode === 'modal' ? (G.p.z || 0) : 0;
+  if (al) {
+    al.classList.toggle('hidden', !(z >= 1.9));
+    if (z >= 1.9) { const m = Math.round(z); if (al.dataset.m !== '' + m) { al.dataset.m = m; al.textContent = `↕ ${m} 公尺`; } al.classList.toggle('warn', z > FALL_HURT_M && z < FALL_DIE_M); al.classList.toggle('danger', z >= FALL_DIE_M); }
+  }
   const ak = G.altFx || 0, af = $('altfx');
   if (af) { af.style.opacity = Math.min(1, ak * 1.7).toFixed(3); af.style.setProperty('--k', ak.toFixed(3)); }
 }
@@ -1710,7 +1746,7 @@ function bindBuildButtons() {
   const tap = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); Sound.init(); if (mode === 'play' && G && isW4()) fn(); });
   tap('thome', () => setHome4(false));
   tap('tbag', openBag4);
-  tap('twhistle', whistle4);
+  $('twhistle').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); Sound.init(); if (mode === 'play' && G && whistleOK4()) whistle4(); });
   tap('tcrouch', toggleCrouch4);
   tap('trun', () => { if (isW6()) { shoot6(); return; }   // 第六關：一直都是跑，這顆按鈕是相機（world6.js）
     G.p.autoRun = !G.p.autoRun; Sound.play('click'); toast(G.p.autoRun ? '🏃 一直跑（會用體力）' : '🚶 用走的（輕推搖桿慢慢走、推到底跑）'); });
@@ -1719,19 +1755,23 @@ function bindBuildButtons() {
 // 但怪物也聽得到口哨聲！跟朋友一起玩時，朋友也聽得到（設計師：吹口哨，朋友就知道你在什麼方向）：
 // 朋友的畫面上你會變成 6 秒的藍色人影，提示寫你在他的哪個方向、多遠
 const WHISTLE_T = 5, WHISTLE_CD = 8, WHISTLE_R = 45, FRIEND_WHISTLE_T = 6;
+// 設計師第十次紙條「吹口哨可以看到朋友位置或朋友看到你位置」：第一到第三關跟朋友一起玩時也能吹（鍵盤 H、觸控 🎵），
+// 那裡只看得到朋友（藍色的人影），不會把怪物標出來
+const whistleOK4 = () => isW4() || (typeof Net !== 'undefined' && !!Net.active);
 function whistle4() {
-  if (!G || mode !== 'play' || !isW4()) return;
+  if (!G || mode !== 'play' || !whistleOK4()) return;
   if ((G.whistleCd || 0) > 0) { toast(`🎵 喘口氣……${Math.ceil(G.whistleCd)} 秒後才能再吹。`); return; }
   G.whistleT = WHISTLE_T; G.whistleCd = WHISTLE_CD;
   Sound.play('whistle'); makeNoise(10);
   if (typeof Net !== 'undefined' && Net.active) Net.send('whistle4', { x: Math.round(G.p.x * 10) / 10, y: Math.round(G.p.y * 10) / 10 });
+  if (!isW4()) { toast('🎵 嗶——！朋友變成藍色的人影，隔著牆也看得到；朋友那邊也看得到你在哪裡。小心，怪物也聽得到口哨聲！', 'good'); return; }
   const n = G.enemies.filter(e => !e.dead && Math.hypot(e.x - G.p.x, e.y - G.p.y) < WHISTLE_R).length;
   toast(G.ev.whistleTip ? `🎵 嗶——！附近有 ${n} 隻怪物（紅色的影子）。` : `🎵 你吹了一聲口哨：紅色的影子是怪物（附近有 ${n} 隻）、藍色的影子是人（朋友、神秘店員），隔著牆也看得到。小心，怪物也聽得到口哨聲！`, n ? 'warn' : 'good');
   G.ev.whistleTip = 1;
 }
 // 朋友吹了口哨（net4Bind 收到 'whistle4'）：他變成藍色的人影，提示他在你的哪個方向
 function friendWhistle4(d, from) {
-  if (!isW4() || !G || mode === 'title' || !d) return;
+  if (!G || mode === 'title' || !d) return;
   const f = Net.friends().find(o => o.id === from), dist = Math.hypot(d.x - G.p.x, d.y - G.p.y);
   (G.fwhistle || (G.fwhistle = {}))[from] = { x: d.x, y: d.y, t: FRIEND_WHISTLE_T };
   Sound.play('whistle', clamp(1.2 - dist / 40, 0.15, 1));
@@ -1740,7 +1780,7 @@ function friendWhistle4(d, from) {
 // 口哨的點：[{ x, y, h, red, a }]（3D 畫面上畫，a 是透明度）
 function whistleDots4() {
   const p = G.p, out = [], own = G.whistleT > 0, fw = G.fwhistle || {}, net = typeof Net !== 'undefined' && Net.active;
-  if (own) {
+  if (own && isW4()) {
     const a = Math.min(1, G.whistleT);
     for (const e of G.enemies) if (!e.dead && Math.hypot(e.x - p.x, e.y - p.y) < WHISTLE_R) out.push({ x: e.x, y: e.y, h: e.kind === 'shake' || e.kind === 'blob' ? 0.7 : 1.7, red: true, a, e });
     if (merchantHere() && Math.hypot(MERCHANT_POS.x - p.x, MERCHANT_POS.y - p.y) < WHISTLE_R * 1.5) out.push({ x: MERCHANT_POS.x, y: MERCHANT_POS.y, h: 1.6, red: false, a, clerk: true });
@@ -2813,6 +2853,7 @@ function net4Full() {
     s: save4(), loose: G.loose4.map(l => ({ x: l.x, y: l.y, tier: l.tier, door: l.door, a: l.a, k: 'plank', uid: uidOf4(l) })),
     pk: G.pickups.filter(p => p.s || p.id !== 'coin').map(pkSpec4), lamps: G.lamps.filter(l => l.free).map(lampSpec4),
     cont: Object.fromEntries(FURN.filter(f => (FURN4[f.type] || {}).store && G.containers[f.id]).map(f => [f.id, G.containers[f.id].items])),   // 櫃子裡放的東西
+    w6: isW6() ? net6State() : undefined,   // 第六關：寶箱、神秘客戶、畸變天的怪東西
   };
 }
 function net4ApplyFull(d) {
@@ -2832,6 +2873,7 @@ function net4ApplyFull(d) {
     G.lamps = G.lamps.filter(l => !l.free).concat((d.lamps || []).filter(l => inMap(l.x, l.y)).map(l => ({ kind: 'lamp', ...l, dying: 0, room: roomGrid[l.y][l.x] })));
     for (const f of FURN) if ((FURN4[f.type] || {}).store) G.containers[f.id] = { items: ((d.cont || {})[f.id] || []).filter(e => typeof e === 'string' && ITEMS[storeEntry(e)[0]]) };
     if (isW5() && d.s.w5) applyCut5(d.s.w5.cut || []);   // 第五世界：房主那邊砍倒的樹
+    if (isW6() && d.w6) net6Apply(d.w6);
   } finally { net4Mute = false; }
   toast(isW5() ? '🌳 跟房主的草原同步好了：大家蓋的房子、砍倒的樹、樹上的東西、做好的家具都一樣。' : '🏠 跟房主的賣場同步好了：大家蓋的房子、搬的家具、架上的東西都一樣。', 'good');
 }
@@ -2840,7 +2882,8 @@ function net4Day() {
   if (!net4On() || !Net.isHost) return;
   Net.send('day4', { pks: shelfList4(), piles: FURN.filter(f => (f.type === 'plankpile' && !f.special) || f.type === 'rack4').map(f => [f.id, f.type === 'rack4' ? f.lad || 0 : f.count || 0]), merchant: { x: MERCHANT_POS.x, y: MERCHANT_POS.y },
     sp: FURN.filter(f => f.special && f.type === 'plankpile').map(f => [f.id, f.x, f.y, f.tier, f.count || 0, f.held ? 1 : 0]),   // 特別板材堆（岩漿、玻璃）
-    cut: isW5() ? save5().cut : undefined });   // 第五世界：砍倒的樹（長回來的就不在裡面）
+    cut: isW5() ? save5().cut : undefined,   // 第五世界：砍倒的樹（長回來的就不在裡面）
+    w6: isW6() ? net6State() : undefined });
 }
 function net4ApplyDay(d) {
   if (!isW4() || !G) return;
@@ -2856,6 +2899,7 @@ function net4ApplyDay(d) {
   }
   for (const f of FURN.filter(f => f.special && f.type === 'plankpile' && !f.held && !sp.some(r => r[0] === f.id))) dropSpecialPile4(f);
   if (isW5() && Array.isArray(d.cut)) applyCut5(d.cut);
+  if (isW6() && d.w6) net6Apply(d.w6);
 }
 function net4Bind() {
   if (typeof Net === 'undefined') return;

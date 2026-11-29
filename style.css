@@ -456,6 +456,8 @@ body.touch.phone #bottom { left: calc(50% - 13px); max-width: calc(100vw - 316px
 
 /* ===== 第四世界：3008 無盡賣場 ===== */
 body:not(.w4) .w4only { display: none !important; }
+/* 口哨：第四關以後一直有；第一到第三關跟朋友一起玩時才有（body.fwh，world4.js 的 ambient4） */
+body:not(.w4):not(.fwh) #twhistle { display: none !important; }
 .worldbtn.w4 { border-color: rgba(120, 200, 240, .8); background: linear-gradient(135deg, rgba(240, 210, 60, .14), rgba(60, 120, 200, .16)); }
 .worldbtn.w4 b { color: #9fdcff; }
 .w4badge { color: #9fdcff; border-color: rgba(120, 200, 240, .7); background: rgba(120, 200, 240, .1); }
@@ -522,6 +524,9 @@ body.touch.phone .bb small { font-size: 8px; }
 .flashbeam { width: 60px; height: 22px; border-radius: 4px 30px 30px 4px; }
 
 /* 第四世界：爬得很高時畫面變暗、視野變窄（world4.js 的 ambient4） */
+/* 爬到多高（設計師第十次紙條：旁邊會有小小的幾公尺）：40 公尺以上掉下去會受傷變橘色、80 公尺以上會倒下變紅色 */
+#alt4 { font-size: 12px; color: #cfd6e4; text-shadow: 0 1px 2px #000; margin-top: 2px; white-space: nowrap; }
+#alt4.warn { color: #ffb347; } #alt4.danger { color: #ff5d5d; font-weight: 700; }
 #altfx { opacity: 0; --k: 0; background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) calc(58% - 46% * var(--k)), rgba(0, 0, 0, .97) calc(104% - 50% * var(--k))); }
 /* 蓋天花板選樓層 */
 #lvl4 { position: absolute; right: 0; bottom: calc(100% + 8px); display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 12px; background: rgba(16, 13, 26, .92); border: 1px solid rgba(255, 255, 255, .18); pointer-events: auto; white-space: nowrap; }

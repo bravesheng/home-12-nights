@@ -10,7 +10,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <title>生存 12 夜</title>
-  <link rel="stylesheet" href="style.css?v=46">
+  <link rel="stylesheet" href="style.css?v=47">
 </head>
 <body>
   <canvas id="game"></canvas>
@@ -50,6 +50,7 @@
       <div class="bar hidden" id="fireBar"><span class="ico">🔥</span><div class="track"><div id="fireFill" class="fill fire"></div></div><b id="fireText" class="ftier">0 秒</b></div>
       <div class="bar hidden" id="tempBar"><span class="ico">🌡️</span><div class="track"><div id="tempFill" class="fill temp"></div></div></div>
       <div class="coins"><span id="coinIco">🪙</span> <b id="coinText">0</b><span id="bagCount" class="bagcount w4only"></span></div>
+      <div id="alt4" class="hidden"></div>
       <div class="bar hidden" id="noiseBar"><span class="ico">👂</span><div class="track"><div id="noiseFill" class="fill noise"></div></div></div>
     </div>
     <div id="bottom">
@@ -85,7 +86,7 @@
       <!-- 第四世界：📍 記錄位置、🎒 書包；蹲下、一直跑；拿起東西後才出現的蓋房子按鈕（X／Y／Z 選軸、轉、遠、近、放） -->
       <button id="thome" class="tb sm w4only">📍<small>記錄位置</small></button>
       <button id="tbag" class="tb sm w4only">🎒<small>書包</small></button>
-      <button id="twhistle" class="tb sm w4only">🎵<small>口哨</small></button>
+      <button id="twhistle" class="tb sm">🎵<small>口哨</small></button>
       <div id="w4btns" class="w4only">
         <button id="tcrouch" class="tb sm">⬇<small>蹲下</small></button>
         <button id="trun" class="tb sm">🏃<small>走／跑</small></button>
@@ -291,11 +292,11 @@
   <div id="transfer" class="screen hidden">
     <div class="panel small-panel transfer-panel">
       <h2>存檔轉移</h2>
-      <p class="small">用 Wi-Fi 網址玩和用網頁 App 玩，存檔是分開的。在舊的地方複製存檔代碼，到新的地方貼上就能接著玩。</p>
-      <h3>1. 複製這裡的存檔</h3>
+      <p class="small" id="transferNote">用 Wi-Fi 網址玩和用網頁 App 玩，存檔是分開的。在舊的地方複製存檔代碼，到新的地方貼上就能接著玩。</p>
+      <h3 id="transferH1">1. 複製這裡的存檔</h3>
       <textarea id="saveOut" readonly></textarea>
       <div class="btns"><button id="btnCopySave">複製存檔代碼</button></div>
-      <h3>2. 貼上別的地方的存檔</h3>
+      <h3 id="transferH2">2. 貼上別的地方的存檔</h3>
       <textarea id="saveIn" placeholder="把存檔代碼貼在這裡"></textarea>
       <div class="btns"><button id="btnLoadSave">讀取這個存檔</button></div>
       <p id="transferMsg" class="small"></p>
@@ -410,20 +411,20 @@
     </div>
   </div>
 
-  <script src="js/version.js?v=46"></script>
-  <script src="js/data.js?v=46"></script>
-  <script src="js/audio.js?v=46"></script>
-  <script src="js/world2.js?v=46"></script>
-  <script src="js/world3.js?v=46"></script>
-  <script src="js/world4.js?v=46"></script>
-  <script src="js/world5.js?v=46"></script>
-  <script src="js/world6.js?v=46"></script>
-  <script src="js/vendor/peerjs.min.js?v=46"></script>
-  <script src="js/net.js?v=46"></script>
-  <script src="js/netmon.js?v=46"></script>
-  <script src="js/netshare.js?v=46"></script>
-  <script src="js/netrank.js?v=46"></script>
-  <script src="js/game.js?v=46"></script>
-  <script type="module" src="js/render3d.js?v=46"></script>
+  <script src="js/version.js?v=47"></script>
+  <script src="js/data.js?v=47"></script>
+  <script src="js/audio.js?v=47"></script>
+  <script src="js/world2.js?v=47"></script>
+  <script src="js/world3.js?v=47"></script>
+  <script src="js/world4.js?v=47"></script>
+  <script src="js/world5.js?v=47"></script>
+  <script src="js/world6.js?v=47"></script>
+  <script src="js/vendor/peerjs.min.js?v=47"></script>
+  <script src="js/net.js?v=47"></script>
+  <script src="js/netmon.js?v=47"></script>
+  <script src="js/netshare.js?v=47"></script>
+  <script src="js/netrank.js?v=47"></script>
+  <script src="js/game.js?v=47"></script>
+  <script type="module" src="js/render3d.js?v=47"></script>
 </body>
 </html>

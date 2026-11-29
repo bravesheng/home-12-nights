@@ -16010,7 +16010,7 @@ const WHISTLE_LAYER_RED = 5, WHISTLE_LAYER_BLUE = 6;
 const whistleMat = { red: null, blue: null }, whistleStat = { red: 0, blue: 0 };
 function renderWhistle4(t) {
   whistleStat.red = whistleStat.blue = 0;
-  const marks = mode === 'play' && isW4() ? whistleDots4() : [];
+  const marks = mode === 'play' ? whistleDots4() : [];   // 第一到第三關跟朋友一起玩時也有（只看得到朋友）
   if (!marks.length) return;
   if (!whistleMat.red) for (const [k, col] of [['red', 0xff2a2a], ['blue', 0x3a8aff]])
     whistleMat[k] = new THREE.MeshBasicMaterial({ color: col, transparent: true, depthTest: false, depthWrite: false, fog: false, side: THREE.DoubleSide });
