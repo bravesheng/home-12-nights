@@ -157,7 +157,7 @@ function addTargetsFarm2(cands) {
   // 土地
   const sel = G.selId && ITEMS[G.selId] && ITEMS[G.selId].kind === 'seed2' ? ITEMS[G.selId] : null;
   for (const pl of farmPlots2()) {
-    const rd = rectDist(p.x, p.y, pl), cx = pl.x + 1, cy = pl.y + 1;
+    const rd = rectDist(p.x, p.y, pl), cx = pl.x + pl.w / 2, cy = pl.y + pl.h / 2;
     if (rd > 0.9 || (rd > 0 && lookAngle(cx, cy) > 1.2)) continue;
     const d = rd + lookAngle(cx, cy) * 0.9 - 0.1, cells = F.plots[pl.i];
     if (pl.i >= F.n) {

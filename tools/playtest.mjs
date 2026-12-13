@@ -2155,7 +2155,7 @@ await scenario('farm2', '設計師第十一次紙條（第 4 批）：第二世�
   // 種：看著第一塊土地，選著種子按 E 種下；永凍水晶梨不用澆水
   const plant = await page.evaluate(new Function(`
     const pl = farmPlots2()[0];
-    Object.assign(G.p, { x: pl.x + 1, y: pl.y + 2.6 }); ${look('pl.x + 1', 'pl.y + 1')}
+    Object.assign(G.p, { x: pl.x - 0.5, y: pl.y + 0.5 }); ${look('pl.x + 1', 'pl.y + 0.5')}
     G.selId = 's2_apple'; G.handEmpty = false;
     const t = getTarget(); t.action();
     for (const k of ['apple', 'crystal', 'eclipse', 'hourglass', 'banana']) plantSeed2(0, k);
@@ -2170,7 +2170,7 @@ await scenario('farm2', '設計師第十一次紙條（第 4 批）：第二世�
     const t = getTarget(); t.action();
     const got = farm2().water;
     const pl = farmPlots2()[0];
-    Object.assign(G.p, { x: pl.x + 1, y: pl.y + 2.6 }); ${look('pl.x + 1', 'pl.y + 1')}
+    Object.assign(G.p, { x: pl.x - 0.5, y: pl.y + 0.5 }); ${look('pl.x + 1', 'pl.y + 0.5')}
     const t2 = getTarget(); t2.action();
     return { well: t.label, got, wl: t2.label, dry: farm2().plots[0].filter(c => c && !c.w).length, left: farm2().water };`));
   check(water.well === '用水桶接水' && water.got === 12, `看著水井按住 E 要接滿一桶水（「${water.well}」、${water.got}）`);
@@ -2196,7 +2196,7 @@ await scenario('farm2', '設計師第十一次紙條（第 4 批）：第二世�
   // 收成：收成動畫（水果名字、等級顏色的光圈、skip）
   const harv = await page.evaluate(new Function(`
     const pl = farmPlots2()[0];
-    Object.assign(G.p, { x: pl.x + 1, y: pl.y + 2.6 }); ${look('pl.x + 1', 'pl.y + 1')}
+    Object.assign(G.p, { x: pl.x - 0.5, y: pl.y + 0.5 }); ${look('pl.x + 1', 'pl.y + 0.5')}
     const t = getTarget(); t.action();
     return { label: t.label, anim: !!document.querySelector('#mBody .f2harv .f2ring'), name: document.querySelector('#mBody .f2name').textContent, skip: !!document.querySelector('#mBody button[data-act="skip"]'), apple: G.inv.f2_apple, eclipse: G.inv.f2_eclipse, empty: farm2().plots[0].every(c => !c) };`));
   check(/^收成/.test(harv.label) && harv.anim && harv.skip && harv.name, `看著成熟的土地按住 E 要收成，跳出收成動畫（光圈、「${harv.name}」、skip）`);
