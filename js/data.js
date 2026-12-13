@@ -4,9 +4,9 @@
 const TILE = 32;
 // 地圖大小：第一、二世界是 44×33 的房子；第三世界是一列 59 格長的列車（換世界時由 applyWorld 設定）
 let MAP_W = 44, MAP_H = 33;
-const MAP_SIZE = { 1: [44, 33], 2: [44, 33], 3: [59, 25], 4: [100, 76], 5: [80, 80], 6: [64, 64] };   // 第四世界的大小在下面的 W4W、W4H
+const MAP_SIZE = { 0: [20, 15], 1: [44, 33], 2: [44, 33], 3: [59, 25], 4: [100, 76], 5: [80, 80], 6: [64, 64] };   // 第四世界的大小在下面的 W4W、W4H
 // 白天和晚上多長（秒）：第四世界照設計師的要求，早上 5 分鐘、晚上 6 分鐘
-const DAY_SECS = { 1: 150, 2: 150, 3: 150, 4: 300, 5: 360, 6: 300 }, NIGHT_SECS = { 1: 150, 2: 150, 3: 150, 4: 240, 5: 300, 6: 240 };   // 第四世界：白天 5 分鐘、晚上 4 分鐘（設計師第七次紙條）   // 第五世界：早上 6 分鐘、晚上 5 分鐘（設計圖）
+const DAY_SECS = { 0: 150, 1: 150, 2: 150, 3: 150, 4: 300, 5: 360, 6: 300 }, NIGHT_SECS = { 0: 150, 1: 150, 2: 150, 3: 150, 4: 240, 5: 300, 6: 240 };   // 第四世界：白天 5 分鐘、晚上 4 分鐘（設計師第七次紙條）   // 第五世界：早上 6 分鐘、晚上 5 分鐘（設計圖）
 
 // 房間（格子座標，含邊界）。level 越高，找到的燈泡越好
 // ROOMS_HOUSE 是第一、二世界的房子；ROOMS 是現在這個世界用的清單，換世界時由 roomsForWorld 重新填
@@ -334,7 +334,7 @@ const DIFFS = {
 // ====================================================================
 // 第二世界：家的花園。房間和門的位置都跟第一世界一樣，只換名字、地板和家具
 // ====================================================================
-const WORLD_NAMES = { 1: '第一世界：家', 2: '第二世界：家的花園', 3: '第三世界：末班列車', 4: '第四世界：無盡賣場', 5: '第五世界：世界夾層', 6: '第六關：褪色遊園' };
+const WORLD_NAMES = { 0: '派對大廳', 1: '第一世界：家', 2: '第二世界：家的花園', 3: '第三世界：末班列車', 4: '第四世界：無盡賣場', 5: '第五世界：世界夾層', 6: '第六關：褪色遊園' };
 const ROOMS_W2 = {
   attic:    { name: '紫藤花架', floor: 'grass2', dayDark: 0.25 },
   study:    { name: '樹洞書屋', floor: 'grass' },
@@ -361,7 +361,18 @@ const GARDEN_W2 = {
   hedge: 1.9, hedgeOut: 3.4,           // 隔間的矮樹籬、外圍的高樹籬
 };
 // 第三世界的房間在下面（ROOMS_W3：整列車、車頂和車站，格局跟房子完全不同）
+// 派對大廳（設計師第十一次紙條 32；lobby.js）是「第 0 關」：一個大房間，沒有門、家具、燈座、怪物，時間不走。
+// 地上 6 個框（每一關一個），站進去的人一起去那一關。LOBBY0.frames 的 w 是哪一關、x／y 是框的中心、r 是半邊長、side 是立牌靠哪面牆
+const ROOMS_W0 = [{ id: 'lobby', name: '派對大廳', x: 1, y: 1, w: 18, h: 13, floor: 'wood', level: 0 }];
+const LOBBY0 = {
+  start: { x: 10, y: 7.5, face: -Math.PI / 2 },
+  frames: [
+    { w: 1, x: 4.5, y: 3.4, r: 1.3, side: 'n' }, { w: 2, x: 10, y: 3.4, r: 1.3, side: 'n' }, { w: 3, x: 15.5, y: 3.4, r: 1.3, side: 'n' },
+    { w: 4, x: 4.5, y: 11.6, r: 1.3, side: 's' }, { w: 5, x: 10, y: 11.6, r: 1.3, side: 's' }, { w: 6, x: 15.5, y: 11.6, r: 1.3, side: 's' },
+  ],
+};
 function roomsForWorld(w) {
+  if (w === 0) return ROOMS_W0.map(r => ({ ...r }));
   if (w === 3) return ROOMS_W3.map(r => ({ ...r }));
   if (w === 4) return W4MAP.rooms.map(r => ({ ...r }));
   if (w === 5) return W5MAP.rooms.map(r => ({ ...r }));
@@ -613,14 +624,15 @@ function furnTopH(f, dx, dy) {
 }
 const FURN_W1 = FURN.map(f => ({ ...f }));
 function furnForWorld(w) {
+  if (w === 0) return [];
   if (w === 3) return FURN_W3.map(f => ({ ...f }));
   if (w === 4) return W4MAP.furn.map(f => ({ ...f }));
   if (w === 5) return W5MAP.furn.map(f => ({ ...f }));
   if (w === 6) return W6MAP.furn.map(f => ({ ...f }));
   return FURN_W1.map(f => ({ ...f, ...(w === 2 ? FURN_W2[f.id] || {} : {}) }));
 }
-const doorsForWorld = w => (w >= 5 ? [] : w === 4 ? W4MAP.doors : w === 3 ? DOORS_W3 : DOORS_HOUSE).map(d => ({ ...d }));
-const socketsForWorld = w => (w >= 4 ? [] : w === 3 ? SOCKETS_W3 : SOCKETS_HOUSE).map(s => ({ ...s }));   // 第四世界沒有天花板燈座：燈泡全變檯燈
+const doorsForWorld = w => (w >= 5 || w === 0 ? [] : w === 4 ? W4MAP.doors : w === 3 ? DOORS_W3 : DOORS_HOUSE).map(d => ({ ...d }));
+const socketsForWorld = w => (w >= 4 || w === 0 ? [] : w === 3 ? SOCKETS_W3 : SOCKETS_HOUSE).map(s => ({ ...s }));   // 第四世界沒有天花板燈座：燈泡全變檯燈
 // 賣場裡面的牆格（柱子、樣品間的牆、小房間的牆）：第四世界才有，buildMap 在房間之後、門之前放
 const wallsForWorld = w => (w === 4 ? W4MAP.walls : w === 5 ? W5MAP.walls : w === 6 ? W6MAP.walls : []);   // 第五世界的水可以踩進去，不是牆
 

@@ -67,11 +67,12 @@ const ROOM_CLIP = {};
 // 世界：第一世界（家）、第二世界（家的花園）
 // ====================================================================
 let curWorld = 1;                       // 現在畫面上蓋好的是哪個世界
+const isLobby = () => curWorld === 0;   // 派對大廳（第 0 關，lobby.js）：用第一世界那一套，只是沒有怪物、時間不走、不存檔
 const isW2 = () => curWorld === 2;
 const isW3 = () => curWorld === 3;
 const isW4 = () => curWorld >= 4;   // 第五世界（world5.js 的 isW5）也用第四世界那一套：背包、自己蓋房子、火爐、天氣
 const HOUSE = () => (isW6() ? '遊樂園' : isW5() ? '草原' : isW4() ? '賣場' : isW3() ? '列車' : isW2() ? '花園' : '屋子');
-const worldOf = w => (w === 6 ? 6 : w === 5 ? 5 : w === 4 ? 4 : w === 3 ? 3 : w === 2 ? 2 : 1);
+const worldOf = w => (w === 0 ? 0 : w === 6 ? 6 : w === 5 ? 5 : w === 4 ? 4 : w === 3 ? 3 : w === 2 ? 2 : 1);
 // 換世界：換家具清單、門、房間名字和地板，再重新蓋地圖和 3D 場景
 function applyWorld(w) {
   w = worldOf(w);
@@ -96,6 +97,7 @@ function applyWorld(w) {
   fixFlows.clear();
   flow = null;
   bookBuilt = false;
+  document.body.classList.toggle('lobby', w === 0);
   document.body.classList.toggle('w2', w === 2);
   document.body.classList.toggle('w3', w === 3);
   document.body.classList.toggle('w4', w >= 4);   // 第五世界也用第四世界的按鈕（蓋房子、背包）
@@ -301,6 +303,7 @@ function newGame(diff = 'normal', world = 1, carry = null) {
   applyWorld(world);
   G = freshState(world);
   G.diff = DIFFS[diff] ? diff : 'normal';
+  if (world === 0) { Object.assign(G.p, LOBBY0.start); G.p.x += rand(-2.5, 2.5); G.p.y += rand(-1, 1); G.t = 40; }   // 派對大廳：站在中間附近（大家不要疊在一起），時間停在白天
   if (world === 3) Object.assign(G.p, W3.start);   // 第三世界從景觀車廂開始
   if (world === 4) Object.assign(G.p, W4.start);   // 第四世界從賣場的入口開始
   if (world === 5) Object.assign(G.p, W5.start);   // 第五世界從草原的正中間開始
@@ -313,6 +316,7 @@ function newGame(diff = 'normal', world = 1, carry = null) {
   refillContainers(0.6);
   if (G.containers.kdrawer) G.containers.kdrawer.items = ['chocolate', 'snack']; // 第一天廚房抽屜（第二世界是野餐箱）一定有吃的（平底鍋現在一開始就在背包裡）
   prepareDay();
+  if (world === 0) { G.stock = []; G.gift = null; G.ev.deliveryAt = -1; }   // 派對大廳沒有商人、禮物、送貨員
   if (carry) {
     G.inv = { ...carry.inv }; G.coins = carry.coins || 0; G.p.flashLv = carry.flashLv || 1;
     if (carry.stats) G.stats.bestTier = carry.stats.bestTier || 1;
@@ -324,12 +328,14 @@ function newGame(diff = 'normal', world = 1, carry = null) {
     addItem('pan', 1);
     G.selId = 'pan';
   }
+  if (world === 0) { G.inv = {}; G.selId = null; }   // 派對大廳：兩手空空
   // 一定要有的東西放在起點旁邊的地上，不塞進背包：第三世界第 1 夜要燒的木柴（不然會不夠）、第五世界先蓋個小地方的 12 個木頭方塊
   if (world === 3) G.pickups.push({ x: G.p.x + 0.8, y: G.p.y, id: 'wood', n: 3, keep: 1, t: 0 });
   if (world === 5) G.pickups.push({ x: G.p.x + 1, y: G.p.y + 1, z: 0, id: 'blk1', n: 12, keep: 1, t: 0 });
   saveGame();
   startPlay();
-  if (world === 6) showBig('第六關：褪色遊園', '第 1 天：搜攤位和紙箱，準備好相機');
+  if (world === 0) showBig('🎉 派對大廳', '走進地上的框，跟站在同一個框裡的人一起去那一關');
+  else if (world === 6) showBig('第六關：褪色遊園', '第 1 天：搜攤位和紙箱，準備好相機');
   else if (world === 5) showBig('第五世界：世界夾層', '第 1 天：砍樹、摘果子、用方塊蓋一間房子');
   else if (world === 4) showBig('第四世界：無盡賣場', '第 1 天：拿板子蓋一間房子、找食物');
   else if (world === 3) showBig('第三世界：末班列車', '第 1 天：下車去車站找燃料和物資');
@@ -373,7 +379,7 @@ function recordSave(s, shot) {
   writeSaves([rec, ...list.filter(r => r.id !== s.run)].slice(0, SAVES_MAX));
 }
 function saveGame() {
-  if (noSave() || isGuest()) return;   // 測試版、試玩的一局不存檔；跟朋友一起玩的客人也不存（玩的是房主的世界，自己的存檔不變）
+  if (noSave() || isGuest() || isLobby()) return;   // 測試版、試玩的一局不存檔；派對大廳也不存；跟朋友一起玩的客人也不存（玩的是房主的世界，自己的存檔不變）
   const s = {
     v: 1, day: G.day, diff: G.diff, world: G.world || 1,
     p: { x: G.p.x, y: G.p.y, hp: G.p.hp, san: G.p.san, hunger: G.p.hunger, bat: G.p.bat, flashLv: G.p.flashLv, candleLeft: G.p.candleLeft },   // candleLeft：手上那根蠟燭還能燒幾秒
@@ -2747,7 +2753,7 @@ function makeStock() {
   for (const st of G.stock) if (WEAPON_PRICE[st.id]) st.price = WEAPON_PRICE[st.id];
 }
 const WEAPON_PRICE = { pan: 4, slingshot: 6, watergun: 8, amulet: 7, strongflash: 9, megaflash: 15 };
-const merchantHere = () => !!G && G.phase === 'day' && G.t < DAY_LEN - DUSK;
+const merchantHere = () => !!G && !isLobby() && G.phase === 'day' && G.t < DAY_LEN - DUSK;   // 派對大廳沒有商人
 function updateDelivery(dt) {
   const ev = G.ev;
   if (G.phase !== 'day') return;
@@ -3963,6 +3969,8 @@ function update(dt) {
   buildLights();
   updatePlayer(dt);
   if (mode !== 'play') return;
+  // 派對大廳：只有走路。沒有怪物、時間不走、不餓不扣血（站在哪個框由 lobby.js 自己的計時器看，暫停的時候也照算）
+  if (isLobby()) { Object.assign(G.p, { hp: 100, san: 100, hunger: 100, bat: 100 }); G.target = null; return; }
   if (isW3()) { updateWarmth3(dt); if (mode !== 'play') return; }
   if (isW4()) { update4(dt); updateHazards4(dt); if (mode !== 'play') return; }
   updateSeen(dt);
