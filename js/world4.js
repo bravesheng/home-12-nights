@@ -981,6 +981,10 @@ function shelfSlots4(f) {
     case 'drink4': row(0.45, dep - 0.74, 0.3); break;
     case 'tvshelf4': for (const y of TVSHELF4_LEVELS) row(y + 0.03, dep / 2, 0.75); break;
     case 'coldcase': for (const y of [0.2, 0.62, 1.04, 1.46]) row(y + 0.02, dep - 0.45, 0.32); break;
+    // 第六關（world6.js 的 stock6）：攤位的檯面、倉庫鐵架的中間兩層、紙箱上面
+    case 'stall6': row(0.975, 0.33, 0.5); break;
+    case 'rack6': for (const y of [0.89, 1.49]) row(y + 0.005, 0.24, 0.6); break;
+    case 'crate6': slots.push({ x: f.x + 0.5, y: f.y + 0.5, h: [0.625, 0.905, 0.57][f.kind || 0] || 0.625, a: out }); break;
   }
   return (f._slots = slots);
 }

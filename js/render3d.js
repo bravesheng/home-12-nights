@@ -6287,6 +6287,66 @@ function buildItem3D(id) {
     case 'coin': for (let i = 0; i < 3; i++) cyl(g, 0.028, 0.028, 0.006, (i - 1) * 0.004, i * 0.006, 0, lm('#f2c14e'), 14); break;
     case 'wood': for (let i = 0; i < 3; i++) { const c = cyl(g, 0.035, 0.035, 0.32, 0, 0.035 + (i === 2 ? 0.06 : 0), (i === 2 ? 0 : i - 0.5) * 0.072, lm('#8a5a32'), 8); c.rotation.z = Math.PI / 2; } break;
     case 'charcoal': for (let i = 0; i < 4; i++) sph(g, 0.035, (i - 1.5) * 0.04, 0.03, (i % 2) * 0.03, lm('#222222'), 1.2, 0.8, 1); break;
+    // 第六關的東西（設計師第十一次紙條 28：食物不要變盒子）：每一樣都做成看得出是什麼的模型
+    case 'apple5': { sph(g, 0.042, 0, 0.04, 0, lm('#b8322a'), 1, 0.92, 1, 12); sph(g, 0.03, 0.012, 0.05, 0.01, lm('#d8683a'), 1, 0.9, 1, 8); cyl(g, 0.003, 0.004, 0.025, 0, 0.072, 0, lm('#4a3420'), 5); const lf = sph(g, 0.016, 0.014, 0.092, 0, lm('#4a8a3a'), 1.4, 0.25, 0.8, 6); lf.rotation.z = 0.5; break; }
+    case 'toast6': {
+      const crust = lm('#9a6230'), crumb = lm('#e8cf9a');
+      for (const [x, rz, z] of [[-0.012, 0.16, 0], [0.02, -0.5, 0.012]]) {
+        const s = new THREE.Group(); s.position.set(x, 0, z); s.rotation.z = rz; g.add(s);
+        box(s, -0.011, 0.011, 0, 0.1, -0.05, 0.05, crust); box(s, -0.0125, 0.0125, 0.008, 0.092, -0.042, 0.042, crumb, false);
+        sph(s, 0.03, 0, 0.1, -0.022, crust, 0.38, 0.6, 1, 8); sph(s, 0.03, 0, 0.1, 0.022, crust, 0.38, 0.6, 1, 8);
+      }
+      break;
+    }
+    case 'cheese6': {
+      const w = new THREE.Mesh(geo('cheese6', () => { const sh = new THREE.Shape(); sh.moveTo(-0.03, 0); sh.lineTo(0.085, 0.045); sh.lineTo(0.085, -0.045); sh.closePath(); return new THREE.ExtrudeGeometry(sh, { depth: 0.055, bevelEnabled: false }).rotateX(-Math.PI / 2); }), lm('#e8b83a')); g.add(w);
+      for (const [x, y, z, r] of [[0.03, 0.04, 0.012, 0.012], [0.055, 0.02, 0.02, 0.008], [0.015, 0.02, -0.02, 0.009], [0.04, 0.056, -0.005, 0.01]]) sph(g, r, x, y, z, lm('#b8841e'), 1, 1, 1, 6);
+      break;
+    }
+    case 'drum6': {
+      const m = sph(g, 0.045, -0.02, 0.045, 0, lm('#a8581e'), 1.35, 0.95, 1, 10); m.rotation.z = 0.25;
+      sph(g, 0.03, -0.045, 0.058, 0, lm('#c8782a'), 1.1, 0.8, 0.9, 8);
+      const b = cyl(g, 0.011, 0.014, 0.09, 0, 0, 0, lm('#ece4d0'), 7); b.rotation.z = Math.PI / 2 - 0.25; b.position.set(0.07, 0.035, 0);
+      for (const z of [-0.012, 0.012]) sph(g, 0.014, 0.115, 0.024, z, lm('#ece4d0'), 1, 1, 1, 6);
+      break;
+    }
+    case 'coffee6': cup(0.036, 0.028, 0.1, lm('#ece6d8')); cup(0.0375, 0.034, 0.04, lm('#8a5a34'), 0.035); cup(0.039, 0.039, 0.012, lm('#2a2422'), 0.1); cup(0.02, 0.03, 0.008, lm('#2a2422'), 0.112); break;
+    case 'energy6': cup(0.028, 0.028, 0.13, lm('#1e6a6a')); cup(0.0285, 0.0285, 0.03, lm('#e8d23a'), 0.05); cup(0.025, 0.028, 0.008, lm('#b8bcc0'), 0.13); cup(0.024, 0.028, 0.006, lm('#b8bcc0'), -0.001); box(g, -0.008, 0.008, 0.138, 0.141, -0.004, 0.012, lm('#8a8e92'), false); break;
+    case 'chili6': {
+      const red = lm('#c8201a');
+      for (let i = 0; i < 5; i++) { const k = i / 4, m = sph(g, 0.02 - k * 0.012, -0.05 + k * 0.1, 0.02 + k * k * 0.02, 0, red, 1.7, 1, 1, 8); m.rotation.z = k * 0.6; }
+      const st = cyl(g, 0.004, 0.007, 0.03, 0, 0, 0, lm('#3a7a2a'), 5); st.rotation.z = 1.1; st.position.set(-0.078, 0.028, 0); sph(g, 0.013, -0.062, 0.022, 0, lm('#3a7a2a'), 1, 0.7, 1, 6);
+      break;
+    }
+    case 'honey6': cup(0.04, 0.036, 0.085, lm('#d8922a', { transparent: true, opacity: 0.86 })); cup(0.03, 0.03, 0.06, lm('#b86a12'), 0.01); cup(0.041, 0.041, 0.018, lm('#c8a24a'), 0.085); box(g, -0.022, 0.022, 0.025, 0.06, 0.037, 0.039, lm('#f2ead0'), false); break;
+    case 'shroom6': {
+      cup(0.016, 0.022, 0.06, lm('#ece4d0'));
+      const cap = new THREE.Mesh(geo('shroom6', () => new THREE.SphereGeometry(0.055, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.75, 1)), lm('#c83a6a')); cap.position.y = 0.055; g.add(cap);
+      cup(0.05, 0.02, 0.012, lm('#e8d8c8'), 0.046);
+      [['#e8d23a', 0.03, 0.02], ['#3ab8c8', -0.025, 0.025], ['#f2f2ea', 0, -0.035], ['#8ad84a', -0.03, -0.012], ['#f2f2ea', 0.012, 0.0]].forEach(([c, x, z]) => sph(g, 0.011, x, 0.055 + Math.sqrt(Math.max(0, 0.055 * 0.055 - x * x - z * z)) * 0.75, z, lm(c), 1, 0.5, 1, 6));
+      break;
+    }
+    case 'medpack6': {
+      sph(g, 0.06, 0, 0.045, 0, lm('#e8ece8'), 1.45, 0.72, 0.55, 12); box(g, -0.085, 0.085, 0.082, 0.09, -0.012, 0.012, lm('#3a4a52'), false);
+      box(g, -0.028, 0.028, 0.036, 0.052, 0.03, 0.035, lm('#c8262a'), false); box(g, -0.008, 0.008, 0.016, 0.072, 0.03, 0.0352, lm('#c8262a'), false);
+      box(g, -0.02, 0.02, 0.088, 0.105, -0.006, 0.006, lm('#3a4a52'), false);
+      break;
+    }
+    case 'herb6': {
+      const leaf = [lm('#3a8a4a'), lm('#5aaa5a'), lm('#2a6a3a')];
+      for (let i = 0; i < 7; i++) { const a = (i - 3) * 0.32, st = cyl(g, 0.003, 0.004, 0.1, 0, 0, 0, lm('#4a6a2a'), 4); st.rotation.z = -a; st.position.set(Math.sin(a) * 0.05, 0.05, (i % 2) * 0.008); const lf = sph(g, 0.022, Math.sin(a) * 0.1, 0.1 + Math.cos(a) * 0.012, (i % 2) * 0.008, leaf[i % 3], 0.6, 1.5, 0.22, 7); lf.rotation.z = -a; }
+      cup(0.012, 0.012, 0.014, lm('#c8262a'), 0.018); sph(g, 0.007, 0.012, 0.03, 0.008, lm('#f2e6a8'), 1, 1, 1, 5);
+      break;
+    }
+    case 'cotton6': { cyl(g, 0.003, 0.003, 0.17, 0, 0, 0, lm('#e8dcc0'), 5); const pk = lm('#f2a8c8'); sph(g, 0.05, 0, 0.15, 0, pk, 1, 1.15, 1, 10); sph(g, 0.036, 0.022, 0.185, 0.012, lm('#f8c0d8'), 1, 1, 1, 8); sph(g, 0.034, -0.024, 0.125, -0.012, pk, 1, 1, 1, 8); sph(g, 0.03, 0.02, 0.118, -0.02, lm('#f8c0d8'), 1, 1, 1, 8); break; }
+    case 'popcorn6': {
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, m = box(g, -0.0165, 0.0165, 0, 0.1, -0.002, 0.002, lm(i % 2 ? '#c8262a' : '#f2ece0'), false); m.position.set(Math.sin(a) * 0.036, 0.05, Math.cos(a) * 0.036); m.rotation.order = 'YXZ'; m.rotation.y = a; m.rotation.x = 0.08; }
+      cup(0.03, 0.03, 0.004, lm('#f2ece0'));
+      for (let i = 0; i < 11; i++) sph(g, 0.013, Math.cos(i * 2.1) * 0.022 * (i % 3 ? 1 : 0.3), 0.1 + (i % 3) * 0.008, Math.sin(i * 2.1) * 0.022 * (i % 3 ? 1 : 0.3), lm(i % 4 ? '#f6ecc0' : '#e8c86a'), 1, 0.85, 1, 6);
+      break;
+    }
+    case 'flashbulb6': sph(g, 0.03, 0, 0.055, 0, lm('#eef6ff', { transparent: true, opacity: 0.7 }), 1, 1.15, 1, 10); sph(g, 0.008, 0, 0.055, 0, ownBasic({ color: 0xfff0b0 }), 1, 1.6, 1, 6); cup(0.016, 0.014, 0.026, lm('#a8acb0')); cup(0.006, 0.008, 0.006, lm('#3a3a3c'), -0.005); break;
+    case 'film6': { cup(0.022, 0.022, 0.055, lm('#1c1c1e')); cup(0.0228, 0.0228, 0.03, lm('#e8b82a'), 0.012); cup(0.024, 0.024, 0.006, lm('#8a8e92'), 0.055); cup(0.008, 0.008, 0.01, lm('#8a8e92'), 0.061); const tg = box(g, 0.02, 0.06, 0.012, 0.044, -0.001, 0.001, lm('#3a2a1e'), false); tg.rotation.y = -0.2; break; }
     default:
       if (it.kind === 'bulb' && isTvTier(it.tier)) {
         // 電視（第 6 級以上的燈泡）：一台小電視，螢幕是那一級燈泡的顏色
@@ -18379,7 +18439,9 @@ function fog6Mat(op) {
 }
 // 攤位上的貨：水、一盤點心、電池、藥盒、鑰匙、地圖、鐵盒、一袋糖果。顏色放在一張小色票貼圖上（每個零件的 UV 指到自己的顏色），
 // 整個攤位的貨合併成一個網格，只有透明的水瓶另外一個
-const GOODS6 = ['#3a78c8', '#e8eef2', '#e6e2da', '#c8883c', '#dca658', '#b8702c', '#c83a8a', '#3a9a5a', '#d87a2a', '#3a6ac0', '#2a2a2c', '#c8c8c8', '#e8ece6', '#9a8a5a', '#b8a468', '#d8cfae', '#8ab0a8', '#4a5a48', '#3a4838', '#d86aa0', '#6a9ad8', '#d8c05a'];
+const GOODS6 = ['#3a78c8', '#e8eef2', '#e6e2da', '#c8883c', '#dca658', '#b8702c', '#c83a8a', '#3a9a5a', '#d87a2a', '#3a6ac0', '#2a2a2c', '#c8c8c8', '#e8ece6', '#9a8a5a', '#b8a468', '#d8cfae', '#8ab0a8', '#4a5a48', '#3a4838', '#d86aa0', '#6a9ad8', '#d8c05a',
+  // 摩天輪的車廂、旋轉木馬的馬（設計師第十一次紙條 27）
+  '#b8483c', '#3f6f96', '#c9a23e', '#4f7d5a', '#e4dcc6', '#4a4640', '#6a4a34', '#c8a24a', '#d9d2c4', '#9a968e', '#8a5a3a', '#2a2422', '#caa66a', '#3a2a20', '#1c1814', '#a8322a', '#2f4f86', '#7a4a32'];
 let goods6M = null;
 function goodsMat6() {
   if (goods6M) return goods6M;
@@ -18456,6 +18518,86 @@ window.park6Info = () => {
   for (const f of FURN) if (['board6', 'freak6', 'mstall6', 'booth6', 'notice6'].includes(f.type) && furn3d[f.id]) { let n = 0, tri = 0; furn3d[f.id].g.traverse(o => { if (o.isMesh) { n++; const gm = o.geometry; tri += (gm.index ? gm.index.count : gm.attributes.position.count) / 3; } }); out.parts[f.type] = { n, tri: Math.round(tri), glass: !!furn3d[f.id].glass, beasts: furn3d[f.id].beasts || 0 }; }
   return out;
 };
+// ---------- 遊樂設施（設計師第十一次紙條 27：摩天輪、旋轉木馬做真、做高級、會轉、能坐、實心） ----------
+// 用色票貼圖（goodsMat6）上色的零件：同一組裡不管幾個顏色，合併之後都是一個網格
+function pal6(parent) {
+  const M = goodsMat6(), add = m => { m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
+  return {
+    B(x0, x1, y0, y1, z0, z1, col) { const m = add(new THREE.Mesh(goodsGeo6('b', () => new THREE.BoxGeometry(1, 1, 1), col), M)); m.scale.set(Math.max(0.001, x1 - x0), Math.max(0.001, y1 - y0), Math.max(0.001, z1 - z0)); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); return m; },
+    C(rt, rb, h, x, y0, z, col, seg = 8) { const m = add(new THREE.Mesh(goodsGeo6(`c${rt},${rb},${h},${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg), col), M)); m.position.set(x, y0 + h / 2, z); return m; },
+    S(r, x, y, z, col, sx = 1, sy = 1, sz = 1) { const m = add(new THREE.Mesh(goodsGeo6('s' + r, () => new THREE.SphereGeometry(r, 9, 7), col), M)); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; },
+    T(key, pts, rs, col, seg = 7, n = 9) { return add(new THREE.Mesh(goodsGeo6('t' + key, () => tubeGeo('pal6' + key, pts, rs, seg, n).clone(), col), M)); },
+  };
+}
+// 把一組零件合併好，再整組標成「不要跟家具其他零件合併」（會動的東西：輪子、車廂、木馬、標本）
+function seal6(grp) {
+  mergeByMat(grp);
+  grp.traverse(o => { if (o.isMesh || o.isSprite) o.userData.keep = true; });
+  grp.userData.keep = true;
+  return grp;
+}
+// 一匹旋轉木馬的馬（朝 +x、腳底在 y = 0、鐵桿穿過馬鞍前面）：奔跑的姿勢、鬃毛、尾巴、馬鞍和毯子、馬鐙
+const HORSE6 = [['#d9d2c4', '#e4dcc6', '#a8322a'], ['#9a968e', '#3a2a20', '#2f4f86'], ['#8a5a3a', '#3a2a20', '#c8a24a'], ['#2a2422', '#3a2a20', '#a8322a'], ['#caa66a', '#e4dcc6', '#2f4f86']];
+function horse6(H, i) {
+  const P = pal6(H), [body, mane, sad] = HORSE6[i % HORSE6.length], o = -0.12, hoof = '#1c1814';
+  P.T('hB', [[-0.44 + o, 0.96, 0], [-0.2 + o, 1.0, 0], [0.1 + o, 0.98, 0], [0.38 + o, 1.03, 0]], [0.15, 0.2, 0.2, 0.17], body, 9, 10).scale.z = 0.78;
+  P.S(0.16, -0.44 + o, 0.97, 0, body, 1, 1, 0.8); P.S(0.17, 0.38 + o, 1.03, 0, body, 1, 1, 0.8);
+  P.T('hN', [[0.3 + o, 1.05, 0], [0.45 + o, 1.26, 0], [0.53 + o, 1.46, 0]], [0.155, 0.1, 0.075], body, 8, 8).scale.z = 0.75;
+  P.T('hH', [[0.48 + o, 1.48, 0], [0.6 + o, 1.43, 0], [0.72 + o, 1.31, 0], [0.79 + o, 1.22, 0]], [0.07, 0.088, 0.062, 0.046], body, 8, 8).scale.z = 0.8;
+  for (const z of [-0.045, 0.045]) { P.C(0, 0.024, 0.075, 0.5 + o, 1.53, z, body, 5); P.S(0.014, 0.62 + o, 1.455, z * 1.45, hoof); }
+  for (let k = 0; k < 5; k++) P.S(0.05, 0.31 + o + k * 0.047, 1.15 + k * 0.088, 0, mane, 1, 1.5, 0.5).rotation.z = -0.5;
+  P.S(0.04, 0.55 + o, 1.53, 0, mane, 1.3, 0.8, 0.6);
+  P.T('hT', [[-0.54 + o, 1.05, 0], [-0.68 + o, 0.99, 0], [-0.74 + o, 0.77, 0], [-0.7 + o, 0.56, 0]], [0.035, 0.052, 0.046, 0.015], mane, 6, 8);
+  for (const z of [-0.1, 0.1]) {
+    const up = z > 0 ? 0.07 : 0;   // 一邊的前腳抬得比較高（在跑）
+    P.T('hF' + z, [[0.32 + o, 0.94, z], [0.5 + o, 0.76 + up, z], [0.45 + o, 0.52 + up, z], [0.58 + o, 0.36 + up, z]], [0.078, 0.05, 0.035, 0.03], body, 6, 8); P.C(0.036, 0.042, 0.06, 0.6 + o, 0.29 + up, z, hoof, 6).rotation.z = -0.5;
+    P.T('hR' + z, [[-0.38 + o, 0.93, z], [-0.52 + o, 0.7, z], [-0.43 + o, 0.48, z], [-0.6 + o, 0.34 - up, z]], [0.092, 0.056, 0.036, 0.03], body, 6, 8); P.C(0.036, 0.042, 0.06, -0.63 + o, 0.27 - up, z, hoof, 6).rotation.z = 0.6;
+    P.B(o - 0.012, o + 0.012, 0.82, 1.1, z * 1.62 - 0.004, z * 1.62 + 0.004, '#c8a24a'); P.B(o - 0.04, o + 0.04, 0.79, 0.82, z * 1.62 - 0.02, z * 1.62 + 0.02, '#c8a24a');
+  }
+  P.S(0.2, o, 1.1, 0, '#e4dcc6', 1.2, 0.52, 0.84); P.S(0.165, o - 0.02, 1.19, 0, sad, 1.25, 0.4, 0.9);
+  P.S(0.05, o + 0.17, 1.24, 0, sad, 0.7, 1, 1.6); P.S(0.06, o - 0.22, 1.24, 0, sad, 0.6, 1, 1.8);
+  P.B(0.56 + o, 0.585 + o, 1.3, 1.5, -0.075, 0.075, sad);
+  mergeByMat(H);
+  return H;
+}
+let cabGlass6 = null, ghost6M = null;
+const gold6 = () => lm('#c8a24a');
+// 摩天輪的一個車廂（掛點在原點，往下掛）：鐵吊臂、圓頂、下半截的鐵皮和門、四個角柱、四面玻璃、裡面的長椅；另外藏著兩個人影（異常「車廂裡的人影」才看得到）
+function gondola6(cab, i) {
+  const P = pal6(cab), col = ['#b8483c', '#3f6f96', '#c9a23e', '#4f7d5a'][i % 4], cream = '#e4dcc6', dk = '#4a4640';
+  for (const z of [-0.56, 0.5]) { P.B(-0.035, 0.035, -0.5, 0.06, z, z + 0.06, dk); P.B(-0.5, 0.5, -0.5, -0.45, z, z + 0.06, dk); }
+  P.B(-0.8, 0.8, -0.58, -0.48, -0.62, 0.62, col); P.B(-0.62, 0.62, -0.48, -0.42, -0.46, 0.46, cream); P.C(0.05, 0.07, 0.06, 0, -0.42, 0, '#c8a24a', 8);
+  P.B(-0.74, 0.74, -2.02, -1.95, -0.57, 0.57, dk);
+  P.B(-0.74, 0.74, -1.95, -1.32, -0.57, -0.52, col); P.B(-0.74, -0.69, -1.95, -1.32, -0.52, 0.52, col); P.B(0.69, 0.74, -1.95, -1.32, -0.52, 0.52, col);
+  P.B(-0.74, -0.32, -1.95, -1.32, 0.52, 0.57, col); P.B(0.32, 0.74, -1.95, -1.32, 0.52, 0.57, col); P.B(-0.32, 0.32, -1.95, -1.32, 0.53, 0.56, cream); P.B(0.2, 0.25, -1.66, -1.6, 0.56, 0.59, '#c8a24a');
+  P.B(-0.76, 0.76, -1.34, -1.28, -0.59, 0.59, cream); P.B(-0.76, 0.76, -1.99, -1.93, -0.59, 0.59, cream);
+  for (const x of [-0.715, 0.715]) for (const z of [-0.545, 0.545]) P.B(x - 0.03, x + 0.03, -1.28, -0.58, z - 0.03, z + 0.03, cream);
+  P.B(-0.62, 0.62, -1.62, -1.55, -0.5, -0.16, '#6a4a34'); P.B(-0.62, 0.62, -1.55, -1.33, -0.5, -0.45, '#6a4a34'); P.B(-0.62, 0.62, -1.95, -1.62, -0.48, -0.44, dk);
+  P.B(-0.14, 0.14, -1.2, -1.02, 0.575, 0.585, cream);
+  cabGlass6 = cabGlass6 || lm('#c4dae2', { transparent: true, opacity: 0.2, depthWrite: false });
+  for (const z of [-0.545, 0.545]) box(cab, -0.69, 0.69, -1.28, -0.58, z - 0.004, z + 0.004, cabGlass6, false);
+  for (const x of [-0.715, 0.715]) box(cab, x - 0.004, x + 0.004, -1.28, -0.58, -0.52, 0.52, cabGlass6, false);
+  mergeByMat(cab);
+  ghost6M = ghost6M || new THREE.MeshBasicMaterial({ color: 0x050506 });
+  const gh = new THREE.Group(); gh.visible = false; cab.add(gh);
+  for (const x of [-0.3, 0.32]) { sph(gh, 0.115, x, -0.88, -0.3, ghost6M, 0.92, 1.15, 1, 10); sph(gh, 0.2, x, -1.3, -0.32, ghost6M, 1.05, 1.5, 0.6, 10); }
+  cab.traverse(o => { if (o.isMesh) { o.userData.keep = true; o.castShadow = false; } });
+  cab.userData.keep = true; cab.userData.ghost = gh;
+  return cab;
+}
+// 一段鐵欄杆（兩條橫桿、每隔一段一根直桿）：從 (x0, z0) 到 (x1, z1)
+function rail6(g, x0, z0, x1, z1, mat, h = 1.0) {
+  const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 1.2));
+  for (let i = 0; i <= n; i++) { const k = i / n; box(g, x0 + (x1 - x0) * k - 0.025, x0 + (x1 - x0) * k + 0.025, 0, h + 0.05, z0 + (z1 - z0) * k - 0.025, z0 + (z1 - z0) * k + 0.025, mat, false); }
+  for (const y of [h * 0.5, h]) { const m = box(g, 0, 1, 0, 1, 0, 1, mat, false); m.scale.set(L, 0.035, 0.035); m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); m.rotation.y = -Math.atan2(z1 - z0, x1 - x0); }
+}
+window.rides6Info = () => {
+  const out = { foods: {}, anoms: [...anom6Map.values()].map(r => r.t) };
+  for (const f of FURN) if ((f.type === 'wheel6' || f.type === 'carousel6') && furn3d[f.id]) { const r = furn3d[f.id]; let n = 0; r.g.traverse(o => { if (o.isMesh) n++; }); out[f.type] = f.type === 'wheel6' ? { n, cabs: r.cabs.length, rot: r.wheel.rotation.z, level: Math.max(...r.cabs.map(c => Math.abs(wrapA(c.rotation.z + r.wheel.rotation.z)))), ghosts: r.cabs.filter(c => c.userData.ghost.visible).length } : { n, horses: r.horses.length, rot: r.spin.rotation.y, ys: r.horses.map(h => +h.position.y.toFixed(3)) }; }
+  for (const id of ['apple5', 'toast6', 'cheese6', 'drum6', 'coffee6', 'energy6', 'chili6', 'honey6', 'shroom6', 'medpack6', 'herb6', 'cotton6', 'popcorn6', 'flashbulb6', 'film6', 'bandage', 'battery', 'key']) { let n = 0; item3D(id).traverse(o => { if (o.isMesh) n++; }); out.foods[id] = { n, box: labelMats.has('it:' + id) }; }
+  const fr = FURN_BY_ID.freak6 && furn3d.freak6; if (fr) out.freak = { glass: fr.glass.visible, sheep: fr.sheepG.visible };
+  return out;
+};
 // 第六關的家具
 function park6Furniture(f, g, r, W, D, side) {
   if (!isW6()) return false;
@@ -18528,7 +18670,7 @@ function park6Furniture(f, g, r, W, D, side) {
       tarp6(L, -0.03, len + 0.03, 2.3, 0.56, 2.2, 0.2, rust).castShadow = false;
       tape6(L, 0.07, 0.56, 0.44, len - 0.07, 0.5, 0.44);
       for (const y of [2.52, 3.2]) box(L, 0.07, len - 0.07, y, y + 0.03, 0.47, 0.5, steel, false);
-      const neon = box(L, 0.05, len - 0.05, 2.56, 3.2, 0.44, 0.46, neon6Mat('入口廣場', '#ff2a3c'), false); neon.userData.keep = true; neon.renderOrder = 3;
+      const neon = box(L, 0.05, len - 0.05, 2.56, 3.2, 0.44, 0.46, neon6Mat('入口廣場', '#ff2a3c'), false); neon.userData.keep = true; neon.renderOrder = 3; r.neon = neon; r.neonM = neon.material;
       const gl = ownSprite(glowTex, 0xff2030, { opacity: 0.4 }); gl.position.set(len / 2, 2.88, 0.4); gl.scale.set(3.4, 1.6, 1); L.add(gl);
       r.top = 2.2;
       return true;
@@ -18600,7 +18742,7 @@ function park6Furniture(f, g, r, W, D, side) {
     }
     case 'stall6': case 'mstall6': {
       // 攤位（照 54312.jpg）：木柱撐著帆布棚（中間高、兩邊垂下來）、棚子底下兩串彩色燈泡、前面一座木頭貨架
-      // 一層一層擺著水、點心、電池、藥盒、鑰匙、地圖，後面掛著褪色的海報；人形模特兒的攤位多一座高架子和一個木箱
+      // 底下三層擺著水、點心、電池、藥盒、鑰匙、地圖（擺好看的），檯面上是可以拿的真的東西，後面掛著褪色的海報；人形模特兒的攤位多一座高架子和一個木箱
       const big = f.type === 'mstall6', k = f.kind || 0, H = 2.3, L = front6(g, f, side);
       const cols = [['#8a4a40', '#cfc6b4'], ['#4a5f7a', '#cfc6b4'], ['#5a7052', '#d4ccb8'], ['#a8884a', '#d8d0bc']][k % 4];
       const tarp = big ? tarpMat6() : stripe6Mat(cols[0], cols[1]);
@@ -18622,7 +18764,8 @@ function park6Furniture(f, g, r, W, D, side) {
       for (const y of [0.05, 0.34, 0.63]) box(L, s0, s1, y, y + 0.035, sv0 + 0.01, sv1, wood, false);
       box(L, s0 - 0.05, s1 + 0.05, 0.92, 0.97, sv0 - 0.04, sv1 + 0.05, wood);
       const TBL = [[0, 0, 1, 7, 0, 1], [1, 7, 4, 2, 1, 6], [7, 5, 2, 6, 3, 3], [5, 6, 5, 3, 4, 2]], n = Math.max(4, Math.round(len * 2));
-      for (let s = 0; s < 4; s++) for (let i = 0; i < n; i++) {
+      // 檯面上擺的是真的東西（world4.js 的 shelfSlots4、world6.js 的 stock6：看著按 E 拿）；人形模特兒的攤位不能拿，照舊擺滿
+      for (let s = big ? 0 : 1; s < 4; s++) for (let i = 0; i < n; i++) {
         const u = s0 + 0.1 + (s1 - s0 - 0.2) * (i + 0.5) / n, kind = TBL[s][(i + k * (s + 1)) % 6];
         goods6(L, kind, u, s ? [0, 0.67, 0.375, 0.085][s] : 0.97, s ? sv0 + 0.16 : 0.3 + (i % 2) * 0.1, i + k);
       }
@@ -18711,11 +18854,11 @@ function park6Furniture(f, g, r, W, D, side) {
       const pm = tex6('pelt6', 256, 256, peltPaint6), eyeM = ownPhong('#0c0a0a', { specular: 0xffffff, shininess: 90 }), hoof = lm('#1c1814');
       const mk = (col, dt = 1) => withDetail(ownLM(col, { map: pm, emissive: cold }), 'fur', 5, dt);
       const hornM = withDetail(ownLM('#8c8068', { emissive: cold }), 'bone', 6, 1);
-      beast6(L, { x: u1 - 1.1, y: Y0 + 0.04, z: (v0 + v1) / 2 + 0.05, rot: Math.PI - 0.32, s: 1.3, fur: mk('#a48e78'), face: mk('#e2dac8', 0.6), dark: hoof, horn: hornM, eye: eyeM,
-        heads: [{ z: -0.1, yaw: 0.15, lift: 0.3, pitch: -0.1, turn: 0.1 }, { z: 0.11, yaw: -0.95, lift: -0.1, pitch: 0.1, turn: -0.2 }] });
-      beast6(L, { x: u0 + 0.72, y: Y0 + 0.04, z: (v0 + v1) / 2 + 0.2, rot: 1.2, s: 1.12, fur: mk('#5a4a40'), face: mk('#4a3c34', 0.6), nose: mk('#e6e0d2', 0.5), dark: hoof, horn: hornM, eye: eyeM, horns: true, beard: true,
-        heads: [{ yaw: 0.1, pitch: -0.1, turn: 0.25 }] });
-      r.beasts = 2;
+      r.sheepG = seal6(beast6(L, { x: u1 - 1.1, y: Y0 + 0.04, z: (v0 + v1) / 2 + 0.05, rot: Math.PI - 0.32, s: 1.3, fur: mk('#a48e78'), face: mk('#e2dac8', 0.6), dark: hoof, horn: hornM, eye: eyeM,
+        heads: [{ z: -0.1, yaw: 0.15, lift: 0.3, pitch: -0.1, turn: 0.1 }, { z: 0.11, yaw: -0.95, lift: -0.1, pitch: 0.1, turn: -0.2 }] }));   // 兩隻標本各自一組（異常：雙頭羊跑出來、黑山羊轉頭）
+      r.goatG = seal6(beast6(L, { x: u0 + 0.72, y: Y0 + 0.04, z: (v0 + v1) / 2 + 0.2, rot: 1.2, s: 1.12, fur: mk('#5a4a40'), face: mk('#4a3c34', 0.6), nose: mk('#e6e0d2', 0.5), dark: hoof, horn: hornM, eye: eyeM, horns: true, beard: true,
+        heads: [{ yaw: 0.1, pitch: -0.1, turn: 0.25 }] }));
+      r.beasts = 2; r.goat0 = r.goatG.rotation.y;
         for (const [v, op] of [[v0 + 0.25, 0.16], [v0 + 0.8, 0.3], [v1 - 0.2, 0.5]]) {
         const m = new THREE.Mesh(geo('pl6', () => new THREE.PlaneGeometry(1, 1)), fog6Mat(op)); m.scale.set(u1 - u0 - 0.1, Y1 - Y0 - 0.1, 1); m.position.set((u0 + u1) / 2, (Y0 + Y1) / 2, v); m.userData.keep = true; m.renderOrder = 2; L.add(m);
       }
@@ -18744,12 +18887,12 @@ function park6Furniture(f, g, r, W, D, side) {
       return true;
     }
     case 'rack6': {
-      // 倉庫的鐵架：四根角鋼、三層層板，上面擺著罐子、工具箱、急救箱
+      // 倉庫的鐵架：四根角鋼、三層層板，後面擺著罐子、工具箱、急救箱（擺好看的），前面是可以拿的真的東西（world4.js 的 shelfSlots4）
       const steel = lm('#5a6066');
       for (const [u, v] of [[0.04, 0.06], [len - 0.04, 0.06], [0.04, dep - 0.06], [len - 0.04, dep - 0.06]]) F(u - 0.03, u + 0.03, 0, 2.0, v - 0.03, v + 0.03, steel);
       for (const y of [0.25, 0.85, 1.45, 1.98]) F(0, len, y, y + 0.04, 0.02, dep - 0.02, lm('#4a4f54'), false);
       const cans = ['#c8483a', '#3a6aa0', '#d8b03a', '#4a8a5a'];
-      for (let i = 0; i < 7; i++) { const [x, z] = at(0.2 + i * 0.25, dep * 0.5), y = [0.29, 0.89, 1.49][i % 3]; if (i % 3 === 1) box(g, x - 0.11, x + 0.11, y, y + 0.16, z - 0.16, z + 0.16, lm(i === 1 ? '#c02a2a' : '#4a6a70')); else cyl(g, 0.07, 0.07, 0.2, x, y, z, lm(cans[i % 4]), 8); }
+      for (let i = 0; i < 7; i++) { const [x, z] = at(0.2 + i * 0.25, dep * 0.66), y = [0.29, 0.89, 1.49][i % 3]; if (i % 3 === 1) box(g, x - 0.11, x + 0.11, y, y + 0.16, z - 0.16, z + 0.16, lm(i === 1 ? '#c02a2a' : '#4a6a70')); else cyl(g, 0.07, 0.07, 0.2, x, y, z, lm(cans[i % 4]), 8); }
       r.top = 2.0;
       return true;
     }
@@ -18789,43 +18932,87 @@ function park6Furniture(f, g, r, W, D, side) {
       return true;
     }
     case 'carousel6': {
-      // 旋轉木馬：圓形的平台、中間一根柱子、褪色的條紋圓錐屋頂；八匹木馬串在鐵桿上，晚上還會自己慢慢地轉
-      const cx = W / 2, cz = D / 2, st = stripe6Mat('#9a4a52', '#d4ccba');
-      cyl(g, 2.35, 2.4, 0.28, cx, 0, cz, withDetail(ownLM('#6a5a4a'), 'bark', 2, 0.7), 28);
-      cyl(g, 0.3, 0.34, 3.3, cx, 0.28, cz, lm('#b8a078'), 12);
-      const roof = new THREE.Mesh(geo('car6roof', () => new THREE.ConeGeometry(2.7, 1.3, 24, 1, true).translate(0, 0.65, 0)), st); roof.position.set(cx, 3.5, cz); roof.castShadow = true; g.add(roof);
-      cyl(g, 2.7, 2.7, 0.22, cx, 3.3, cz, st, 24, true);
-      sph(g, 0.16, cx, 4.9, cz, lm('#c8a84a'), 1, 1, 1, 10);
-      const spin = new THREE.Group(); spin.position.set(cx, 0, cz); spin.userData.keep = true; g.add(spin); r.spin = spin;
-      const hc = ['#d8d0c4', '#b8a890', '#8a6a56', '#c8b8c0'], pole = lm('#b8a070'), dark = lm('#3a302a');
+      // 旋轉木馬（設計師第十一次紙條 27：做真、會轉、能坐、實心）：木頭平台、中間八角形貼鏡子的柱子、條紋圓錐頂棚和一圈垂邊、
+      // 頂棚邊緣一圈彩色燈泡和雕花的冠板、八根金色的柱子；八匹木馬串在鐵桿上跟著轉（r.spin）、一上一下（r.horses）。
+      // 四周圍一圈鐵欄杆：整個底座是實心的，走不進去，看著它按 E 坐上木馬（world6.js 的 boardRide6）
+      const cx = W / 2, cz = D / 2, st = stripe6Mat('#9a4a52', '#d4ccba'), gold = lm('#c8a24a'), cream = lm('#d8d0bc'), wine = lm('#7a3238');
+      cyl(g, 2.34, 2.4, 0.3, cx, 0, cz, withDetail(ownLM('#6a5a4a'), 'bark', 2, 0.7), 32);
+      cyl(g, 2.41, 2.41, 0.12, cx, 0.12, cz, wine, 32, true); cyl(g, 2.42, 2.42, 0.03, cx, 0.26, cz, gold, 32, true);
+      cyl(g, 0.5, 0.56, 3.1, cx, 0.3, cz, cream, 8); cyl(g, 0.62, 0.62, 0.12, cx, 0.3, cz, gold, 8); cyl(g, 0.6, 0.5, 0.14, cx, 3.2, cz, gold, 8);
+      const mirror = lm('#a9c0cc', { emissive: 0x2a3a44 });
       for (let i = 0; i < 8; i++) {
-        const a = i / 8 * Math.PI * 2, R = 1.75, hx = Math.cos(a) * R, hz = Math.sin(a) * R, up = 0.95 + (i % 2) * 0.25, m = lm(hc[i % 4]);
-        cyl(spin, 0.022, 0.022, 3.0, hx, 0.28, hz, pole, 6);
-        const body = sph(spin, 0.2, hx, up, hz, m, 1.9, 1, 0.8, 10); body.rotation.y = -a + Math.PI / 2;
-        const tx = -Math.sin(a), tz = Math.cos(a);   // 木馬朝著轉的方向
-        const nk = sph(spin, 0.11, hx + tx * 0.34, up + 0.22, hz + tz * 0.34, m, 0.8, 1.7, 0.7, 8); nk.rotation.y = -a + Math.PI / 2; nk.rotation.z = -0.5;
-        sph(spin, 0.09, hx + tx * 0.5, up + 0.4, hz + tz * 0.5, m, 1.6, 0.9, 0.7, 8).rotation.y = -a + Math.PI / 2;
-        for (const s of [-1, 1]) for (const q of [-0.26, 0.26]) cyl(spin, 0.03, 0.022, 0.42, hx + tx * q + Math.cos(a) * s * 0.07, up - 0.52, hz + tz * q + Math.sin(a) * s * 0.07, dark, 5);
+        const a = (i + 0.5) * Math.PI / 4;
+        for (const [y, hh, mat, dz, ww] of [[1.75, 1.7, gold, 0.49, 0.32], [1.75, 1.56, mirror, 0.497, 0.25], [0.68, 0.34, wine, 0.5, 0.3]]) { const m = box(g, 0, 1, 0, 1, 0, 1, mat, false); m.scale.set(ww, hh, 0.02); m.position.set(cx + Math.sin(a) * dz, y, cz + Math.cos(a) * dz); m.rotation.y = a; }
       }
-      r.top = 0.28;
+      const roof = new THREE.Mesh(geo('car6roof', () => new THREE.ConeGeometry(2.78, 1.25, 32, 1, true).translate(0, 0.625, 0)), st); roof.position.set(cx, 3.42, cz); roof.castShadow = true; g.add(roof);
+      cyl(g, 2.74, 2.74, 0.05, cx, 3.38, cz, wine, 32); cyl(g, 2.78, 2.78, 0.3, cx, 3.12, cz, st, 32, true);
+      cyl(g, 0.02, 0.02, 0.3, cx, 4.67, cz, gold, 6); sph(g, 0.17, cx, 4.78, cz, gold, 1, 1, 1, 12); sph(g, 0.07, cx, 5.02, cz, gold, 1, 1.4, 1, 8);
+      for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, x = cx + Math.cos(a) * 2.8, z = cz + Math.sin(a) * 2.8; sph(g, 0.052, x, 3.27, z, bulbMat6(i), 1, 1.2, 1, 6); sph(g, 0.06, x, 3.1, z, gold, 1, 1, 1, 6); }
+      for (let i = 0; i < 8; i++) {
+        const a = (i + 0.5) * Math.PI / 4, m = box(g, 0, 1, 0, 1, 0, 1, i % 2 ? cream : wine, false); m.scale.set(1.5, 0.46, 0.04); m.position.set(cx + Math.sin(a) * 2.66, 3.64, cz + Math.cos(a) * 2.66); m.rotation.order = 'YXZ'; m.rotation.y = a; m.rotation.x = -0.3;
+        sph(g, 0.08, cx + Math.sin(a) * 2.6, 3.9, cz + Math.cos(a) * 2.6, gold, 1, 1, 1, 8);
+        const b = i * Math.PI / 4; cyl(g, 0.035, 0.04, 2.84, cx + Math.cos(b) * 2.3, 0.3, cz + Math.sin(b) * 2.3, gold, 6);
+      }
+      // 四周的鐵欄杆（底座 5×5 格是實心的）
+      const ir = lm('#3a3530');
+      rail6(g, 0.05, 0.05, W - 0.05, 0.05, ir, 0.95); rail6(g, 0.05, D - 0.05, W - 0.05, D - 0.05, ir, 0.95); rail6(g, 0.05, 0.05, 0.05, D - 0.05, ir, 0.95); rail6(g, W - 0.05, 0.05, W - 0.05, D - 0.05, ir, 0.95);
+      const spin = new THREE.Group(); spin.position.set(cx, 0, cz); spin.userData.keep = true; g.add(spin); r.spin = spin; r.horses = [];
+      for (let i = 0; i < CAR6.N; i++) {
+        const a = i / CAR6.N * Math.PI * 2, hx = Math.cos(a) * CAR6.R, hz = Math.sin(a) * CAR6.R;
+        cyl(spin, 0.024, 0.024, 3.1, hx, 0.3, hz, gold, 6);
+        const arm = box(spin, 0, 1, 0, 1, 0, 1, wine, false); arm.scale.set(CAR6.R, 0.05, 0.05); arm.position.set(hx / 2, 3.33, hz / 2); arm.rotation.y = -a;
+        const H = new THREE.Group(); H.position.set(hx, CAR6.deck, hz); H.rotation.y = -(a + Math.PI / 2); spin.add(H); horse6(H, i);
+        H.traverse(o => { if (o.isMesh) o.userData.keep = true; });
+        r.horses.push(H);
+      }
+      r.top = 3;
       return true;
     }
     case 'wheel6': {
-      // 摩天輪：兩個 A 字形的鐵架、15 公尺的大輪子（輪圈、輻條）、十二個生鏽的車廂。很久沒轉了
-      const cx = W / 2, cz = D / 2, HY = 9.2, R = 7.6, steel = lm('#4a4640');
-      for (const s of [-1, 1]) for (const k of [-1, 1]) { const leg = cyl(g, 0.12, 0.16, 10, cx + k * 2.6, 0, cz + s * 0.7, steel, 8); leg.rotation.z = k * 0.275; leg.position.set(cx + k * 1.3, HY / 2, cz + s * 0.7); }
-      cyl(g, 0.22, 0.22, 1.8, cx, HY, cz, steel, 10).rotation.x = Math.PI / 2;
-      const wheel = new THREE.Group(); wheel.position.set(cx, HY, cz); wheel.rotation.z = 0.13; g.add(wheel);
-      for (const s of [-0.35, 0.35]) { const rim = new THREE.Mesh(geo('wh6rim', () => new THREE.TorusGeometry(R, 0.07, 6, 48)), steel); rim.position.z = s; wheel.add(rim); }
-      const gc = ['#a8483e', '#4a6a8a', '#c8a04a', '#5a7a5a'];
-      for (let i = 0; i < 12; i++) {
-        const a = i / 12 * Math.PI * 2;
-        for (const s of [-0.35, 0.35]) { const sp = box(wheel, 0, 1, 0, 1, 0, 1, steel, false); sp.scale.set(R, 0.05, 0.05); sp.position.set(Math.cos(a) * R / 2, Math.sin(a) * R / 2, s); sp.rotation.z = a; }
-        const gx = Math.cos(a) * R, gy = Math.sin(a) * R;
-        box(wheel, gx - 0.55, gx + 0.55, gy - 1.25, gy - 0.3, -0.42, 0.42, lm(gc[i % 4]));
-        box(wheel, gx - 0.6, gx + 0.6, gy - 0.3, gy - 0.22, -0.46, 0.46, steel, false);
-        box(wheel, gx - 0.03, gx + 0.03, gy - 0.3, gy, -0.03, 0.03, steel, false);
+      // 摩天輪（設計師第十一次紙條 27：做真、做高級、實心、能坐、會轉）：水泥底座、兩座 A 字形的鋼架、軸；15 公尺的大輪子（兩圈輪圈、內圈、
+      // 輻條、斜撐、一圈彩色燈泡、中間的輪轂）整個慢慢轉（r.wheel，角度是 world6.js 的 wheelAngle6），12 個有屋頂有玻璃的車廂一直保持水平（r.cabs）。
+      // 南邊中間是上車的月台和招牌、旁邊一間操作亭；底座 12×2 格是實心的，四周圍著鐵欄杆。看著它按 E 坐進最低的車廂（boardRide6）
+      const cx = W / 2, cz = D / 2, { R, HY, N } = WHEEL6, steel = withDetail(ownLM('#c9c2b0'), 'steel', 1.4, 1), dark = lm('#3a3632'), ir = lm('#3a3530'), teal = lm('#3f6f6a');
+      box(g, 0.12, W - 0.12, 0, 0.16, 0.12, D - 0.12, conc);
+      const LX = 3.3, LH = HY - 0.16, LL = Math.hypot(LX, LH), LA = Math.atan2(LX, LH);
+      for (const sz of [-0.82, 0.82]) {
+        for (const k of [-1, 1]) { const leg = box(g, 0, 1, 0, 1, 0, 1, steel); leg.scale.set(0.24, LL, 0.2); leg.position.set(cx + k * LX / 2, 0.16 + LH / 2, cz + sz); leg.rotation.z = k * LA; box(g, cx + k * LX - 0.3, cx + k * LX + 0.3, 0.16, 0.3, cz + sz - 0.2, cz + sz + 0.2, dark); }
+        for (const h of [3.2, 6.3]) { const hw = LX * (1 - (h - 0.16) / LH); box(g, cx - hw, cx + hw, h - 0.07, h + 0.07, cz + sz - 0.06, cz + sz + 0.06, steel, false); }
+        const hub = cyl(g, 0.55, 0.55, 0.12, 0, 0, 0, teal, 16); hub.rotation.x = Math.PI / 2; hub.position.set(cx, HY, cz + sz * 1.2);
+        const cap = cyl(g, 0.22, 0.22, 0.16, 0, 0, 0, gold6(), 12); cap.rotation.x = Math.PI / 2; cap.position.set(cx, HY, cz + sz * 1.24);
       }
+      for (const h of [3.2, 6.3]) for (const k of [-1, 1]) { const x = cx + k * LX * (1 - (h - 0.16) / LH); box(g, x - 0.05, x + 0.05, h - 0.05, h + 0.05, cz - 0.82, cz + 0.82, steel, false); }
+      const ax = cyl(g, 0.26, 0.26, 2.3, 0, 0, 0, dark, 12); ax.rotation.x = Math.PI / 2; ax.position.set(cx, HY, cz);
+      // 上車的月台（木板、黃色的警示邊）、兩邊的扶手、招牌、操作亭
+      box(g, cx - 2.2, cx + 2.2, 0.16, 0.36, D - 0.62, D - 0.02, withDetail(ownLM('#6a5a4a'), 'bark', 2, 0.7)); box(g, cx - 2.2, cx + 2.2, 0.36, 0.372, D - 0.14, D - 0.02, lm('#d8b21a'), false);
+      rail6(g, cx - 2.2, D - 0.06, cx - 1.0, D - 0.06, ir, 1.3); rail6(g, cx + 1.0, D - 0.06, cx + 2.2, D - 0.06, ir, 1.3);
+      for (const k of [-1, 1]) box(g, cx + k * 2.3 - 0.05, cx + k * 2.3 + 0.05, 0, 3.2, D - 0.11, D - 0.01, steel);
+      box(g, cx - 2.3, cx + 2.3, 2.62, 3.2, D - 0.09, D - 0.03, signMat6('摩天輪', '#2a3438', '#e8dcb0', { rust: true }), false).userData.keep = true;
+      for (let i = 0; i < 12; i++) sph(g, 0.045, cx - 2.2 + i * 0.4, 3.27, D - 0.06, bulbMat6(i), 1, 1.2, 1, 6);
+      box(g, cx + 2.75, cx + 3.65, 0.16, 2.05, D - 1.0, D - 0.15, teal); box(g, cx + 2.68, cx + 3.72, 2.05, 2.14, D - 1.07, D - 0.08, dark);
+      box(g, cx + 2.87, cx + 3.53, 1.15, 1.8, D - 0.155, D - 0.14, lm('#1a2226'), false); box(g, cx + 2.9, cx + 3.5, 0.9, 0.98, D - 0.2, D - 0.1, steel, false);
+      r.lamp = sph(g, 0.07, cx + 3.2, 2.2, D - 0.55, new THREE.MeshBasicMaterial({ color: 0xff2a1a }), 1, 1, 1, 10); r.lamp.userData.keep = true;
+      // 四周的鐵欄杆（月台那一段開著）
+      rail6(g, 0.06, 0.06, W - 0.06, 0.06, ir); rail6(g, 0.06, 0.06, 0.06, D - 0.06, ir); rail6(g, W - 0.06, 0.06, W - 0.06, D - 0.06, ir);
+      rail6(g, 0.06, D - 0.06, cx - 2.4, D - 0.06, ir); rail6(g, cx + 2.4, D - 0.06, W - 0.06, D - 0.06, ir);
+      // 會轉的輪子
+      const wheel = new THREE.Group(); wheel.position.set(cx, HY, cz); g.add(wheel);
+      const bar = (x0, y0, x1, y1, z, th, mat) => { const m = box(wheel, 0, 1, 0, 1, 0, 1, mat, false); m.scale.set(Math.hypot(x1 - x0, y1 - y0), th, th); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, z); m.rotation.z = Math.atan2(y1 - y0, x1 - x0); return m; };
+      const Ri = R * 0.56, stp = Math.PI * 2 / N;
+      for (const sz of [-0.62, 0.62]) {
+        for (const [rr, tb] of [[R, 0.085], [Ri, 0.055], [1.1, 0.05]]) { const rim = new THREE.Mesh(geo(`wh6rim${rr},${tb}`, () => new THREE.TorusGeometry(rr, tb, 6, 56)), steel); rim.position.z = sz; wheel.add(rim); }
+        for (let i = 0; i < N; i++) {
+          const a = i * stp, c = Math.cos(a), sn = Math.sin(a), c2 = Math.cos(a + stp / 2), s2 = Math.sin(a + stp / 2), c3 = Math.cos(a + stp), s3 = Math.sin(a + stp);
+          bar(0, 0, c * R, sn * R, sz, 0.07, steel);
+          bar(c * Ri, sn * Ri, c2 * R, s2 * R, sz, 0.04, steel); bar(c3 * Ri, s3 * Ri, c2 * R, s2 * R, sz, 0.04, steel);
+        }
+        for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2; sph(wheel, 0.055, Math.cos(a) * R, Math.sin(a) * R, sz + Math.sign(sz) * 0.1, bulbMat6(i), 1, 1, 1, 6); }
+        for (let i = 0; i < 12; i++) { const a = (i + 0.5) * stp; sph(wheel, 0.05, Math.cos(a) * Ri, Math.sin(a) * Ri, sz + Math.sign(sz) * 0.07, bulbMat6(i * 5), 1, 1, 1, 6); }
+      }
+      for (let i = 0; i < N; i++) { const a = i * stp, rod = cyl(wheel, 0.045, 0.045, 1.34, 0, 0, 0, dark, 6); rod.rotation.x = Math.PI / 2; rod.position.set(Math.cos(a) * R, Math.sin(a) * R, 0); }
+      seal6(wheel);
+      r.wheel = wheel; r.cabs = [];
+      for (let i = 0; i < N; i++) { const a = i * stp, cab = new THREE.Group(); cab.position.set(Math.cos(a) * R, Math.sin(a) * R, 0); wheel.add(cab); gondola6(cab, i); r.cabs.push(cab); }
       r.top = 2;
       return true;
     }
@@ -19807,38 +19994,259 @@ function buildClient6() {
   cyl(g, 0.2, 0.2, 0.015, 0, 1.8, 0, m, 16); cyl(g, 0.11, 0.12, 0.11, 0, 1.81, 0, m, 14);
   return { g };
 }
-// 畸變天的怪東西（world6.js 的 G.w6.anoms）：天上降下來的梯子、倒著長的樹、飄在半空中的木馬、掉到地上的月亮
+// 沒穿衣服、沒有臉的塑膠人形模特兒（異常用：攤位後面的那一排、欄杆外面巨大的那一個）。回傳 { g, head }
+let bare6M = null;
+function bareMannequin6(parent) {
+  const m = bare6M || (bare6M = patchLM(new THREE.MeshPhongMaterial({ color: '#d6cfc4', specular: 0xfff0e0, shininess: 55 }), 0.5));
+  const g = new THREE.Group(); parent.add(g);
+  const body = new THREE.Mesh(loftGeo('mnqBare', [{ y: 0.84, w: 0.15, d: 0.1 }, { y: 0.98, w: 0.175, d: 0.115 }, { y: 1.12, w: 0.14, d: 0.1 }, { y: 1.3, w: 0.175, d: 0.125 }, { y: 1.42, w: 0.2, d: 0.11 }, { y: 1.5, w: 0.075, d: 0.065 }, { y: 1.6, w: 0.055, d: 0.055 }], { seg: 16, sub: 3 }), m);
+  body.castShadow = true; g.add(body);
+  for (const sd of [-1, 1]) {
+    limb6(g, 'mnqBL' + sd, [[sd * 0.085, 0.9, 0], [sd * 0.09, 0.5, 0.012], [sd * 0.085, 0.05, 0]], [0.078, 0.052, 0.036], m, 7, 8);
+    limb6(g, 'mnqBA' + sd, [[sd * 0.2, 1.4, 0], [sd * 0.245, 1.12, 0.01], [sd * 0.255, 0.8, 0.035]], [0.043, 0.036, 0.026], m, 7, 8);
+    sph(g, 0.04, sd * 0.085, 0.03, 0.04, m, 0.9, 0.7, 2, 8);
+  }
+  const head = new THREE.Group(); head.position.set(0, 1.74, 0.01); g.add(head);
+  const hm = new THREE.Mesh(geo('mnqBareHead', () => { const sg = new THREE.SphereGeometry(0.115, 18, 14); sg.scale(0.9, 1.2, 1); return sg; }), m); hm.castShadow = true; head.add(hm);
+  sph(head, 0.02, 0, -0.01, 0.11, m, 0.8, 1.6, 1, 6);   // 只有一點點鼻子，沒有眼睛也沒有嘴
+  return { g, head };
+}
+// 貼在地上的圖（影子、腳印、光）：一片躺平的面
+function decal6(parent, mat, w, l, x, z, rot = 0, y = 0.014) {
+  const m = new THREE.Mesh(geo('pl6', () => new THREE.PlaneGeometry(1, 1)), mat);
+  m.rotation.order = 'YXZ'; m.rotation.x = -Math.PI / 2; m.rotation.y = rot; m.scale.set(w, l, 1); m.position.set(x, y, z); m.renderOrder = 2; parent.add(m);
+  return m;
+}
+const decalMat6 = (key, w, h, paint, o = {}) => ownBasic({ map: tex6(key, w, h, paint), transparent: true, depthWrite: false, ...o });
+let shard6M = null;
+// 畸變天的異常（world6.js 的 G.w6.anoms，一共 20 種，表在 docs/world6-plan.md）。有些是自己一個東西（r.g 掛在場景上），
+// 有些是遊樂園裡原本的東西變了樣（r.g 掛在那件家具上，或只改那件家具：r.end 是異常結束時把它改回來）
 function buildAnom6(a) {
   const g = new THREE.Group(); scene.add(g);
   const r = { g, t: a.type };
-  if (a.type === 'ladder') {
-    const m = ownBasic({ color: 0xe8e2c8 });
-    for (const s of [-1, 1]) box(g, s * 0.26 - 0.025, s * 0.26 + 0.025, 0, 40, -0.025, 0.025, m, false);
-    for (let y = 0.4; y < 40; y += 0.38) box(g, -0.26, 0.26, y - 0.015, y + 0.015, -0.02, 0.02, m, false);
-    mergeByMat(g);
-  } else if (a.type === 'tree') {
-    const k = 2, T = TREE5[k];
-    const cr = new THREE.Mesh(treeCrownGeo(k), withDetail(ownLM('#7a8a6a', { shade: 0.5 }), 'moss', 1.6, 0.9)); cr.position.y = 1.3; g.add(cr);
-    cyl(g, 0.24, 0.15, T.h + 0.6, 0, 2.2, 0, withDetail(ownLM('#6a5648'), 'bark', 2, 1), 8);
-    for (let i = 0; i < 5; i++) { const rt = cyl(g, 0.05, 0.02, 0.9, 0, T.h + 2.7, 0, lm('#5a4a3e'), 5); rt.rotation.z = (i - 2) * 0.45; rt.rotation.y = i * 1.3; }
-  } else if (a.type === 'horse') {
-    const m = lm('#d8d0c4'), dark = lm('#3a302a');
-    sph(g, 0.24, 0, 0, 0, m, 1.9, 1, 0.8, 12); sph(g, 0.13, 0.42, 0.26, 0, m, 0.8, 1.7, 0.7, 8).rotation.z = -0.5; sph(g, 0.1, 0.6, 0.46, 0, m, 1.6, 0.9, 0.7, 8);
-    for (const s of [-1, 1]) for (const q of [-0.3, 0.3]) cyl(g, 0.034, 0.025, 0.5, q, -0.62, s * 0.09, dark, 5);
-    cyl(g, 0.022, 0.022, 2.4, 0, -0.9, 0, lm('#b8a070'), 6);
-  } else {
-    const m = ownBasic({ color: 0xf4eecf, map: tex6('anomMoon', 256, 128, (c, w, h) => { const rr = mottle6(c, w, h, '#efe8c8', ['200,192,160', '250,246,226'], 6640, 120); for (let i = 0; i < 16; i++) { c.fillStyle = `rgba(170,160,130,${(0.3 + rr() * 0.3).toFixed(2)})`; c.beginPath(); c.arc(rr() * w, rr() * h, 3 + rr() * 9, 0, 7); c.fill(); } }) });
-    sph(g, 1.1, 0, 1.0, 0, m, 1, 1, 1, 24);
+  const glow = (col, sc) => { r.glow = ownSprite(glowTex, col); r.glow.scale.setScalar(sc); g.add(r.glow); };
+  // 掛在家具上的一組（用家具正面的座標：x 沿正面、z 往裡面）
+  const onFurn = id => { const f = FURN_BY_ID[id], fr = f && furn3d[id]; if (!fr) return null; scene.remove(g); const L = front6(fr.g, f, f.side || 's'); L.userData.keep = true; r.g = L; return { f, fr, L, len: frontLen(f, f.side || 's'), dep: f.side === 'e' || f.side === 'w' ? f.w : f.h }; };
+  switch (a.type) {
+    case 'ladder': {
+      const m = ownBasic({ color: 0xe8e2c8 });
+      for (const s of [-1, 1]) box(g, s * 0.26 - 0.025, s * 0.26 + 0.025, 0, 40, -0.025, 0.025, m, false);
+      for (let y = 0.4; y < 40; y += 0.38) box(g, -0.26, 0.26, y - 0.015, y + 0.015, -0.02, 0.02, m, false);
+      mergeByMat(g); glow(0xc8ff5a, 3.5);
+      break;
+    }
+    case 'tree': {
+      const k = 2, T = TREE5[k];
+      const cr = new THREE.Mesh(treeCrownGeo(k), withDetail(ownLM('#7a8a6a', { shade: 0.5 }), 'moss', 1.6, 0.9)); cr.position.y = 1.3; g.add(cr);
+      cyl(g, 0.24, 0.15, T.h + 0.6, 0, 2.2, 0, withDetail(ownLM('#6a5648'), 'bark', 2, 1), 8);
+      for (let i = 0; i < 5; i++) { const rt = cyl(g, 0.05, 0.02, 0.9, 0, T.h + 2.7, 0, lm('#5a4a3e'), 5); rt.rotation.z = (i - 2) * 0.45; rt.rotation.y = i * 1.3; }
+      glow(0xc8ff5a, 3.5);
+      break;
+    }
+    case 'horse': {   // 旋轉木馬的一匹馬，連著鐵桿飄在半空中
+      const H = new THREE.Group(); H.position.y = -1.05; g.add(H); horse6(H, 0);
+      cyl(g, 0.024, 0.024, 2.6, 0, -1.2, 0, lm('#c8a24a'), 6);
+      glow(0xc8ff5a, 3.5);
+      break;
+    }
+    case 'moon': {
+      const m = ownBasic({ color: 0xf4eecf, map: tex6('anomMoon', 256, 128, (c, w, h) => { const rr = mottle6(c, w, h, '#efe8c8', ['200,192,160', '250,246,226'], 6640, 120); for (let i = 0; i < 16; i++) { c.fillStyle = `rgba(170,160,130,${(0.3 + rr() * 0.3).toFixed(2)})`; c.beginPath(); c.arc(rr() * w, rr() * h, 3 + rr() * 9, 0, 7); c.fill(); } }) });
+      sph(g, 1.1, 0, 1.0, 0, m, 1, 1, 1, 24); glow(0xfff4c0, 7);
+      break;
+    }
+    case 'sheep': {
+      // 設計師舉的例子：怪奇展台的羊跑出來了、玻璃碎了。櫃子裡的雙頭羊不見了、正面的玻璃只剩邊上幾片、地上一地碎玻璃；
+      // 雙頭羊站在展台外面慢慢地繞（標本的腳不會動，整隻用滑的）
+      const pm = tex6('pelt6', 256, 256, peltPaint6), mk = (col, dt = 1) => withDetail(ownLM(col, { map: pm }), 'fur', 5, dt);
+      const B = beast6(g, { x: 0, y: 0, z: 0, rot: 0, s: 1.3, fur: mk('#a48e78'), face: mk('#e2dac8', 0.6), dark: lm('#1c1814'), horn: withDetail(ownLM('#8c8068'), 'bone', 6, 1), eye: ownPhong('#0c0a0a', { specular: 0xffffff, shininess: 90 }),
+        heads: [{ z: -0.1, yaw: 0.15, lift: 0.3, pitch: -0.1, turn: 0.1 }, { z: 0.11, yaw: -0.95, lift: -0.1, pitch: 0.1, turn: -0.2 }] });
+      mergeByMat(B);
+      const fr = furn3d.freak6, f = FURN_BY_ID.freak6;
+      if (fr && f) {
+        fr.sheepG.visible = false; fr.glass.visible = false;
+        const L = front6(fr.g, f, f.side || 's'); L.userData.keep = true; r.g2 = L;
+        shard6M = shard6M || patchLM(new THREE.MeshPhongMaterial({ color: 0xcfe4ee, transparent: true, opacity: 0.5, specular: 0xffffff, shininess: 120, side: THREE.DoubleSide, depthWrite: false }));
+        const tri = geo('shard6', () => { const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0.1, 0.35, 0, 0.9]), 3)); sg.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3)); sg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0.3, 1]), 2)); return sg; });
+        const len = frontLen(f, f.side || 's'), rr = seeded(6630), u0 = 0.85, u1 = len - 0.05;
+        for (let i = 0; i < 26; i++) { const m = new THREE.Mesh(tri, shard6M); m.scale.setScalar(0.07 + rr() * 0.24); m.position.set(u0 + rr() * (u1 - u0), 0.012 + i * 0.0005, 0.36 - rr() * rr() * 1.5); m.rotation.y = rr() * 6.28; L.add(m); }
+        for (let i = 0; i < 12; i++) { const top = i >= 8, side = i % 2, m = new THREE.Mesh(tri, shard6M); m.scale.set(0.16 + rr() * 0.3, 1, 0.2 + rr() * 0.55); m.rotation.x = top ? Math.PI / 2 : -Math.PI / 2; m.position.set(top ? u0 + rr() * (u1 - u0 - 0.4) : side ? u0 + rr() * 0.9 : u1 - 0.4 - rr() * 0.9, top ? 2.66 : 0.66, 0.4); L.add(m); }
+        r.end = () => { fr.sheepG.visible = true; fr.glass.visible = true; };
+      }
+      break;
+    }
+    case 'goat': {
+      // 展台裡的黑山羊標本整隻轉過來對著你，兩顆玻璃眼珠發紅
+      const fr = furn3d.freak6;
+      if (fr) {
+        const eyes = [-1, 1].map(sd => { const e = ownSprite(glowTex, 0xff2a1a, { opacity: 0.9 }); e.scale.setScalar(0.16); e.position.set(0.66, 1.27, sd * 0.07); e.userData.keep = true; fr.goatG.add(e); return e; });
+        r.end = () => { fr.goatG.rotation.y = fr.goat0; for (const e of eyes) { fr.goatG.remove(e); e.material.dispose(); } };
+      }
+      break;
+    }
+    case 'missing': {
+      // 動物展板上的獅子不見了：畫上只剩一塊獅子形狀、沒上顏料的帆布；地上一排濕濕的腳掌印從展板底下走出來
+      const o = onFurn('board6');
+      if (o) {
+        const c0 = 0.16, c1 = o.len - 0.5, mat = ownLM('#ffffff', { transparent: true, alphaTest: 0.35, map: tex6('boardGone6', 256, 256, (c, w, h) => {
+          c.clearRect(0, 0, w, h); c.save(); c.scale(w / 380, h / 390); c.translate(0, -60);
+          const rr = seeded(6650), sh = () => { for (const [x, y, rx, ry] of [[258, 196, 108, 132], [262, 168, 84, 92], [252, 300, 62, 56], [142, 256, 108, 68], [78, 282, 54, 64], [92, 350, 21, 66], [196, 356, 22, 70], [62, 366, 20, 60], [236, 366, 23, 74], [296, 368, 23, 72], [70, 420, 26, 12], [244, 428, 28, 13], [304, 428, 28, 13], [36, 300, 14, 60]]) { c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, 7); c.fill(); } };
+          c.fillStyle = '#5e5a4c'; c.save(); c.translate(2, 3); sh(); c.restore();
+          c.fillStyle = '#d4cdb8'; sh();
+          c.globalCompositeOperation = 'source-atop';
+          for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(${rr() < 0.5 ? '120,112,92' : '240,236,220'},.25)`; c.fillRect(rr() * 380, 60 + rr() * 390, 1 + rr() * 5, 1); }
+          for (let i = 0; i < 14; i++) soft6(c, rr() * 380, 60 + rr() * 390, 10 + rr() * 34, 8 + rr() * 26, '110,100,76', 0.12 + rr() * 0.14);
+          c.restore();
+        }) });
+        box(o.L, c1 - 380 / 1024 * (c1 - c0), c1, 3.42 - 450 / 512 * 3, 3.42 - 60 / 512 * 3, 0.44, 0.452, mat, false);
+        const paw = decalMat6('paw6', 64, 64, (c, w, h) => { c.clearRect(0, 0, w, h); c.fillStyle = 'rgba(26,22,16,.78)'; c.beginPath(); c.ellipse(32, 42, 16, 13, 0, 0, 7); c.fill(); for (const [x, y] of [[13, 22], [25, 12], [39, 12], [51, 22]]) { c.beginPath(); c.ellipse(x, y, 6, 8, 0, 0, 7); c.fill(); } });
+        for (let i = 0; i < 11; i++) decal6(o.L, paw, 0.24, 0.24, c1 - 0.9 - i * 0.2 + (i % 2) * 0.26, 0.2 - i * 0.52, 0.35, 0.016 + i * 0.0004);
+      }
+      break;
+    }
+    case 'stare': {
+      // 每一個攤位的後面都多站了一個沒有臉的人形模特兒，全部把臉對著你
+      r.list = FURN.filter(f => f.type === 'stall6').map((f, i) => { const [x, y] = frontAt4(f, frontLen4(f) / 2 + ((i % 3) - 1) * 0.5, 0.84), m = bareMannequin6(g); m.g.position.set(x, 0, y); return m; });
+      break;
+    }
+    case 'booth': {
+      // 售票亭的窗口亮了：昏黃的光、裡面一個看不到臉的人影，窗台上推出來一捲膠卷
+      const o = onFurn('booth6');
+      if (o) {
+        const wu0 = 0.06 + (o.len - 0.12) * 116 / 512, wu1 = 0.06 + (o.len - 0.12) * 396 / 512, wy0 = 2.5 - 350 / 512 * 2.5, wy1 = 2.5 - 170 / 512 * 2.5;
+        r.win = box(o.L, wu0, wu1, wy0, wy1, 0.186, 0.196, ownBasic({ map: tex6('boothLit6', 128, 96, (c, w, h) => {
+          const gd = c.createRadialGradient(w / 2, h * 0.3, 4, w / 2, h * 0.4, w * 0.7); gd.addColorStop(0, '#ffe9a8'); gd.addColorStop(0.6, '#d89a3a'); gd.addColorStop(1, '#5a3410'); c.fillStyle = gd; c.fillRect(0, 0, w, h);
+          c.fillStyle = 'rgba(60,36,12,.5)'; c.fillRect(8, 30, w - 16, 3); c.fillRect(8, 58, w - 16, 3);
+          c.fillStyle = '#0a0806'; c.beginPath(); c.ellipse(w / 2, 40, 15, 19, 0, 0, 7); c.fill(); c.beginPath(); c.ellipse(w / 2, 100, 40, 44, 0, 0, 7); c.fill(); c.fillRect(w / 2 - 8, 54, 16, 12);
+        }) }), false);
+        const gl = ownSprite(glowTex, 0xffc060, { opacity: 0.55 }); gl.position.set(o.len / 2, (wy0 + wy1) / 2, 0); gl.scale.set(2.6, 1.8, 1); o.L.add(gl);
+        r.film = item3D('film6'); r.film.scale.setScalar(1.5); r.film.position.set(o.len / 2 + 0.22, wy0 - 0.02, 0.1); o.L.add(r.film);
+      }
+      break;
+    }
+    case 'shadow': {
+      // 地上一個人的影子，可是沒有人站在那裡；影子的頭一直朝著你
+      r.dec = decal6(g, decalMat6('shadow6', 128, 512, (c, w, h) => {
+        c.clearRect(0, 0, w, h); c.filter = 'blur(3px)'; c.fillStyle = 'rgba(4,4,8,.86)';
+        c.beginPath(); c.ellipse(64, 44, 20, 30, 0, 0, 7); c.fill();
+        c.beginPath(); c.moveTo(22, 96); c.quadraticCurveTo(64, 70, 106, 96); c.lineTo(96, 300); c.lineTo(86, 506); c.lineTo(68, 506); c.lineTo(64, 310); c.lineTo(60, 506); c.lineTo(42, 506); c.lineTo(32, 300); c.fill();
+        c.fillRect(56, 66, 16, 22);
+        for (const sd of [-1, 1]) { c.beginPath(); c.moveTo(64 + sd * 40, 94); c.lineTo(64 + sd * 56, 300); c.lineTo(64 + sd * 44, 304); c.lineTo(64 + sd * 28, 110); c.fill(); }
+      }), 1.0, 3.8, 0, -1.9);
+      break;
+    }
+    case 'neon': {
+      // 入口廣場的霓虹燈：「入口廣場」變成「不要回頭」，一閃一閃
+      const fr = furn3d.notice6;
+      if (fr && fr.neon) { const alt = neon6Mat('不要回頭', '#ff2a3c'); fr.neon.material = alt; r.end = () => { fr.neon.material = fr.neonM; fr.neon.visible = true; alt.dispose(); }; }
+      break;
+    }
+    case 'paper': {
+      // 公告欄上的紙一張一張往天上飄
+      r.im = new THREE.InstancedMesh(geo('paper6', () => new THREE.PlaneGeometry(0.21, 0.29)), ownLM('#e4decd', { side: THREE.DoubleSide }), 40);
+      r.im.frustumCulled = false; g.add(r.im);
+      break;
+    }
+    case 'door': {
+      // 空地上孤零零的一扇門：舊舊的綠色木門開著一條縫，門縫裡是很亮的光（走進去會到園裡很遠的另一個地方）
+      const fm = lm('#4a4238'), dm = withDetail(ownLM('#5c6e5a'), 'bark', 3, 0.7);
+      box(g, -0.56, -0.45, 0, 2.16, -0.07, 0.07, fm); box(g, 0.45, 0.56, 0, 2.16, -0.07, 0.07, fm); box(g, -0.56, 0.56, 2.05, 2.16, -0.07, 0.07, fm);
+      box(g, -0.45, 0.45, 0, 2.05, -0.012, 0.012, ownBasic({ color: 0xfff6d8 }), false);
+      const dv = new THREE.Group(); dv.position.set(-0.45, 0, 0.04); dv.rotation.y = -0.42; g.add(dv);
+      box(dv, 0, 0.9, 0.02, 2.03, -0.025, 0.025, dm); for (const y of [0.25, 1.15]) box(dv, 0.1, 0.8, y, y + 0.75, 0.025, 0.032, lm('#52624f'), false); sph(dv, 0.035, 0.8, 1.02, 0.05, lm('#b8a468'), 1, 1, 1, 8);
+      decal6(g, ownBasic({ map: glowTex, color: 0xfff0c0, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }), 1.5, 3, 0.15, 1.5);
+      glow(0xfff0c0, 4);
+      break;
+    }
+    case 'exit': {
+      // 出口的鐵門開了一條縫，縫裡一片白光；門上的紅燈變成綠的
+      const o = onFurn('exit6');
+      if (o) {
+        box(o.L, o.len / 2 - 0.05, o.len / 2 + 0.05, 0.04, 2.76, 0.384, 0.396, ownBasic({ color: 0xffffff }), false);
+        const gl = ownSprite(glowTex, 0xeaf4ff, { opacity: 0.7 }); gl.position.set(o.len / 2, 1.4, 0.2); gl.scale.set(1.5, 4.2, 1); o.L.add(gl);
+        decal6(o.L, ownBasic({ map: glowTex, color: 0xeaf4ff, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }), 1.4, 4, o.len / 2, -1.7);
+        r.end = () => { if (o.fr.lamp) o.fr.lamp.material.color.setHex(0xff2a1a); };
+      }
+      break;
+    }
+    case 'giant': {
+      // 欄杆外面站著一個十幾公尺高、沒有臉的人形模特兒，低頭看著園裡；頭慢慢轉向你
+      r.man = bareMannequin6(g); r.man.g.scale.setScalar(7.5);
+      break;
+    }
+    case 'steps': {
+      // 沒有人，可是地上的濕腳印一步一步朝你走過來
+      r.im = new THREE.InstancedMesh(geo('pl6', () => new THREE.PlaneGeometry(1, 1)), decalMat6('foot6', 64, 128, (c, w, h) => {
+        c.clearRect(0, 0, w, h); c.fillStyle = 'rgba(20,24,28,.72)';
+        c.beginPath(); c.ellipse(32, 46, 17, 30, 0, 0, 7); c.fill(); c.beginPath(); c.ellipse(31, 100, 12, 17, 0, 0, 7); c.fill(); c.fillRect(24, 66, 13, 26);
+        for (const [x, y, q] of [[14, 12, 5], [24, 7, 5.5], [35, 6, 5.5], [45, 10, 5], [52, 18, 4.5]]) { c.beginPath(); c.arc(x, y, q, 0, 7); c.fill(); }
+      }), 22);
+      r.im.frustumCulled = false; r.im.count = 0; r.im.renderOrder = 2; g.add(r.im);
+      break;
+    }
   }
-  r.glow = ownSprite(glowTex, a.type === 'moon' ? 0xfff4c0 : 0xc8ff5a); r.glow.scale.setScalar(a.type === 'moon' ? 7 : 3.5); g.add(r.glow);
   return r;
 }
+const _am4 = new THREE.Matrix4(), _aq = new THREE.Quaternion(), _ae = new THREE.Euler(), _av = new THREE.Vector3(), _as = new THREE.Vector3();
+let bulbsRed6 = false;
+// 一個異常這一幀的樣子（fade：剛出現、快消失的時候 0→1）
+function syncAnom6(a, r, t, fade, p) {
+  const g = r.g;
+  switch (a.type) {
+    case 'ladder': g.position.set(a.x, 2.2 + (1 - clamp(a.t / 6, 0, 1)) * 30 + Math.sin(t * 0.8) * 0.15, a.y); g.rotation.y = a.rot; r.glow.position.set(0, 0.5, 0); g.scale.setScalar(0.2 + 0.8 * fade); break;
+    case 'tree': g.position.set(a.x, Math.sin(t * 0.6 + a.rot) * 0.2, a.y); g.rotation.y = a.rot; r.glow.position.set(0, 1.4, 0); g.scale.setScalar(0.2 + 0.8 * fade); break;
+    case 'horse': g.position.set(a.x, 2.6 + Math.sin(t * 1.2) * 0.4, a.y); g.rotation.y = t * 0.9; g.rotation.z = Math.sin(t * 0.7) * 0.3; r.glow.position.set(0, 0, 0); g.scale.setScalar(0.2 + 0.8 * fade); break;
+    case 'moon': g.position.set(a.x, Math.sin(t * 0.5) * 0.08, a.y); g.rotation.y = t * 0.1; r.glow.position.set(0, 1, 0); g.scale.setScalar(0.2 + 0.8 * fade); break;
+    case 'sheep': { const s = sheepPos6(a); g.position.set(s.x, 0, s.y); g.rotation.y = -s.dir; g.scale.setScalar(0.3 + 0.7 * fade); break; }
+    case 'goat': {
+      const fr = furn3d.freak6; if (!fr) break;
+      _av.set(p.x, 0, p.y); fr.goatG.parent.worldToLocal(_av);
+      const want = Math.atan2(-(_av.z - fr.goatG.position.z), _av.x - fr.goatG.position.x) - 0.3;   // 身體的 +x 是頭的方向（頭本來就往旁邊轉了一點）
+      fr.goatG.rotation.y += wrapA(want - fr.goatG.rotation.y) * 0.04;
+      break;
+    }
+    case 'stare': for (const m of r.list) m.g.rotation.y += wrapA(Math.atan2(p.x - m.g.position.x, p.y - m.g.position.z) - m.g.rotation.y) * 0.06; break;
+    case 'booth': if (r.win) { r.win.material.color.setScalar(0.82 + 0.18 * Math.sin(t * 17) * Math.sin(t * 3.1)); r.film.visible = !a.got; } break;
+    case 'shadow': g.position.set(a.x, 0, a.y); g.rotation.y += wrapA(Math.atan2(-(p.x - a.x), -(p.y - a.y)) - g.rotation.y) * 0.05; r.dec.material.opacity = 0.9 * fade; break;
+    case 'neon': { const fr = furn3d.notice6; if (fr && fr.neon) fr.neon.visible = Math.sin(t * 23) * Math.sin(t * 5.3) > -0.55; break; }
+    case 'paper': {
+      const f = FURN_BY_ID.notice6; if (!f) break;
+      const [bx, by] = frontAt4(f, frontLen4(f) / 2, 0.3);
+      for (let i = 0; i < 40; i++) {
+        const k = (t * 0.085 + i * 0.6180339) % 1, ang = i * 2.4 + t * (0.5 + (i % 5) * 0.12), rad = 0.25 + k * (1.2 + (i % 7) * 0.25), sc = Math.min(1, k * 8, (1 - k) * 6) * fade;
+        _ae.set(t * (0.8 + (i % 3) * 0.5) + i, ang, i * 0.7); _aq.setFromEuler(_ae);
+        _am4.compose(_av.set(bx + Math.cos(ang) * rad + ((i % 9) - 4) * 0.2 * (1 - k), 1 + k * 15, by + Math.sin(ang) * rad), _aq, _as.setScalar(Math.max(0.001, sc))); r.im.setMatrixAt(i, _am4);
+      }
+      r.im.instanceMatrix.needsUpdate = true;
+      break;
+    }
+    case 'door': g.position.set(a.x, 0, a.y); g.rotation.y = a.rot; r.glow.position.set(0, 1.1, 0.1); g.scale.set(1, Math.max(0.02, fade), 1); break;
+    case 'exit': { const fr = furn3d.exit6; if (fr && fr.lamp) fr.lamp.material.color.setHex(0x3aff6a); break; }
+    case 'giant': {
+      const side = a.rot | 0, x = side === 0 ? -4.5 : side === 1 ? MAP_W + 4.5 : a.x, z = side === 2 ? -4.5 : side === 3 ? MAP_H + 4.5 : a.y, m = r.man;
+      g.position.set(x, -13 * (1 - fade), z); g.rotation.y = Math.atan2(a.x - x, a.y - z);
+      m.head.rotation.y += (clamp(wrapA(Math.atan2(p.x - x, p.y - z) - g.rotation.y), -1.3, 1.3) - m.head.rotation.y) * 0.02; m.head.rotation.x = 0.5;
+      break;
+    }
+    case 'steps': {
+      const n = Math.min(22, Math.floor(a.t / 0.8)), cs = Math.cos(a.rot), sn = Math.sin(a.rot);
+      for (let i = 0; i < n; i++) {
+        const d = i * 0.42, sd = i % 2 ? 0.12 : -0.12;
+        _ae.set(-Math.PI / 2, Math.PI / 2 - a.rot, 0, 'YXZ'); _aq.setFromEuler(_ae);
+        _am4.compose(_av.set(a.x + cs * d - sn * sd, 0.015, a.y + sn * d + cs * sd), _aq, _as.set(i % 2 ? 0.13 : -0.13, 0.27, 1)); r.im.setMatrixAt(i, _am4);
+      }
+      r.im.count = n; r.im.instanceMatrix.needsUpdate = true; r.im.material.opacity = fade;
+      break;
+    }
+  }
+  if (r.glow) r.glow.material.opacity = (0.35 + 0.15 * Math.sin(t * 3)) * fade;
+}
+function endAnom6(r) { if (r.end) r.end(); disposeGroup(r.g); if (r.g2) disposeGroup(r.g2); }
 // 每一幀：商人、神秘客戶、怪東西、路燈、旋轉木馬、畸變天顛倒的東西
 function syncPark6(t, dark) {
   const on = isW6() && mode !== 'title' && !!G;
   if (mann6) mann6.g.visible = on;
   if (client6) client6.g.visible = false;
-  if (!on) { for (const [a, r] of anom6Map) { disposeGroup(r.g); anom6Map.delete(a); } return; }
+  if (!on) { for (const [a, r] of anom6Map) { endAnom6(r); anom6Map.delete(a); } return; }
   const p = G.p, k = clamp(dark / NIGHT_DARK, 0, 1), w = G.w6 || {}, warp = wxOn5('warp');
   if (fog6T) fog6T.offset.x = t * 0.012;   // 怪奇展台櫃子裡的霧慢慢飄
   if (!mann6) mann6 = buildMannequin6();
@@ -19858,25 +20266,30 @@ function syncPark6(t, dark) {
     seen.add(a);
     let r = anom6Map.get(a);
     if (!r) { r = buildAnom6(a); anom6Map.set(a, r); }
-    const fade = clamp(Math.min(a.t / 2, (a.life - a.t) / 2), 0, 1);
-    if (a.type === 'ladder') { r.g.position.set(a.x, 2.2 + (1 - clamp(a.t / 6, 0, 1)) * 30 + Math.sin(t * 0.8) * 0.15, a.y); r.g.rotation.y = a.rot; r.glow.position.set(0, 0.5, 0); }
-    else if (a.type === 'tree') { r.g.position.set(a.x, Math.sin(t * 0.6 + a.rot) * 0.2, a.y); r.g.rotation.y = a.rot; r.glow.position.set(0, 1.4, 0); }
-    else if (a.type === 'horse') { r.g.position.set(a.x, 2.6 + Math.sin(t * 1.2) * 0.4, a.y); r.g.rotation.y = t * 0.9; r.g.rotation.z = Math.sin(t * 0.7) * 0.3; r.glow.position.set(0, 0, 0); }
-    else { r.g.position.set(a.x, Math.sin(t * 0.5) * 0.08, a.y); r.g.rotation.y = t * 0.1; r.glow.position.set(0, 1, 0); }
-    r.g.scale.setScalar(0.2 + 0.8 * fade);
-    r.glow.material.opacity = (0.35 + 0.15 * Math.sin(t * 3)) * fade;
+    syncAnom6(a, r, t, clamp(Math.min(a.t / 2, (a.life - a.t) / 2), 0, 1), p);
   }
-  for (const [a, r] of anom6Map) if (!seen.has(a)) { disposeGroup(r.g); anom6Map.delete(a); }
+  for (const [a, r] of anom6Map) if (!seen.has(a) || (r.g.parent === null)) { endAnom6(r); anom6Map.delete(a); }   // 家具重建了（掛在上面的那一組跟著不見）就重做
+  // 異常「全部變紅的彩色燈泡」：攤位、摩天輪、旋轉木馬的燈泡用的是同一組材質
+  { const rb = !!anomOn6('bulbs'); if (rb || bulbsRed6) { bulbsRed6 = rb; bulb6Mats.forEach((m, i) => { if (m) m.color.set(rb ? (Math.sin(t * 9 + i * 2.1) > -0.75 ? '#ff1a12' : '#3a0604') : BULB6[i]); }); } }
   // 路燈：亮著的那幾盞晚上一閃一閃；畸變天有些路燈上下顛倒。旋轉木馬晚上自己慢慢轉；大門和出口的紅燈
   for (const f of FURN) {
     const r = furn3d[f.id];
     if (!r) continue;
     if (f.type === 'lamp6') {
-      const lit = f.lit && k > 0.3 && Math.sin(t * 13 + f.x * 7) > -0.86;
+      const lit = lampLit6(f, k > 0.3) && Math.sin(t * 13 + f.x * 7) > -0.86;   // 異常「一盞一盞熄掉的路燈」：白天也亮，再往你這邊一盞一盞熄（world6.js）
       r.glow.visible = !!lit; r.bulb.material.color.setHex(lit ? 0xffd890 : 0x3a3428);
       const flip = warp && (f.x * 7 + f.y * 3) % 3 === 0 ? 1 : 0;
       r.piv.rotation.x += (flip * Math.PI - r.piv.rotation.x) * 0.05; r.piv.position.y = r.piv.rotation.x / Math.PI * 3.6;
-    } else if (f.type === 'carousel6') r.spin.rotation.y = t * (k > 0.5 ? 0.22 : 0.03) * (warp ? -3 : 1);
+    } else if (f.type === 'carousel6' && r.spin) {
+      // 旋轉木馬一直轉、木馬一上一下（角度是 world6.js 的 G.w6.carA，坐在上面的人照同一個角度算位置）
+      const ca = w.carA || 0; r.spin.rotation.y = -ca;
+      r.horses.forEach((H, i) => { H.position.y = CAR6.deck + horseUp6(i, ca); });
+    } else if (f.type === 'wheel6' && r.wheel) {
+      // 摩天輪整個輪子慢慢轉，車廂保持水平（輕輕地晃）；異常「車廂裡的人影」
+      const A = wheelAngle6(), gh = !!anomOn6('riders'); r.wheel.rotation.z = A;
+      r.cabs.forEach((c, i) => { c.rotation.z = -A + Math.sin(t * 0.7 + i * 1.3) * 0.025; c.userData.ghost.visible = gh; });
+      r.lamp.material.color.setHex(Math.sin(t * 2.4) > 0 ? 0xff2a1a : 0x5a0c08);
+    } else if (f.type === 'exit6' && anomOn6('exit')) { /* 綠燈（syncAnom6） */ }
     else if (r.lamp) r.lamp.material.color.setHex(Math.sin(t * 2.4) > 0 ? 0xff2a1a : 0x5a0c08);
   }
 }

@@ -1917,6 +1917,229 @@ await scenario('w6', '第六關「褪色遊園」（?world=6&kit=1，設計師�
   await shot('4-book6');
 });
 
+await scenario('w6b', '設計師第十一次紙條第 7、8 批（?world=6&kit=1）：摩天輪和旋轉木馬能坐、會轉、實心（晚上摩天輪只能坐一圈），食物是看得出來的 3D 模型、攤位和架上的東西看著按 E 拿，畸變天的 20 種異常（羊跑出來、玻璃碎了……）', { limit: 300000 }, async ({ page, shot, check }) => {
+  await page.goto(BASE + '?world=6&kit=1', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play' && curWorld === 6, null, { timeout: 60000 });
+  await sleep(1500);
+  // 食物和第六關的東西不是盒子
+  const r0 = await page.evaluate(() => window.rides6Info());
+  const boxes = Object.entries(r0.foods).filter(([, v]) => v.box || v.n < 1).map(([k]) => k);
+  check(!boxes.length, `第六關的食物和東西都有自己的 3D 模型，不是貼了圖示的盒子（還是盒子的：${boxes.join('、') || '沒有'}；${Object.entries(r0.foods).map(([k, v]) => k + ' ' + v.n).join('、')}）`);
+  check(r0.wheel6 && r0.wheel6.cabs === 12 && r0.carousel6 && r0.carousel6.horses === 8, `摩天輪有 12 個車廂、旋轉木馬有 8 匹馬（${JSON.stringify(r0.wheel6)}、${JSON.stringify(r0.carousel6)}）`);
+  check(r0.wheel6.n <= 120 && r0.carousel6.n <= 60, `摩天輪和旋轉木馬的零件有合併（${r0.wheel6.n}、${r0.carousel6.n} 個網格）`);
+  // 架上的東西：攤位、鐵架、紙箱上擺著真的東西，看著按 E 拿
+  const sh = await page.evaluate(() => {
+    const ok = new Set(['coin', 'key', 'battery', 'film6', 'apple5', 'toast6', 'cheese6', 'drum6', 'coffee6', 'energy6', 'chili6', 'honey6', 'shroom6', 'medpack6', 'bandage', 'herb6', 'cotton6', 'popcorn6', 'flashbulb6', 'blk1', 'blk2', 'blk3', 'blk4', 'blk5', 'strongflash', 'megaflash', 'flash4', 'flash5', 'flash6', 'flash7']);
+    const on = G.pickups.filter(pk => pk.s), by = {}, bad = new Set();
+    for (const pk of on) { const f = FURN_BY_ID[pk.s]; by[f ? f.type : '?'] = (by[f ? f.type : '?'] || 0) + 1; if (!ok.has(pk.id) && !/^bulb\d+$/.test(pk.id)) bad.add(pk.id); }
+    for (let d = 2; d <= 12; d++) { G.pickups = G.pickups.filter(pk => !pk.s); G.day = d; stock6(true); for (const pk of G.pickups) if (pk.s && !ok.has(pk.id) && !/^bulb\d+$/.test(pk.id)) bad.add(pk.id); }
+    G.day = 1;
+    const noSearch = ['stall6', 'rack6', 'crate6'].every(t => DISPLAY4[t]) && !Object.keys(G.containers).some(id => FURN_BY_ID[id] && DISPLAY4[FURN_BY_ID[id].type] && G.containers[id].items.length);
+    // 走到一個攤位前面，看著架上的一樣東西拿起來
+    const pk = G.pickups.find(q => q.s && FURN_BY_ID[q.s].type === 'stall6'), f = FURN_BY_ID[pk.s];
+    let spot = null;
+    for (let i = 0; i < 80 && !spot; i++) { const a = i * 0.39, d = 0.95 + Math.floor(i / 16) * 0.12, x = pk.x + Math.cos(a) * d, y = pk.y + Math.sin(a) * d; if (walkable(x, y) && !hits(x, y, 0.45)) spot = { x, y }; }
+    if (!spot) return { on: on.length, by, bad: [...bad], noSearch, spot: null };
+    for (const id of Object.keys(G.inv)) if (id !== 'pan') delete G.inv[id]; G.hand = null;
+    G.enemies = []; Object.assign(G.p, { x: spot.x, y: spot.y, z: 0, face: Math.atan2(pk.y - spot.y, pk.x - spot.x), pitch: Math.atan2((pk.z || 0) + 0.1 - 1.5, Math.hypot(pk.x - spot.x, pk.y - spot.y)) });
+    const lp = lookedPickup4(), n0 = G.inv[pk.id] || 0, c0 = G.coins, tg = getTarget();
+    return { on: on.length, by, bad: [...bad], noSearch, spot, id: pk.id, z: pk.z, type: f.type, looked: !!lp && lp.pk === pk, label: tg && tg.label, n0, c0 };
+  });
+  check(sh.on >= 20 && sh.by.stall6 >= 6 && sh.by.rack6 >= 2 && sh.by.crate6 >= 2 && !sh.bad.length, `攤位、鐵架、紙箱上擺著真的東西（${sh.on} 樣：${JSON.stringify(sh.by)}），12 天都只有設計師訂的（不該出現的：${sh.bad.join('、') || '沒有'}）`);
+  check(sh.noSearch, '攤位、鐵架、紙箱不再是「按住搜索」（東西直接擺在架上）');
+  check(sh.spot && sh.looked && sh.z > 0.5, `站在攤位前面看著架上的 ${sh.id}（高 ${sh.z}）就對得到它（互動鈕：${sh.label}）`);
+  await sleep(900);
+  await shot('1-stall-food');
+  const took = await page.evaluate(sh => {
+    const pk = G.pickups.find(q => q.s && q.id === sh.id && Math.abs(q.z - sh.z) < 0.01);
+    if (pk) Object.assign(G.p, { x: sh.spot.x, y: sh.spot.y, z: 0, face: Math.atan2(pk.y - sh.spot.y, pk.x - sh.spot.x), pitch: Math.atan2((pk.z || 0) + 0.1 - 1.5, Math.hypot(pk.x - sh.spot.x, pk.y - sh.spot.y)) });
+    const n = G.pickups.length; const lp = lookedPickup4(); if (lp) takePickup4(lp.pk);
+    if (G.pickups.length === n) return { dbg: { lp: !!lp, p: [G.p.x, G.p.y, G.p.z, G.p.face, G.p.pitch], fits: lp && bagFits(lp.pk.id), id: lp && lp.pk.id, inv: Object.keys(G.inv).join() } };
+    return { gone: G.pickups.length === n - 1, got: (G.inv[sh.id] || 0) > sh.n0 || G.coins > sh.c0 || (G.hand && G.hand.id === sh.id) };
+  }, sh);
+  check(took.gone && took.got, `看著按 E 把它拿起來了（架上少一樣：${took.gone}，拿到：${took.got}${took.dbg ? JSON.stringify(took.dbg) : ''}）`);
+  // 手上拿的食物、地上的食物近看
+  await page.evaluate(() => {
+    const p = G.p; Object.assign(p, { x: 32.5, y: 56.5, face: -Math.PI / 2, pitch: -0.5 }); G.pickups = G.pickups.filter(q => q.s);
+    ['apple5', 'toast6', 'cheese6', 'drum6', 'coffee6', 'energy6', 'chili6', 'honey6', 'shroom6', 'medpack6', 'herb6', 'cotton6', 'popcorn6', 'flashbulb6', 'film6'].forEach((id, i) => G.pickups.push({ id, x: 31.1 + (i % 5) * 0.7, y: 55.5 - Math.floor(i / 5) * 0.55 }));
+    addItem('drum6', 1); G.selId = 'drum6'; G.handEmpty = false;
+  });
+  await sleep(1200);
+  await shot('2-foods-ground');
+  // 實心：走不進摩天輪和旋轉木馬的底座
+  const solid = await page.evaluate(() => {
+    const out = {};
+    for (const t of ['wheel6', 'carousel6']) { const f = FURN.find(q => q.type === t); let free = 0; for (let y = f.y; y < f.y + f.h; y++) for (let x = f.x; x < f.x + f.w; x++) if (!hits(x + 0.5, y + 0.5, 0.3)) free++; out[t] = { free, w: f.w, h: f.h, top: tileTopH(f.x, f.y) }; }
+    return out;
+  });
+  check(solid.wheel6.free === 0 && solid.carousel6.free === 0, `摩天輪和旋轉木馬是實心的，走不穿也站不上去（${JSON.stringify(solid)}）`);
+  // 坐摩天輪：白天轉一整圈
+  const wh = await page.evaluate(() => {
+    const out = {}, f = FURN.find(q => q.type === 'wheel6'), p = G.p;
+    G.enemies = []; G.phase = 'day'; G.t = 30; G.w6.rideCd = 0;
+    Object.assign(p, { x: f.x + f.w / 2, y: f.y + f.h + 0.6, z: 0, face: -Math.PI / 2, pitch: 0.1 });
+    const tg = getTarget(); out.label = tg && tg.label;
+    if (tg && tg.action) tg.action();
+    out.on = !!(ride && ride.r6 === 'wheel'); if (!out.on) return out;
+    out.z0 = p.z; out.early = rideCanLeave6();
+    let top = 0, far = null, blocked = false, laps = 0, e = null, reach = null;
+    for (let i = 0; i < 130 && ride; i++) {
+      G.t += 0.5; updateRide6(0.5); top = Math.max(top, p.z);
+      if (i === 60) {   // 在最高點附近：下不來、怪物打不到
+        const lbl = getTarget(); out.midLabel = lbl && lbl.label + '／' + (lbl.sub || ''); tryJump(); blocked = !!ride;
+        e = spawnEnemy('smile6', { x: p.x, y: p.y + 0.3 }); reach = outOfReach(e); G.enemies = [];
+        far = { z: p.z, x: p.x };
+      }
+    }
+    for (let i = 0; i < 200 && ride && !(G.ev.wheelLap6 && rideCanLeave6()); i++) { G.t += 0.5; updateRide6(0.5); }
+    out.top = top; out.blocked = blocked; out.reach = reach; out.far = far; out.still = !!ride; out.canLeave = ride ? rideCanLeave6() : null;
+    out.offLabel = ride ? (getTarget() || {}).label : null;
+    return out;
+  });
+  check(wh.label === '坐摩天輪' && wh.on, `走到摩天輪底座前面可以坐進車廂（互動鈕：${wh.label}）`);
+  check(wh.top > 12 && wh.blocked && wh.reach === true, `跟著輪子轉到十幾公尺高（最高 ${wh.top && wh.top.toFixed(1)} 公尺）；在上面下不來（${wh.midLabel}）、地上的怪物打不到（${wh.reach}）`);
+  check(wh.still && wh.canLeave && wh.offLabel === '下車廂', `白天轉完一圈回到最低點，可以下來也可以繼續坐（互動鈕：${wh.offLabel}）`);
+  await sleep(600);
+  // 在車廂裡往外看（往上轉一點再拍）
+  await page.evaluate(() => { for (let i = 0; i < 24; i++) { G.t += 0.5; updateRide6(0.5); } G.p.face = Math.PI / 2; G.p.pitch = -0.25; });
+  await sleep(1500);
+  await shot('3-wheel-riding');
+  const lvl = await page.evaluate(() => window.rides6Info().wheel6);
+  check(Math.abs(lvl.rot) > 0.5 && lvl.level < 0.06, `整個輪子在轉（${lvl.rot.toFixed(2)} 弧度），車廂保持水平（最歪的 ${lvl.level.toFixed(3)}）`);
+  const off = await page.evaluate(() => {
+    for (let i = 0; i < 200 && !rideCanLeave6(); i++) { G.t += 0.5; updateRide6(0.5); }
+    tryJump();
+    const f = FURN.find(q => q.type === 'wheel6');
+    return { off: !ride, z: G.p.z, south: G.p.y > f.y + f.h, ok: walkable(G.p.x, G.p.y) && !hits(G.p.x, G.p.y, 0.3), drop: G.p.camDrop };
+  });
+  check(off.off && off.z === 0 && off.south && off.ok && !off.drop, `回到最低點按跳（或互動鈕）下來，站在底座南邊（${JSON.stringify(off)}）`);
+  // 晚上：只能坐一圈，之後 90 秒不能坐
+  const nt = await page.evaluate(() => {
+    const out = {}, f = FURN.find(q => q.type === 'wheel6'), p = G.p;
+    G.phase = 'night'; G.t = 20; G.enemies = []; G.w6.rideCd = 0;
+    Object.assign(p, { x: f.x + f.w / 2, y: f.y + f.h + 0.6, z: 0, face: -Math.PI / 2, pitch: 0.1 });
+    boardRide6(f); out.on = !!ride;
+    for (let i = 0; i < 140 && ride; i++) { G.t += 0.5; updateRide6(0.5); }
+    out.kicked = !ride; out.cd = G.w6.rideCd; out.z = p.z;
+    boardRide6(f); out.again = !!ride;
+    const c = FURN.find(q => q.type === 'carousel6'); boardRide6(c); out.horseToo = !!ride;
+    G.w6.rideCd = 0; G.phase = 'day'; G.t = 60;
+    return out;
+  });
+  check(nt.on && nt.kicked && nt.cd > 80 && nt.z === 0 && !nt.again && !nt.horseToo, `晚上坐滿一圈會被放回地上，之後 90 秒兩樣設施都不能坐（${JSON.stringify(nt)}）`);
+  // 旋轉木馬：坐上去跟著轉、跟著上下，隨時可以下來；木馬不高，怪物打得到
+  const hs = await page.evaluate(() => {
+    const out = {}, f = FURN.find(q => q.type === 'carousel6'), p = G.p, cx = f.x + f.w / 2, cy = f.y + f.h / 2;
+    let spot = null;
+    for (let i = 0; i < 40 && !spot; i++) { const a = i * 0.5, x = cx + Math.cos(a) * (f.w / 2 + 0.6), y = cy + Math.sin(a) * (f.h / 2 + 0.6); if (walkable(x, y) && !hits(x, y, 0.3)) spot = { x, y }; }
+    Object.assign(p, { x: spot.x, y: spot.y, z: 0, face: Math.atan2(cy - spot.y, cx - spot.x), pitch: 0 });
+    const tg = getTarget(); out.label = tg && tg.label; if (tg && tg.action) tg.action();
+    out.on = !!(ride && ride.r6 === 'horse'); if (!out.on) return out;
+    const a0 = Math.atan2(p.y - cy, p.x - cx); let zmin = 9, zmax = -9, moved = 0;
+    for (let i = 0; i < 80; i++) { update6(0.1); updateRide6(0.1); zmin = Math.min(zmin, p.z); zmax = Math.max(zmax, p.z); }
+    moved = Math.abs(Math.atan2(p.y - cy, p.x - cx) - a0); out.moved = moved; out.bob = zmax - zmin; out.rad = Math.hypot(p.x - cx, p.y - cy); out.z = p.z;
+    const e = spawnEnemy('smile6', { x: p.x + 0.4, y: p.y }); out.reach = outOfReach(e); G.enemies = [];
+    out.off = (getTarget() || {}).label;
+    return out;
+  });
+  check(hs.label === '坐旋轉木馬' && hs.on && hs.moved > 0.3 && hs.bob > 0.2 && Math.abs(hs.rad - 1.75) < 0.05, `坐上旋轉木馬跟著轉（轉了 ${hs.moved && hs.moved.toFixed(2)} 弧度）、跟著木馬一上一下（${hs.bob && hs.bob.toFixed(2)} 公尺）`);
+  check(hs.reach === false && hs.off === '下木馬', `木馬不高，怪物照樣打得到（${hs.reach}）；互動鈕是「${hs.off}」`);
+  await page.evaluate(() => { G.p.pitch = -0.1; });
+  await sleep(1500);
+  await shot('4-horse-riding');
+  const r1 = await page.evaluate(() => { const i = window.rides6Info().carousel6; tryJump(); return { i, off: !ride, z: G.p.z, ok: !hits(G.p.x, G.p.y, 0.3) }; });
+  check(r1.off && r1.z === 0 && r1.ok && Math.max(...r1.i.ys) - Math.min(...r1.i.ys) > 0.1, `按跳下木馬，站回地上；木馬一匹高一匹低（${r1.i.ys.map(y => y.toFixed(2)).join('、')}）`);
+  // 從外面看摩天輪和旋轉木馬
+  for (const [name, x, y, face, pitch] of [['5-wheel', 32, 15.5, -Math.PI / 2, 0.42], ['5b-wheel-base', 32, 9.2, -Math.PI / 2, 0.25]]) {
+    await page.evaluate(([x, y, face, pitch]) => { G.enemies = []; let q = { x, y }; for (let i = 0; i < 30 && (hits(q.x, q.y, 0.3) || !walkable(q.x, q.y)); i++) q = { x: x + (i % 5 - 2) * 0.6, y: y + Math.floor(i / 5) * 0.6 }; Object.assign(G.p, { x: q.x, y: q.y, z: 0, face, pitch }); }, [x, y, face, pitch]);
+    await sleep(1500);
+    await shot(name);
+  }
+  await page.evaluate(() => { const f = FURN.find(q => q.type === 'carousel6'), cx = f.x + f.w / 2, cy = f.y + f.h / 2; let q = null; for (let i = 0; i < 40 && !q; i++) { const a = Math.PI / 2 + i * 0.4, x = cx + Math.cos(a) * 5, y = cy + Math.sin(a) * 5; if (walkable(x, y) && !hits(x, y, 0.3)) q = { x, y }; } Object.assign(G.p, { x: q.x, y: q.y, z: 0, face: Math.atan2(cy - q.y, cx - q.x), pitch: 0.12 }); });
+  await sleep(1500);
+  await shot('6-carousel');
+  // 畸變天的 20 種異常：每一種都生得出來、畫得出來、不報錯，結束以後場景改回來
+  const an = await page.evaluate(async () => {
+    const out = { n: Object.keys(ANOM6).length, bad: [], names: [] }, w = G.w6;
+    G.force5 = ['warp']; G.wx5 = null; startDay6(1); out.warp = wxOn5('warp');
+    G.enemies = []; w.anoms = []; w.anomSeen = [];
+    Object.assign(G.p, { x: 32.5, y: 40.5, z: 0 });
+    for (const k of Object.keys(ANOM6)) { const o = spawnAnom6(k); if (!o || o.type !== k) out.bad.push(k); else out.names.push(ANOM6[k].name); }
+    out.all = w.anoms.length;
+    for (let i = 0; i < 20; i++) { anomTick6(0.1); for (const a of w.anoms) a.t += 0.1; }
+    await new Promise(r => setTimeout(r, 1800));
+    const ri = window.rides6Info(); out.built = ri.anoms.length; out.ghosts = ri.wheel6.ghosts; out.freak = ri.freak;
+    out.lampsDay = FURN.filter(f => f.type === 'lamp6' && lampLit6(f, false)).length;
+    // 自動出現的：一種一種來、不重複
+    w.anoms = []; w.anomSeen = []; const seen = new Set();
+    for (let i = 0; i < 20; i++) { const o = spawnAnom6(); if (o) seen.add(o.type); w.anoms = []; }
+    out.cycle = seen.size;
+    for (let i = 0; i < 40 && window.rides6Info().anoms.length; i++) await new Promise(r => setTimeout(r, 250));   // 沒有 GPU 時一幀很慢，等它畫到
+    const r2 = window.rides6Info(); out.after = { built: r2.anoms.length, ghosts: r2.wheel6.ghosts, freak: r2.freak };
+    return out;
+  });
+  check(an.n === 20 && !an.bad.length && an.all === 20 && an.built === 20, `畸變天的異常一共 20 種，每一種都生得出來、畫得出來（生不出來的：${an.bad.join('、') || '沒有'}；畫了 ${an.built} 個；${an.names.join('、')}）`);
+  check(an.freak && !an.freak.glass && !an.freak.sheep && an.ghosts === 12 && an.lampsDay > 0, `羊跑出來：展台的玻璃碎了、櫃子裡的羊不見了；摩天輪每個車廂都有人影（${an.ghosts}）；路燈白天亮著（${an.lampsDay} 盞）`);
+  check(an.cycle === 20, `自己出現的異常不會重複，20 個剛好 20 種都輪到（${an.cycle}）`);
+  check(an.after.built === 0 && an.after.freak.glass && an.after.freak.sheep && an.after.ghosts === 0, `異常結束以後場景改回來（${JSON.stringify(an.after)}）`);
+  // 羊跑出來（設計師舉的例子）：拍得到、靠近理智會掉
+  const sp = await page.evaluate(async () => {
+    const w = G.w6; w.anoms = []; G.enemies = [];
+    const a = spawnAnom6('sheep'); a.t = 6;
+    const s = sheepPos6(a), f = FURN_BY_ID.freak6;
+    const out = { out: !(s.x >= f.x && s.x < f.x + f.w && s.y >= f.y && s.y < f.y + f.h), walk: walkable(s.x, s.y) };
+    Object.assign(G.p, { x: s.x + 2.2, y: s.y + 0.2, z: 0, face: Math.atan2(-0.2, -2.2), pitch: -0.15, san: 80 });
+    for (let i = 0; i < 10; i++) anomTick6(0.1);
+    out.san = G.p.san;
+    w.cam.film = 3; w.shotCd = 0; const n0 = w.photos.length; shoot6(); const ph = w.photos[w.photos.length - 1];
+    out.photo = w.photos.length > n0 && ph && { k: ph.k, v: ph.v };
+    const s2 = sheepPos6(a); Object.assign(G.p, { x: s2.x + 2.6, y: s2.y + 1.2, face: Math.atan2(-1.2, -2.6), pitch: -0.12 });
+    await new Promise(r => setTimeout(r, 1500));
+    return out;
+  });
+  check(sp.out && sp.walk && sp.san < 80 && sp.photo && sp.photo.v > 0, `雙頭羊走到展台外面（${sp.out}），站太近理智會掉（${sp.san && sp.san.toFixed(1)}），拍下來賣得到錢（${JSON.stringify(sp.photo)}）`);
+  await shot('7-anom-sheep');
+  // 有小玩法的兩種：空地上的門（走進去到很遠的地方）、售票亭的窗口（拿到一捲膠卷）
+  const play = await page.evaluate(() => {
+    const w = G.w6, out = {}; w.anoms = [];
+    G.enemies = []; G.pickups = G.pickups.filter(q => q.s);
+    const d = spawnAnom6('door'); d.t = 3;
+    Object.assign(G.p, { x: d.x + Math.cos(d.rot + Math.PI / 2) * 1.0, y: d.y + Math.sin(d.rot + Math.PI / 2) * 1.0, z: 0 }); G.p.face = Math.atan2(d.y - G.p.y, d.x - G.p.x); G.p.pitch = 0;
+    const p0 = { x: G.p.x, y: G.p.y }, tg = getTarget(); out.doorLabel = tg && tg.label; if (tg && tg.action) tg.action();
+    out.far = Math.hypot(G.p.x - p0.x, G.p.y - p0.y); out.doorOk = walkable(G.p.x, G.p.y) && !hits(G.p.x, G.p.y, 0.3); out.doorGone = !w.anoms.includes(d) || d.t >= d.life - 2.1;
+    const b = spawnAnom6('booth'), f = FURN_BY_ID.booth6, n0 = G.inv.film6 || 0;
+    let spot = null; for (let i = 0; i < 40 && !spot; i++) { const a = i * 0.5, x = f.x + f.w / 2 + Math.cos(a) * (f.w / 2 + 0.7), y = f.y + f.h / 2 + Math.sin(a) * (f.h / 2 + 0.7); if (walkable(x, y) && !hits(x, y, 0.3)) spot = { x, y }; }
+    Object.assign(G.p, { x: spot.x, y: spot.y, face: Math.atan2(f.y + f.h / 2 - spot.y, f.x + f.w / 2 - spot.x), pitch: 0 });
+    const t2 = getTarget(); out.boothLabel = t2 && t2.label; if (t2 && t2.action) t2.action();
+    out.film = (G.inv.film6 || 0) - n0; out.got = !!b.got; out.again = ((getTarget() || {}).label || '') === '拿窗口推出來的東西';
+    return out;
+  });
+  check(play.doorLabel === '推開門走進去' && play.far > 12 && play.doorOk, `空地上的門：推開走進去，人到了園裡很遠的地方（${play.far && play.far.toFixed(1)} 格；互動鈕：${play.doorLabel}）`);
+  check(play.boothLabel === '拿窗口推出來的東西' && play.film === 1 && play.got && !play.again, `售票亭的窗口亮了：拿到 1 捲膠卷，只能拿一次（${JSON.stringify(play)}）`);
+  // 幾種異常的畫面
+  for (const [name, type, mk] of [['8-anom-stare', 'stare', "const f = FURN.find(q => q.type === 'stall6'); const [x, y] = frontAt4(f, frontLen4(f) / 2, -2.6); Object.assign(G.p, { x, y, face: Math.atan2(f.y + f.h / 2 - y, f.x + f.w / 2 - x), pitch: 0.05 });"],
+    ['8b-anom-giant', 'giant', "const s = a.rot | 0, dx = [1, -1, 0, 0][s], dy = [0, 0, 1, -1][s]; Object.assign(G.p, { x: a.x + dx * 12, y: a.y + dy * 12, face: Math.atan2(-dy, -dx), pitch: 0.5 }); let q = 0; while ((hits(G.p.x, G.p.y, 0.3) || !walkable(G.p.x, G.p.y)) && q++ < 30) { G.p.x += dy * 0.5; G.p.y += dx * 0.5; }"],
+    ['8c-anom-missing', 'missing', "Object.assign(G.p, { x: 8.8, y: 44.6, face: -Math.PI / 2, pitch: 0.12 });"],
+    ['8d-anom-door', 'door', "Object.assign(G.p, { x: a.x + Math.cos(a.rot + Math.PI / 2) * 3, y: a.y + Math.sin(a.rot + Math.PI / 2) * 3, pitch: 0 }); G.p.face = Math.atan2(a.y - G.p.y, a.x - G.p.x);"],
+    ['8e-anom-booth', 'booth', "Object.assign(G.p, { x: 34.6, y: 55, face: 0, pitch: 0.12 });"],
+    ['8f-anom-steps', 'steps', "a.t = 14; Object.assign(G.p, { x: a.x + Math.cos(a.rot) * 7, y: a.y + Math.sin(a.rot) * 7, pitch: -0.45 }); G.p.face = a.rot + Math.PI;"],
+    ['8g-anom-riders', 'riders', "Object.assign(G.p, { x: 32, y: 12.5, face: -Math.PI / 2, pitch: 0.3 });"]]) {
+    await page.evaluate(([type, mk]) => { const w = G.w6; w.anoms = []; G.enemies = []; G.p.z = 0; if (ride) leaveRide6(true); const a = spawnAnom6(type); a.t = Math.max(a.t, 4); new Function('a', mk)(a); }, [type, mk]);
+    await sleep(1600);
+    await shot(name);
+  }
+  // 存檔讀檔：架上的東西還在；舊存檔（沒有架上的東西）讀進來會補上
+  const sv = await page.evaluate(() => {
+    G.w6.anoms = []; if (ride) leaveRide6(true);
+    const n = G.pickups.filter(pk => pk.s).length; saveGame();
+    const raw = JSON.parse(JSON.stringify(readSave()));
+    return { n, saved: !!raw, w6: !!(raw && raw.w4 && raw.w4.w6) };
+  });
+  check(sv.saved && sv.w6 && sv.n > 10, `存檔（架上 ${sv.n} 樣東西）`);
+  const errs = await page.evaluate(() => (window.__errs || []).length);
+  check(!errs, `沒有報錯（${errs}）`);
+});
+
 await scenario('n10', '設計師第十次紙條：站在高處地上的怪物打不到、掉落傷害（40 公尺受傷、80 公尺倒下）和高度顯示、8 級以上的檯燈和電視才取暖、放在樓上的家具是實體、第六關的寶箱和怪東西同步、口哨、測試版的存檔轉移', {}, async ({ page, shot, check }) => {
   await page.goto(BASE + '?world=4&kit=1', { waitUntil: 'load' });
   await page.waitForFunction(() => mode === 'play' && curWorld === 4, null, { timeout: 60000 });

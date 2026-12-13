@@ -578,7 +578,7 @@ const FURN_TOP_H = {
   // 第四世界的家具（賣場）
   chair4: 0.46, armchair: 0.44, sofa4: 0.44, coffee4: 0.45, table4: 0.77, desk4: 0.76, bed4: 0.55, nightstand4: 0.55,
   toybox: 0.5, crate4: 0.92, sideboard4: 0.8, cart4: 0.9, cube5: 1.0, bench5: 0.9,
-  crate6: 0.62, bench6: 0.46, stall6: 0.97, mstall6: 0.97, carousel6: 0.28,   // 第六關：紙箱、長椅、攤位的櫃台、旋轉木馬的平台
+  crate6: 0.62, bench6: 0.46, stall6: 0.97, mstall6: 0.97,   // 第六關：紙箱、長椅、攤位的櫃台（旋轉木馬和摩天輪是實心的，站不上去、走不穿：設計師第十一次紙條 27，坐上去用 world6.js 的 boardRide6）
   bunk4: 1.62, ladder4: 1.95, rack4: 5.2,   // 上鋪、A 字梯頂、倉儲貨架頂：跳不上去，要爬梯子（world4.js 的 ladders4）
 };
 // 一層一層的家具（設計師第六次紙條：「鐵架是一層一層的，有梯子就可爬到每層，但要蹲下」）：每一層層板的高度，
@@ -667,7 +667,8 @@ const LAD4_LEN = 5.8, LAD4_LEANS = [0, 15, 30, 45, 60];   // 長鋁梯的長度�
 const GOODS4_H = 2.15, GOODS4_LEVELS = [0.12, 0.6, 1.08, 1.56, 2.0];
 const LAMPSHELF4_LEVELS = [0.1, 0.7, 1.3];
 // 真的東西擺在架子上（不是只有一團光，要一個一個拿）：這幾種架子的物資會變成擺在架上的東西（world4.js 的 stockShelves4）
-const DISPLAY4 = { rack4: 1, goods4: 1, lampshelf: 1, foodcounter: 1, drink4: 1, coldcase: 1, tvshelf4: 1 };
+const DISPLAY4 = { rack4: 1, goods4: 1, lampshelf: 1, foodcounter: 1, drink4: 1, coldcase: 1, tvshelf4: 1,
+  stall6: 1, rack6: 1, crate6: 1 };   // 第六關的攤位、倉庫的鐵架、紙箱也是（設計師第十一次紙條 29：搜索要能像無盡賣場那樣拿起東西；補貨在 world6.js 的 stock6）
 const TVSHELF4_LEVELS = [0.85];   // 電器區的電視展示台：台面上擺真的電視（可以拿）
 const DOOR_HP = 40;   // 木門（2 公尺高）跟兩片木頭板子一樣耐打
 // 家具：move 可以搬、store 可以收納（櫃子）、solid false 是踩得過去的（地毯、毯子）、fn 是有功能的家具
@@ -1044,6 +1045,9 @@ const W6MAP = (() => {
     if (x > 25 && x < 39 && y > 48) continue;   // 入口廣場不長樹
     if (r() < dens && free(x, y, 1)) F('tree5', x, y, 1, 1, { kind: Math.floor(r() * 4), big: 0.8 + r() * 0.6, grow: null, rot: r() * 6.28, dead: r() < 0.45 });
   }
+  // 摩天輪是實心的（設計師第十一次紙條 27）：輪子和車廂掃過的地方都走不穿，底座從 8 格加寬成 12 格（樹已經種好才加寬，別的樹的位置不變）
+  { const wf = furn.find(f => f.id === 'wheel6'); wf.x = 26; wf.w = 12;
+    for (let i = furn.length - 1; i >= 0; i--) { const f = furn[i]; if (f.type === 'tree5' && f.x >= 25 && f.x <= 38 && f.y >= 4 && f.y <= 7) furn.splice(i, 1); } }
   const zones = [{ name: '出口', x: 28, y: 1, w: 8, h: 3 }, { name: '入口廣場', x: 22, y: 50, w: 21, h: 13 }, { name: '動物展板', x: 2, y: 36, w: 12, h: 10 }, { name: '攤位街', x: 14, y: 39, w: 38, h: 11 },
     { name: '怪奇展台', x: 4, y: 8, w: 14, h: 10 }, { name: '倉庫', x: SX, y: SY, w: SW, h: SH }, { name: '旋轉木馬', x: 41, y: 27, w: 11, h: 11 }, { name: '摩天輪', x: 24, y: 3, w: 16, h: 9 }];
   const none = new Set();

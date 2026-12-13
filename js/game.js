@@ -461,6 +461,7 @@ function loadGame() {
   if (world === 2) loadFarm2(s.farm);   // 舊存檔沒有就是空的
   if (world === 4 && !G.pickups.some(pk => pk.s)) stockShelves4(true);   // 架上還沒擺東西（舊存檔）
   if (world === 5 && !G.pickups.some(pk => pk.s)) stock5(true);
+  if (world === 6 && !G.pickups.some(pk => pk.s)) stock6(true);   // 舊存檔：攤位、鐵架、紙箱上還沒擺東西（設計師第十一次紙條 29）
   return true;
 }
 
@@ -643,7 +644,7 @@ function buildLights() {
   G.sockets.forEach(s => add(s, 1));
   G.lamps.forEach(l => add(l, LAMP_TYPES[l.type].mult));
   // 第六關：亮著的那幾盞路燈（一閃一閃）、商人攤位的彩色燈泡
-  if (isW6()) { for (const f of FURN) if (f.type === 'lamp6' && f.lit && Math.sin(G.time * 13 + f.x * 7) > -0.86) L.push({ x: f.x + 0.5, y: f.y + 0.5, r: 5.5, tier: 0, room: ROOMS[0], f: 0.8 + Math.random() * 0.1, color: [255, 200, 120] }); L.push({ x: MERCHANT_POS.x - 2, y: MERCHANT_POS.y - 1, r: 4.5, tier: 0, room: ROOMS[0], f: 0.8, color: [255, 190, 150] }); }
+  if (isW6()) { for (const f of FURN) if (f.type === 'lamp6' && lampLit6(f, true) && Math.sin(G.time * 13 + f.x * 7) > -0.86) L.push({ x: f.x + 0.5, y: f.y + 0.5, r: 5.5, tier: 0, room: ROOMS[0], f: 0.8 + Math.random() * 0.1, color: [255, 200, 120] }); L.push({ x: MERCHANT_POS.x - 2, y: MERCHANT_POS.y - 1, r: 4.5, tier: 0, room: ROOMS[0], f: 0.8, color: [255, 190, 150] }); }
   else if (G.stock && merchantHere()) L.push({ x: MERCHANT_POS.x + 0.3, y: MERCHANT_POS.y, r: 3.2, tier: 0, room: roomAt(MERCHANT_POS.x, MERCHANT_POS.y), f: 0.85 + Math.random() * 0.08, color: [255, 190, 110] });
   petLights5(L);   // 第五關的寵物「燈籠尾狐」：尾巴發一點光（pets5.js）
   // 小丑突然出現在你面前的時候，身上有一點暗紅色的光（晚上才看得到他的臉）
@@ -3289,7 +3290,7 @@ function updatePlayer(dt) {
   if (sticky && !G.ev.trailTip) { G.ev.trailTip = 1; toast('🐌 踩到黏液了，走不快！跳過去就不會變慢。', 'warn'); }
   const sp = (sprint ? 4.8 : 3.0) * (sneakKey && !sprint ? 0.45 : 1) * (sticky ? 0.45 : 1) * (isW3() ? speedMult3() : 1) * (w4 ? speedMult4() : 1);
   if (p.stunT > 0) { p.stunT -= dt; fwd = 0; str = 0; }   // 被震倒、被打飛：動不了
-  if (ride) { if (ride.climb) updateClimb4(dt, fwd); else updateSlide(dt); fwd = 0; str = 0; }   // 正在玩溜滑梯（照固定路線走）、抓著梯子（第四世界：往前推往上爬、往後拉往下爬）
+  if (ride) { if (ride.r6) updateRide6(dt); else if (ride.climb) updateClimb4(dt, fwd); else updateSlide(dt); fwd = 0; str = 0; }   // 正在玩溜滑梯（照固定路線走）、抓著梯子（第四世界：往前推往上爬、往後拉往下爬）
   if (p.pose) { if (moving || p.stunT > 0) standUp(); fwd = 0; str = 0; }   // 坐著、躺著：一走動（或被打飛）就起來
   const wantX = Math.cos(p.face) * fwd - Math.sin(p.face) * str, wantY = Math.sin(p.face) * fwd + Math.cos(p.face) * str;   // 想往哪邊走（攀上板子用）
   if (p.mantle) { fwd = 0; str = 0; }   // 正在攀上板子
@@ -3481,6 +3482,7 @@ if (NET_OK) {
 function getTarget() {
   const p = G.p, ev = G.ev;
   const cands = [];
+  if (ride && ride.r6) return rideTarget6();   // 第六關：坐在摩天輪、旋轉木馬上，E 就是下來（world6.js）
   if (isW4() && handBig()) { addTargets4(cands); return cands[0]; }   // 第四世界拿著板子或家具：E 就是放下
   if (p.pose) { poseTargets(cands); return cands[0] || null; }       // 坐著、躺著：E 就是起來
   poseTargets(cands);   // 坐下、躺下
@@ -3787,6 +3789,7 @@ function tryJump() {
   const p = G.p;
   if (p.grabbed) { grabEscapePress(); return; }   // 被草叢人抓住：連按跳掙脫
   if (ride && ride.climb) { letGoLadder4(); return; }   // 抓著梯子：放手
+  if (ride && ride.r6) { leaveRide6(); return; }        // 第六關：坐在摩天輪、旋轉木馬上，按跳下來（摩天輪要轉到最低點）
   if (p.pose) { standUp(); return; }               // 坐著、躺著：先起來
   if (airborne(p)) { petAirJump5(); return; }   // 第五關的寵物「浮空水母豚」：空中多跳一次（pets5.js）
   p.vz = JUMP_V_WORLD[curWorld] || JUMP_V;
