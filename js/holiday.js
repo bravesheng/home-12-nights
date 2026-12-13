@@ -781,6 +781,7 @@ addEventListener('keydown', e => {
 
 // ---------- 測試用（自動試玩、網址參數 &holall 全部獎勵、&nian 年獸馬上出來） ----------
 function holidayTest(cmd, arg) {
+  if (cmd === 'all') { for (const r in HOL_REWARDS) holProg().got[r] = 1; saveHol(); return true; }   // 不用 G（&holall 在載入時就呼叫）
   const H = holState();
   if (cmd === 'pickall') { for (const it of H.items.slice()) holTake(it); return H.items.length; }
   if (cmd === 'nian') { holNianSpawn(true); return !!H.nian; }
@@ -796,5 +797,5 @@ window.holidayInfo = () => {
   return { id: H.id, world: curWorld, props: kinds, items: H.items.length, itemKinds: [...new Set(H.items.map(i => i.k))], npc: H.npc ? { k: H.npc.k, x: H.npc.x, y: H.npc.y } : null, ents: H.ents.map(e => e.k), nian: H.nian ? { hits: H.nian.hits, need: H.nian.need, st: H.nian.st } : null,
     tokens: holTokens(), got: Object.keys(P.got), wear: P.wear, fx: P.fx, pet: P.pet, fireworks: H.fireT > 0, bigHead: H.bigHead, giant: H.giant, moon: H.moon, particles: H.particles, ck: holidayCk() };
 };
-if (HOL_Q.has('holall')) setTimeout(() => holidayTest('all'), 0);
+if (HOL_Q.has('holall')) document.addEventListener('DOMContentLoaded', () => holidayTest('all'));   // 等 game.js 載入好（readProg 在那裡）
 if (HOL_Q.has('nian')) setTimeout(() => { if (G && mode === 'play') holidayTest('nian'); }, 1500);

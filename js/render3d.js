@@ -21161,11 +21161,1278 @@ function syncHoliday(t, dt) {
 window.holiday3dInfo = () => ({ scene: holidaySceneInfo(), actors: holidayActorsInfo() });
 
 // ===== 節日限定（一）場景 開始 =====
-function syncHolidayScene(v, t, dt) { }
-function holidaySceneInfo() { return {}; }
+// 材質和貼圖都放快取、不釋放（跟 lm() 一樣）：hsL 吃光照貼圖、有明暗；hsB 自己發光（晚上也看得到）；hsT 畫布貼圖；hsLT／hsBT 有貼圖的
+const hsMatC = new Map(), hsTexC = new Map();
+function hsL(color, o) { const k = 'L' + color + (o ? JSON.stringify(o) : ''); let m = hsMatC.get(k); if (!m) hsMatC.set(k, m = patchLM(new THREE.MeshLambertMaterial({ color, ...o }), 0.75)); return m; }
+function hsB(color, o) { const k = 'B' + color + (o ? JSON.stringify(o) : ''); let m = hsMatC.get(k); if (!m) hsMatC.set(k, m = new THREE.MeshBasicMaterial({ color, ...o })); return m; }
+function hsT(key, w, h, draw) { let t = hsTexC.get(key); if (!t) hsTexC.set(key, t = canvasTex(w, h, draw)); return t; }
+function hsLT(key, tex, o) { const k = 'T' + key; let m = hsMatC.get(k); if (!m) hsMatC.set(k, m = patchLM(new THREE.MeshLambertMaterial({ map: tex, ...o }), 0.75)); return m; }
+function hsBT(key, tex, o) { const k = 'U' + key; let m = hsMatC.get(k); if (!m) hsMatC.set(k, m = new THREE.MeshBasicMaterial({ map: tex, ...o })); return m; }
+function hsAdd(g, gm, mat, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(gm, mat); m.position.set(x, y, z); g.add(m); return m; }
+const hsCone = (g, r, h, x, y0, z, mat, seg = 12) => hsAdd(g, geo(`hsc${r},${h},${seg}`, () => new THREE.ConeGeometry(r, h, seg)), mat, x, y0 + h / 2, z);
+const hsTorus = (g, R, r, x, y, z, mat, arc = Math.PI * 2) => hsAdd(g, geo(`hst${R},${r},${arc}`, () => new THREE.TorusGeometry(R, r, 6, 20, arc)), mat, x, y, z);
+const hsHeartGeo = () => geo('hsHeart', () => { const s = new THREE.Shape(); s.moveTo(0, -0.5); s.bezierCurveTo(-0.95, 0.1, -0.55, 0.8, 0, 0.32); s.bezierCurveTo(0.55, 0.8, 0.95, 0.1, 0, -0.5); return new THREE.ExtrudeGeometry(s, { depth: 0.22, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.1, bevelSegments: 3, curveSegments: 10 }).translate(0, 0, -0.11); });
+const hsStarGeo = () => geo('hsStar', () => { const s = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + Math.PI / 2, r = i % 2 ? 0.42 : 1; if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r); else s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } return new THREE.ExtrudeGeometry(s, { depth: 0.18, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 1 }).translate(0, 0, -0.09); });
+const hsGlow = (g, color, size, x, y, z, op = 0.8) => { const s = ownSprite(glowTex, color, { opacity: op }); s.scale.setScalar(size); s.position.set(x, y, z); g.add(s); return s; };
+// 寫字的紙（春聯、橫批、福字）
+const hsPaper = (key, w, h, text, vertical) => hsT('paper' + key, w, h, (c) => {
+  c.fillStyle = '#c4161c'; c.fillRect(0, 0, w, h);
+  c.strokeStyle = '#e8b93a'; c.lineWidth = 4; c.strokeRect(5, 5, w - 10, h - 10);
+  c.fillStyle = '#1a0d08'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  const n = text.length, sz = Math.floor(vertical ? Math.min(w * 0.72, h / n * 0.8) : Math.min(h * 0.72, w / n * 0.8));
+  c.font = `bold ${sz}px "Kaiti TC","BiauKai","DFKai-SB",serif`;
+  for (let i = 0; i < n; i++) vertical ? c.fillText(text[i], w / 2, h * (i + 0.5) / n) : c.fillText(text[i], w * (i + 0.5) / n, h / 2);
+});
+const hsPumpkinMat = () => {
+  let m = hsMatC.get('pumpkin');
+  if (m) return m;
+  const face = (c, w, h, col) => {
+    c.fillStyle = col;
+    for (const s of [-1, 1]) { c.beginPath(); c.moveTo(w / 2 + s * 10, h * 0.36); c.lineTo(w / 2 + s * 30, h * 0.3); c.lineTo(w / 2 + s * 24, h * 0.47); c.fill(); }
+    c.beginPath(); c.moveTo(w / 2, h * 0.46); c.lineTo(w / 2 - 5, h * 0.55); c.lineTo(w / 2 + 5, h * 0.55); c.fill();
+    c.beginPath(); c.moveTo(w / 2 - 32, h * 0.6);
+    for (let i = 0; i <= 8; i++) c.lineTo(w / 2 - 32 + i * 8, h * (i % 2 ? 0.66 : 0.6));
+    for (let i = 8; i >= 0; i--) c.lineTo(w / 2 - 32 + i * 8, h * (i % 2 ? 0.74 : 0.69) - Math.abs(i - 4) * 1.6);
+    c.fill();
+  };
+  const map = canvasTex(256, 128, (c, w, h) => {
+    c.fillStyle = '#d9731a'; c.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x++) { const k = Math.pow(Math.abs(Math.sin(x / w * Math.PI * 12)), 6); c.fillStyle = `rgba(90,30,0,${(k * 0.5).toFixed(3)})`; c.fillRect(x, 0, 1, h); }
+    const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,200,90,.25)'); gr.addColorStop(1, 'rgba(60,20,0,.4)'); c.fillStyle = gr; c.fillRect(0, 0, w, h);
+    face(c, w, h, '#ffc83a');
+  });
+  const em = canvasTex(256, 128, (c, w, h) => { c.fillStyle = '#000'; c.fillRect(0, 0, w, h); face(c, w, h, '#ffb030'); });
+  hsMatC.set('pumpkin', m = patchLM(new THREE.MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: em }), 0.7));
+  return m;
+};
+function hsPumpkin(g, r, y) {   // 臉朝 +z
+  const m = sph(g, r, 0, y + r * 0.8, 0, hsPumpkinMat(), 1, 0.8, 1, 16); m.rotation.y = -Math.PI / 2;
+  cyl(g, r * 0.07, r * 0.11, r * 0.3, 0, y + r * 1.52, 0, hsL('#4c5a24'), 6);
+  return m;
+}
+const HS_GIFT = [['#c8242c', '#f2d060'], ['#1f7a3c', '#ecece6'], ['#2456b8', '#e8c84a'], ['#e8e0d0', '#c8242c'], ['#7a2c9a', '#f0d070'], ['#d8a020', '#b01c24']];
+function hsGift(g, c = 0) {
+  const [col, rib] = HS_GIFT[c % 6], w = 0.3 + (c % 3) * 0.06, h = 0.2 + ((c * 7) % 4) * 0.05, d = w * (c % 2 ? 0.8 : 1), bm = hsL(col), rm = hsL(rib);
+  box(g, -w / 2, w / 2, 0, h, -d / 2, d / 2, bm);
+  box(g, -w / 2 - 0.004, w / 2 + 0.004, 0, h + 0.004, -0.025, 0.025, rm);
+  box(g, -0.025, 0.025, 0, h + 0.004, -d / 2 - 0.004, d / 2 + 0.004, rm);
+  for (const s of [-1, 1]) { const b = sph(g, 0.055, s * 0.05, h + 0.035, 0, rm, 1, 0.55, 0.6, 8); b.rotation.z = s * 0.5; }
+  sph(g, 0.025, 0, h + 0.03, 0, rm, 1, 1, 1, 6);
+  return h;
+}
+const hsBrickTex = () => hsT('brick', 64, 64, (c, w, h) => { c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 2; for (let y = 0; y <= h; y += 16) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); } for (let y = 0; y < h; y += 16) for (let x = (y / 16) % 2 ? 0 : 16; x <= w; x += 32) { c.beginPath(); c.moveTo(x, y); c.lineTo(x, y + 16); c.stroke(); } c.fillStyle = 'rgba(255,255,255,.5)'; for (let y = 2; y < h; y += 16) c.fillRect(0, y, w, 2); });
+const HS_BRICK = ['#d32f2f', '#f08a1c', '#f2c81e', '#2e9e4a', '#2a6fd0', '#8a3fc0'];
+const hsBrickMat = i => hsLT('brick' + i, hsBrickTex(), { color: HS_BRICK[i % 6] });
+
+// ---------- 擺設：每一種一個函式 (g, p, anim)。g 已經放在位置上、轉好方向（正面朝 +z）、照 p.s 放大；anim 放每一幀要動的 (t, dt) => {} ----------
+const HS_PROP = {
+  // 聖誕樹：s=1 約 2.4 公尺。一層一層往下垂的杉樹枝葉（上面積一點雪）、樹幹、紅色的樹裙、彩球、螺旋繞上去的燈串、樹頂的星星
+  xtree(g, p, anim) {
+    const fir = hsLT('fir', hsT('fir', 128, 128, (c, w, h) => {
+      const rr = seeded(404);
+      const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#2c5a36'); gr.addColorStop(1, '#12301c'); c.fillStyle = gr; c.fillRect(0, 0, w, h);
+      for (let i = 0; i < 900; i++) { const x = rr() * w, y = rr() * h, l = 6 + rr() * 16; c.strokeStyle = `rgba(${20 + rr() * 50 | 0},${70 + rr() * 80 | 0},${30 + rr() * 40 | 0},.55)`; c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (rr() - 0.5) * 5, y + l); c.stroke(); }
+      for (let x = 0; x < w; x += 2) { const d = 10 + rr() * 22; const g2 = c.createLinearGradient(0, 0, 0, d); g2.addColorStop(0, 'rgba(245,250,255,.95)'); g2.addColorStop(1, 'rgba(245,250,255,0)'); c.fillStyle = g2; c.fillRect(x, 0, 2, d); }
+      for (let i = 0; i < 60; i++) { c.fillStyle = 'rgba(240,248,255,.5)'; c.fillRect(rr() * w, rr() * h, 2 + rr() * 3, 1.5); }
+    }));
+    cyl(g, 0.24, 0.28, 0.16, 0, 0, 0, hsL('#5a3a22'), 10);                 // 木頭底座
+    cyl(g, 0.06, 0.08, 0.5, 0, 0.14, 0, hsL('#4a3020'), 8);               // 樹幹
+    hsCone(g, 0.6, 0.1, 0, 0.14, 0, hsL('#b8202a'), 18);                   // 樹裙
+    hsTorus(g, 0.58, 0.02, 0, 0.15, 0, hsL('#f2f0ea')).rotation.x = Math.PI / 2;
+    const env = y => Math.max(0.03, 0.8 * (1 - (y - 0.36) / 2.1));
+    for (let i = 0; i < 8; i++) { const y0 = 0.36 + i * 0.235, r = 0.8 - i * 0.092, h = 0.6 - i * 0.03; const m = hsCone(g, r, h, 0, y0, 0, fir, 14); m.rotation.y = i * 0.7; m.rotation.z = (i % 2 ? 1 : -1) * 0.025; }
+    const balls = ['#c8202a', '#e0b030', '#2a58c0', '#d8d8e0', '#c8202a', '#1f9a8a'];
+    let n = 0;
+    for (let i = 0; i < 8; i++) { const y = 0.36 + i * 0.235 + 0.1, r = env(y) + 0.015, k = Math.max(3, 8 - i); for (let j = 0; j < k; j++) { const a = j / k * Math.PI * 2 + i * 1.1; const c = balls[n++ % 6]; sph(g, 0.042, Math.cos(a) * r, y - 0.05, Math.sin(a) * r, hsL(c, { emissive: c, emissiveIntensity: 0.35 }), 1, 1, 1, 8); } }
+    const lightCols = ['#ff4a3a', '#ffd23a', '#3ad26a', '#4a9aff'];
+    for (let i = 0; i < 84; i++) { const u = i / 83, y = 0.42 + u * 1.9, r = env(y) + 0.02, a = u * Math.PI * 2 * 7.5; sph(g, 0.017, Math.cos(a) * r, y, Math.sin(a) * r, hsB(lightCols[i % 4], { name: 'xl' + (i % 4) }), 1, 1, 1, 6); }
+    const star = hsAdd(g, hsStarGeo(), hsB('#ffe070'), 0, 2.5, 0); star.scale.setScalar(0.13); star.userData.keep = true;
+    const sg = hsGlow(g, 0xffd870, 0.9, 0, 2.5, 0, 0.9);
+    const glows = [0, 1, 2, 3].map(i => hsGlow(g, lightCols[i], 0.9, Math.cos(i * 1.7) * 0.42, 0.7 + i * 0.42, Math.sin(i * 1.7) * 0.42, 0.35));
+    anim.push(t => { star.rotation.y = t * 0.8; sg.material.opacity = 0.75 + 0.2 * Math.sin(t * 3); glows.forEach((s, i) => { s.material.opacity = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(t * 1.6 + i * 1.7)); }); });
+    hsS.xl = lightCols.map((c, i) => [hsB(c, { name: 'xl' + i }), new THREE.Color(c)]);
+  },
+  giftbox(g, p) { hsGift(g, p.c || 0); },
+  // 紅燈籠：竹竿上伸出一根橫桿，掛著發光的紅燈籠（金色的上下蓋、流蘇）
+  lantern(g, p, anim) {
+    const bam = hsL('#8a8a4a'), gold = hsL('#d8a830', { emissive: '#6a4a08' });
+    cyl(g, 0.03, 0.04, 2.1, 0, 0, 0, bam, 7);
+    for (const y of [0.5, 1.0, 1.5]) cyl(g, 0.036, 0.036, 0.02, 0, y, 0, hsL('#5e5e30'), 7);
+    const arm = cyl(g, 0.02, 0.02, 0.5, 0.2, 1.72, 0, bam, 6); arm.rotation.z = Math.PI / 2; arm.position.set(0.22, 1.98, 0);
+    const L = new THREE.Group(); L.position.set(0.42, 1.96, 0); L.userData.keep = true; g.add(L);
+    cyl(L, 0.004, 0.004, 0.12, 0, -0.12, 0, hsL('#2a1a10'), 4);
+    sph(L, 0.2, 0, -0.34, 0, hsB('#e02818'), 1, 0.82, 1, 14);
+    for (let i = 0; i < 8; i++) { const r = hsTorus(L, 0.165, 0.006, 0, -0.34, 0, hsB('#ff7a3a')); r.rotation.y = i / 8 * Math.PI; r.scale.set(1.22, 1, 1); }
+    cyl(L, 0.09, 0.1, 0.04, 0, -0.2, 0, gold, 10); cyl(L, 0.1, 0.09, 0.04, 0, -0.52, 0, gold, 10);
+    cyl(L, 0.012, 0.03, 0.22, 0, -0.74, 0, hsL('#c8202a', { emissive: '#4a0808' }), 6);
+    mergeByMat(L);
+    const s = hsGlow(L, 0xff5030, 1.1, 0, -0.34, 0, 0.5), ph = p.x * 1.3 + p.y;
+    anim.push(t => { L.rotation.z = Math.sin(t * 1.1 + ph) * 0.07; L.rotation.x = Math.cos(t * 0.9 + ph) * 0.05; s.material.opacity = 0.42 + 0.1 * Math.sin(t * 5 + ph); });
+  },
+  // 春聯：門的兩邊各一張直的、門上面一張橫批，兩面都貼（g 的 x 是橫跨門的方向）
+  couplet(g) {
+    const L = hsLT('cpL', hsPaper('cpL', 64, 256, '春回大地', true), { emissive: '#2a0606' }), R = hsLT('cpR', hsPaper('cpR', 64, 256, '福滿人間', true), { emissive: '#2a0606' }), T = hsLT('cpT', hsPaper('cpT', 256, 64, '新年快樂', false), { emissive: '#2a0606' });
+    const pl = (w, h) => geo(`hspl${w},${h}`, () => new THREE.PlaneGeometry(w, h));
+    for (const s of [-1, 1]) {
+      const a = hsAdd(g, pl(0.22, 1.2), s > 0 ? R : L, -0.68 * s, 1.25, 0.515 * s); a.rotation.y = s > 0 ? 0 : Math.PI;
+      const b = hsAdd(g, pl(0.22, 1.2), s > 0 ? L : R, 0.68 * s, 1.25, 0.515 * s); b.rotation.y = s > 0 ? 0 : Math.PI;
+      const c = hsAdd(g, pl(0.8, 0.2), T, 0, 2.22, 0.515 * s); c.rotation.y = s > 0 ? 0 : Math.PI;
+      a.userData.keep = b.userData.keep = c.userData.keep = true;
+    }
+  },
+  // 財神桌：紅桌巾的供桌、金元寶、一疊橘子、香爐和香、紅蠟燭，後面立著「福」字的紅屏風，兩邊貼春聯
+  altar(g, p, anim) {
+    const red = hsL('#b01c22'), gold = hsL('#e0b030', { emissive: '#7a5208', emissiveIntensity: 0.6 }), wood = hsL('#4a2c1c');
+    box(g, -0.62, 0.62, 0, 0.8, -0.32, 0.32, red); box(g, -0.64, 0.64, 0.78, 0.82, -0.34, 0.34, hsL('#d8a830'));
+    box(g, -0.64, 0.64, 0.1, 0.14, -0.34, 0.34, hsL('#d8a830'));
+    const fu = hsAdd(g, geo('hsfu', () => new THREE.PlaneGeometry(0.5, 0.5)), hsLT('fu', hsPaper('fu', 128, 128, '福', false), { emissive: '#3a0808' }), 0, 0.42, 0.325); fu.rotation.z = Math.PI / 4; fu.userData.keep = true;
+    box(g, -0.7, 0.7, 0, 1.75, -0.42, -0.36, wood); box(g, -0.66, 0.66, 0.86, 1.7, -0.36, -0.35, red);
+    const bigfu = hsAdd(g, geo('hsfu2', () => new THREE.PlaneGeometry(0.6, 0.6)), hsLT('fu', hsPaper('fu', 128, 128, '福', false), { emissive: '#3a0808' }), 0, 1.3, -0.345); bigfu.userData.keep = true;
+    for (const s of [-1, 1]) { const c = hsAdd(g, geo('hspl0.18,0.8', () => new THREE.PlaneGeometry(0.18, 0.8)), hsLT(s > 0 ? 'cpR' : 'cpL', hsPaper(s > 0 ? 'cpR' : 'cpL', 64, 256, s > 0 ? '福滿人間' : '春回大地', true), { emissive: '#2a0606' }), s * 0.52, 1.28, -0.345); c.userData.keep = true; }
+    const ingot = (x, z, k) => { sph(g, 0.09 * k, x, 0.86, z, gold, 1.5, 0.5, 0.9, 10); sph(g, 0.05 * k, x, 0.9, z, gold, 1, 1, 1, 8); for (const s of [-1, 1]) sph(g, 0.04 * k, x + s * 0.1 * k, 0.9, z, gold, 0.8, 1.1, 1.3, 6); };
+    ingot(-0.42, 0.12, 1); ingot(-0.26, 0.2, 0.8); ingot(-0.36, -0.05, 0.8); ingot(0.44, 0.16, 1); ingot(0.3, 0.02, 0.75);
+    const or = hsL('#f08a1c', { emissive: '#5a2a00', emissiveIntensity: 0.4 });
+    cyl(g, 0.16, 0.12, 0.03, 0.1, 0.82, 0.14, hsL('#e8e4dc'), 12);
+    for (const [x, z, y] of [[0.04, 0.1, 0], [0.16, 0.1, 0], [0.1, 0.2, 0], [0.1, 0.13, 0.085]]) sph(g, 0.055, x, 0.905 + y, z, or, 1, 0.9, 1, 8);
+    cyl(g, 0.1, 0.07, 0.1, -0.02, 0.82, -0.14, hsL('#8a6a2a'), 10);
+    const tips = [];
+    for (const dx of [-0.03, 0, 0.03]) { cyl(g, 0.004, 0.004, 0.3, -0.02 + dx, 0.9, -0.14, hsL('#7a2a1a'), 4); tips.push(sph(g, 0.008, -0.02 + dx, 1.2, -0.14, hsB('#ff7a30'), 1, 1, 1, 5)); }
+    for (const s of [-1, 1]) { cyl(g, 0.025, 0.03, 0.22, s * 0.56, 0.82, -0.22, hsL('#c8202a'), 8); const f = sph(g, 0.022, s * 0.56, 1.07, -0.22, hsB('#ffc040'), 0.8, 1.6, 0.8, 6); f.userData.keep = true; anim.push(t => { f.scale.y = 1.4 + 0.5 * Math.sin(t * 11 + s); }); }
+    const gl = hsGlow(g, 0xffb050, 1.4, 0, 1.05, 0, 0.3);
+    anim.push(t => { gl.material.opacity = 0.26 + 0.06 * Math.sin(t * 4); });
+  },
+  // 丘比特雕像：白色大理石的基座，上面站著拉弓的小天使（一隻腳往後抬、背上一對翅膀）
+  cupid(g) {
+    const mb = hsLT('marble', hsT('marble', 128, 128, (c, w, h) => { const rr = seeded(77); c.fillStyle = '#e9e7e1'; c.fillRect(0, 0, w, h); for (let i = 0; i < 26; i++) { c.strokeStyle = `rgba(120,124,132,${(0.08 + rr() * 0.2).toFixed(2)})`; c.lineWidth = 0.6 + rr() * 1.4; c.beginPath(); let x = rr() * w, y = rr() * h; c.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (rr() - 0.5) * 40; y += (rr() - 0.3) * 30; c.lineTo(x, y); } c.stroke(); } }));
+    box(g, -0.32, 0.32, 0, 0.12, -0.32, 0.32, mb); box(g, -0.24, 0.24, 0.12, 0.78, -0.24, 0.24, mb); box(g, -0.3, 0.3, 0.78, 0.86, -0.3, 0.3, mb);
+    box(g, -0.26, 0.26, 0.2, 0.24, -0.26, 0.26, mb); box(g, -0.26, 0.26, 0.68, 0.72, -0.26, 0.26, mb);
+    const st = new THREE.Group(); st.position.y = 0.86; g.add(st);
+    const leg = (x, rz, rx) => { const L = new THREE.Group(); L.position.set(x, 0.42, 0); L.rotation.set(rx, 0, rz); st.add(L); sph(L, 0.06, 0, -0.1, 0, mb, 0.95, 1.9, 1, 10); sph(L, 0.048, 0, -0.29, 0, mb, 0.9, 2.1, 0.9, 10); sph(L, 0.04, 0, -0.4, 0.035, mb, 0.9, 0.6, 1.7, 8); };
+    leg(-0.055, 0, 0); leg(0.06, 0, 0.9);
+    sph(st, 0.11, 0, 0.56, 0, mb, 1, 1.25, 0.9, 12);                 // 身體
+    sph(st, 0.095, 0, 0.45, 0.01, mb, 1.05, 0.8, 0.95, 12);          // 肚子、屁股
+    sph(st, 0.085, 0, 0.8, 0.01, mb, 1, 1.08, 1, 14);                 // 頭
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; sph(st, 0.03, Math.cos(a) * 0.065, 0.86 + (i % 3) * 0.012, Math.sin(a) * 0.065 - 0.01, mb, 1, 1, 1, 6); }
+    sph(st, 0.014, 0, 0.79, 0.092, mb, 1, 1, 1.2, 6);
+    const arm = (x, y, z, rx, rz, len) => { const a = sph(st, 0.036, x, y, z, mb, 1, len / 0.072, 1, 8); a.rotation.set(rx, 0, rz); return a; };
+    arm(-0.13, 0.62, 0.13, 1.25, 0.25, 0.3); arm(0.12, 0.63, 0.02, 1.5, -0.9, 0.22);
+    const bow = hsTorus(st, 0.22, 0.012, -0.17, 0.64, 0.27, mb, Math.PI); bow.rotation.set(0, Math.PI / 2, -Math.PI / 2);
+    const str = cyl(st, 0.004, 0.004, 0.44, -0.17, 0.42, 0.27, mb, 4);
+    const arrow = cyl(st, 0.007, 0.007, 0.42, 0, 0, 0, mb, 5); arrow.rotation.x = Math.PI / 2; arrow.position.set(-0.17, 0.64, 0.3);
+    const tip = hsCone(st, 0.022, 0.06, 0, 0, 0, mb, 6); tip.rotation.x = Math.PI / 2; tip.position.set(-0.17, 0.64, 0.53);
+    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const w = sph(st, 0.07, s * (0.1 + i * 0.035), 0.68 + i * 0.03, -0.1 - i * 0.012, mb, 0.55, 1.9 - i * 0.3, 0.22, 8); w.rotation.z = -s * (0.5 + i * 0.28); }
+    void str;
+  },
+  // 愛心氣球：地上一個小沙包，三條線綁著三顆愛心氣球，慢慢晃
+  balloon(g, p, anim) {
+    sph(g, 0.09, 0, 0.06, 0, hsL('#7a5a3a'), 1, 0.7, 1, 8);
+    const B = new THREE.Group(); B.position.y = 0.1; B.userData.keep = true; g.add(B);
+    const cols = ['#e8304a', '#ff8aa8', '#f6f0f2'];
+    [[-0.2, 1.75, 0.05], [0.16, 1.95, -0.1], [0.02, 1.6, 0.16]].forEach(([x, y, z], i) => {
+      const len = Math.hypot(x, y, z), s = cyl(B, 0.003, 0.003, len, 0, 0, 0, hsL('#d8d0c8'), 4);
+      s.position.set(x / 2, y / 2, z / 2); s.rotation.set(Math.atan2(z, y), 0, -Math.atan2(x, y));
+      const h = hsAdd(B, hsHeartGeo(), hsL(cols[i], { emissive: cols[i], emissiveIntensity: 0.28 }), x, y + 0.14, z); h.scale.set(0.3, 0.3, 0.42); h.rotation.y = i * 0.9;
+    });
+    const ph = p.x * 0.7 + p.y * 1.3;
+    anim.push(t => { B.rotation.z = Math.sin(t * 0.8 + ph) * 0.06; B.rotation.x = Math.cos(t * 0.65 + ph) * 0.05; });
+  },
+  // 小丑箱：畫著菱形的舊木箱、側面的搖把、掀開的蓋子，彈簧上頂著一顆白臉小丑頭（兩個角的帽子和鈴鐺），一直晃
+  jester(g, p, anim) {
+    const side = hsLT('jbox', hsT('jbox', 128, 128, (c, w, h) => { c.fillStyle = '#7a2a2a'; c.fillRect(0, 0, w, h); const cs = ['#d8b040', '#2a5a8a', '#2e7a4a']; for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { c.fillStyle = cs[(x + y) % 3]; c.beginPath(); c.moveTo(x * 32 + 16, y * 32 + 2); c.lineTo(x * 32 + 30, y * 32 + 16); c.lineTo(x * 32 + 16, y * 32 + 30); c.lineTo(x * 32 + 2, y * 32 + 16); c.fill(); } c.strokeStyle = '#d8b040'; c.lineWidth = 6; c.strokeRect(3, 3, w - 6, h - 6); c.fillStyle = 'rgba(30,15,5,.25)'; for (let i = 0; i < 40; i++) c.fillRect((i * 37) % w, (i * 53) % h, 9, 2); }));
+    box(g, -0.24, 0.24, 0, 0.46, -0.24, 0.24, side);
+    const lid = box(g, -0.24, 0.24, 0, 0.03, -0.24, 0.24, side); lid.position.set(0, 0.66, -0.3); lid.rotation.x = -1.15;
+    const cr = cyl(g, 0.012, 0.012, 0.14, 0, 0, 0, hsL('#b8b0a0'), 6); cr.rotation.z = Math.PI / 2; cr.position.set(0.31, 0.26, 0);
+    cyl(g, 0.012, 0.012, 0.1, 0.38, 0.26, 0, hsL('#b8b0a0'), 6); sph(g, 0.03, 0.38, 0.38, 0, hsL('#c8202a'), 1, 1, 1, 8);
+    const J = new THREE.Group(); J.position.y = 0.46; J.userData.keep = true; g.add(J);
+    for (let i = 0; i < 7; i++) { const r = hsTorus(J, 0.07, 0.012, 0, 0.03 + i * 0.05, 0, hsL('#9aa0a8')); r.rotation.x = Math.PI / 2 + 0.12 * (i % 2 ? 1 : -1); }
+    const H = new THREE.Group(); H.position.y = 0.52; J.add(H);
+    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; hsCone(H, 0.05, 0.12, Math.cos(a) * 0.11, -0.2, Math.sin(a) * 0.11, hsL(i % 2 ? '#d8b040' : '#2a5a8a'), 6).rotation.set(Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1); }
+    const face = hsLT('jface', hsT('jface', 256, 128, (c, w, h) => {
+      c.fillStyle = '#ece6da'; c.fillRect(0, 0, w, h); const cx = w / 2;
+      c.fillStyle = 'rgba(90,70,60,.25)'; for (let i = 0; i < 30; i++) c.fillRect(cx - 50 + (i * 29) % 100, 20 + (i * 17) % 90, 1, 6 + i % 7);   // 舊漆的裂紋
+      for (const s of [-1, 1]) { c.fillStyle = '#1c2a5a'; c.beginPath(); c.moveTo(cx + s * 17, 36); c.lineTo(cx + s * 25, 54); c.lineTo(cx + s * 17, 72); c.lineTo(cx + s * 9, 54); c.fill(); c.fillStyle = '#0c0c10'; c.beginPath(); c.ellipse(cx + s * 17, 54, 5, 3.4, 0, 0, 7); c.fill(); c.fillStyle = '#c8202a'; c.beginPath(); c.arc(cx + s * 29, 76, 6, 0, 7); c.fill(); }
+      c.strokeStyle = '#a0141c'; c.lineWidth = 5; c.beginPath(); c.moveTo(cx - 30, 80); c.quadraticCurveTo(cx, 108, cx + 30, 80); c.stroke();
+      c.strokeStyle = '#2a0a0a'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(cx - 27, 83); c.quadraticCurveTo(cx, 103, cx + 27, 83); c.stroke();
+    }));
+    const hd = sph(H, 0.13, 0, 0, 0, face, 0.92, 1.1, 0.95, 16); hd.rotation.y = -Math.PI / 2;
+    sph(H, 0.028, 0, -0.01, 0.125, hsL('#c8202a'), 1, 1, 1, 8);
+    for (const s of [-1, 1]) { const c1 = hsCone(H, 0.075, 0.3, 0, 0, 0, hsL(s > 0 ? '#b01c22' : '#2a5a8a'), 8); c1.position.set(s * 0.11, 0.2, 0); c1.rotation.z = -s * 0.95; sph(H, 0.026, s * 0.25, 0.29, 0, hsL('#e0b030', { emissive: '#5a3a00' }), 1, 1, 1, 6); }
+    const ph = p.x + p.y;
+    anim.push(t => { J.rotation.z = Math.sin(t * 2.3 + ph) * 0.16; J.rotation.x = Math.cos(t * 1.7 + ph) * 0.12; H.rotation.y = Math.sin(t * 0.9 + ph) * 0.5; J.scale.y = 1 + 0.06 * Math.sin(t * 4.6 + ph); });
+  },
+  // 積木城堡：綠色底板；stage 幾就出現前幾部分（牆 → 門 → 四座塔 → 主樓 → 屋頂和旗子），0 是只有底板和一張藍圖
+  castle(g, p) {
+    const st = p.stage || 0, M = hsBrickMat;
+    const base = hsLT('plate', hsT('plate', 64, 64, (c, w, h) => { c.fillStyle = '#3aa050'; c.fillRect(0, 0, w, h); for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { c.fillStyle = 'rgba(0,60,10,.35)'; c.beginPath(); c.arc(x * 16 + 9, y * 16 + 9, 5.5, 0, 7); c.fill(); c.fillStyle = '#56c06a'; c.beginPath(); c.arc(x * 16 + 8, y * 16 + 8, 5, 0, 7); c.fill(); } }));
+    box(g, -0.95, 0.95, 0, 0.05, -0.95, 0.95, base);
+    if (st < 12) {   // 藍圖：立在旁邊的小畫架
+      const bp = hsLT('bprint', hsT('bprint', 128, 96, (c, w, h) => { c.fillStyle = '#2456a8'; c.fillRect(0, 0, w, h); c.strokeStyle = '#e8f0ff'; c.lineWidth = 2; c.strokeRect(24, 40, 80, 44); for (const x of [16, 96]) c.strokeRect(x, 20, 18, 64); c.strokeRect(52, 14, 24, 70); c.beginPath(); c.arc(64, 84, 10, Math.PI, 0); c.stroke(); c.font = 'bold 12px sans-serif'; c.fillStyle = '#e8f0ff'; c.fillText(`${st}/12`, 6, 14); }), { emissive: '#0a1a3a' });
+      const e = new THREE.Group(); e.position.set(-0.75, 0.05, 0.8); e.rotation.y = 0.5; g.add(e);
+      for (const s of [-1, 1]) { const l = box(e, -0.012, 0.012, 0, 0.62, -0.012, 0.012, hsL('#8a6a4a')); l.position.x = s * 0.14; l.rotation.z = s * 0.08; }
+      const bk = box(e, -0.012, 0.012, 0, 0.6, -0.012, 0.012, hsL('#8a6a4a')); bk.position.z = -0.14; bk.rotation.x = 0.3;
+      const sh = hsAdd(e, geo('hsbp', () => new THREE.PlaneGeometry(0.4, 0.3)), bp, 0, 0.44, 0.02); sh.rotation.x = -0.18; sh.userData.keep = true;
+    }
+    const wall = (x0, x1, z0, z1, h, ci) => { box(g, x0, x1, 0.05, 0.05 + h, z0, z1, M(ci)); };
+    const crenX = (x0, x1, z, y, ci) => { for (let x = x0; x < x1 - 0.01; x += 0.2) box(g, x, x + 0.1, y, y + 0.08, z - 0.06, z + 0.06, M(ci)); };
+    const tower = (x, z, ci, roof) => { cyl(g, 0.19, 0.2, 1.0, x, 0.05, z, M(ci), 12); cyl(g, 0.23, 0.2, 0.1, x, 1.05, z, M((ci + 1) % 6), 12); if (roof) { hsCone(g, 0.25, 0.36, x, 1.15, z, M(0), 12); cyl(g, 0.006, 0.006, 0.2, x, 1.5, z, hsL('#d8d8d8'), 4); box(g, x, x + 0.12, 1.62, 1.7, z - 0.003, z + 0.003, hsL(HS_BRICK[(ci + 2) % 6])); } };
+    if (st >= 1) wall(-0.7, -0.18, 0.6, 0.72, 0.55, 2);
+    if (st >= 2) wall(0.18, 0.7, 0.6, 0.72, 0.55, 2);
+    if (st >= 3) { box(g, -0.18, 0.18, 0.42, 0.6, 0.6, 0.72, M(4)); box(g, -0.14, 0.14, 0.05, 0.42, 0.61, 0.71, hsL('#3a2416')); }
+    if (st >= 4) wall(-0.72, -0.6, -0.7, 0.6, 0.55, 1);
+    if (st >= 5) wall(0.6, 0.72, -0.7, 0.6, 0.55, 1);
+    if (st >= 6) wall(-0.7, 0.7, -0.72, -0.6, 0.55, 2);
+    const tw = [[-0.7, 0.66, 4], [0.7, 0.66, 5], [-0.7, -0.66, 5], [0.7, -0.66, 4]];
+    tw.forEach(([x, z, ci], i) => { if (st >= 7 + i) tower(x, z, ci, st >= 12); });
+    if (st >= 11) { box(g, -0.3, 0.3, 0.05, 1.25, -0.35, 0.25, M(3)); for (const x of [-0.16, 0.16]) box(g, x - 0.05, x + 0.05, 0.75, 0.95, 0.25, 0.26, hsL('#20304a')); }
+    if (st >= 12) {
+      crenX(-0.7, 0.7, 0.66, 0.6, 2); crenX(-0.7, 0.7, -0.66, 0.6, 2);
+      const r = hsCone(g, 0.5, 0.5, 0, 1.25, -0.05, M(0), 4); r.rotation.y = Math.PI / 4;
+      cyl(g, 0.008, 0.008, 0.35, 0, 1.72, -0.05, hsL('#d8d8d8'), 4); box(g, 0, 0.2, 1.95, 2.07, -0.053, -0.047, hsL('#f2c81e', { emissive: '#5a4a00' }));
+    }
+  },
+  // 大黃鴨：浮在水上的橡膠鴨（s=1 約 0.9 公尺長），慢慢晃
+  duck(g, p, anim) {
+    const D = new THREE.Group(); g.add(D);
+    const y = hsL('#f6cf1c', { emissive: '#5a4600', emissiveIntensity: 0.5 }), or = hsL('#f08218', { emissive: '#4a2000', emissiveIntensity: 0.4 });
+    sph(D, 0.34, 0, 0.2, -0.04, y, 0.95, 0.72, 1.3, 16);
+    sph(D, 0.2, 0, 0.36, -0.42, y, 0.8, 0.7, 0.9, 10).rotation.x = -0.5;                // 翹起來的尾巴
+    for (const s of [-1, 1]) sph(D, 0.2, s * 0.26, 0.24, -0.06, y, 0.35, 0.6, 1.15, 10);   // 翅膀
+    sph(D, 0.22, 0, 0.6, 0.26, y, 1, 0.98, 1, 16);
+    sph(D, 0.1, 0, 0.56, 0.47, or, 1.1, 0.32, 1, 10); sph(D, 0.085, 0, 0.535, 0.45, or, 1, 0.26, 0.9, 10);
+    for (const s of [-1, 1]) { sph(D, 0.032, s * 0.1, 0.67, 0.43, hsL('#0c0c10'), 1, 1.2, 0.6, 8); sph(D, 0.01, s * 0.092, 0.685, 0.455, hsB('#ffffff'), 1, 1, 1, 5); }
+    mergeByMat(D); D.userData.keep = true;
+    const ph = p.x * 2.1 + p.y;
+    anim.push(t => { D.position.y = Math.sin(t * 1.3 + ph) * 0.025 - 0.05; D.rotation.z = Math.sin(t * 1.1 + ph) * 0.05; D.rotation.x = Math.cos(t * 0.9 + ph) * 0.04; D.rotation.y = Math.sin(t * 0.22 + ph) * 0.6; });
+  },
+  // 龍舟：s=1 約 9.5 公尺。畫鱗片的窄長船身、船頭的龍頭（角、鬃毛、張開的嘴和牙）、船尾翹起來的龍尾、鼓、一排座板和槳
+  dragonboat(g, p, anim) {
+    const B = new THREE.Group(); g.add(B);
+    const float = p.z < 0;
+    const scale = hsLT('dscale', hsT('dscale', 256, 64, (c, w, h) => {
+      c.fillStyle = '#b01c22'; c.fillRect(0, 0, w, h);
+      for (let y = 0; y < 5; y++) for (let x = -1; x < 22; x++) { const cx = x * 12 + (y % 2 ? 6 : 0), cy = 12 + y * 9; c.fillStyle = y % 2 ? '#1f8a5a' : '#e0a82a'; c.beginPath(); c.arc(cx, cy, 6.5, 0, Math.PI); c.fill(); c.strokeStyle = 'rgba(40,10,0,.6)'; c.lineWidth = 1; c.stroke(); }
+      c.fillStyle = '#e8c040'; c.fillRect(0, 0, w, 7); c.fillStyle = '#20304a'; c.fillRect(0, 56, w, 8);
+    }));
+    const wood = hsL('#8a5a34'), red = hsL('#c8202a', { emissive: '#3a0606' }), gold = hsL('#e8b830', { emissive: '#6a4a08' }), green = hsL('#1f8a5a', { emissive: '#06301c' });
+    const hull = hsAdd(B, geo('hsHull', () => new THREE.SphereGeometry(1, 24, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)), scale, 0, 0.6, 0); hull.scale.set(0.62, 0.6, 4.3);
+    const rim = hsTorus(B, 1, 0.045, 0, 0.6, 0, gold); rim.rotation.x = Math.PI / 2; rim.scale.set(0.62, 4.3, 1);
+    const deck = hsAdd(B, geo('hsDeck', () => new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2)), wood, 0, 0.42, 0); deck.scale.set(0.56, 1, 4.1);
+    for (let i = 0; i < 8; i++) {
+      const z = -2.6 + i * 0.68, hw = 0.6 * Math.sqrt(1 - (z / 4.3) ** 2);
+      box(B, -hw, hw, 0.56, 0.6, z - 0.1, z + 0.1, wood);
+      for (const s of [-1, 1]) { const o = cyl(B, 0.022, 0.022, 1.5, 0, 0, 0, hsL('#b89a6a'), 5); o.position.set(s * (hw + 0.42), 0.42, z + 0.1); o.rotation.z = s * 0.95; const bl = box(B, -0.08, 0.08, -0.2, 0.2, -0.012, 0.012, red); bl.position.set(s * (hw + 1.02), 0.0, z + 0.1); bl.rotation.z = s * 0.95; }
+    }
+    cyl(B, 0.3, 0.26, 0.42, 0, 0.62, 3.0, red, 14); cyl(B, 0.305, 0.305, 0.03, 0, 1.03, 3.0, hsL('#e8dcc0'), 14); hsTorus(B, 0.3, 0.02, 0, 1.0, 3.0, gold).rotation.x = Math.PI / 2;
+    // 龍頭
+    const neck = cyl(B, 0.2, 0.3, 1.5, 0, 0, 0, scale, 10); neck.position.set(0, 1.15, 4.15); neck.rotation.x = 0.75;
+    const H = new THREE.Group(); H.position.set(0, 1.85, 4.85); H.rotation.x = 0.12; B.add(H);
+    sph(H, 0.3, 0, 0, 0, green, 1, 0.95, 1.2, 12); sph(H, 0.22, 0, 0.02, 0.42, green, 1, 0.75, 1.5, 12);
+    sph(H, 0.19, 0, -0.2, 0.36, red, 0.95, 0.4, 1.5, 10).rotation.x = 0.3;       // 下巴（嘴張開）
+    sph(H, 0.15, 0, -0.07, 0.36, hsL('#5a0a10'), 0.9, 0.3, 1.5, 8);                // 嘴裡面
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 4; i++) { const tt = hsCone(H, 0.022, 0.08, s * (0.14 - i * 0.012), -0.11, 0.3 + i * 0.12, hsL('#f2ede0'), 5); tt.rotation.x = Math.PI; }
+      sph(H, 0.07, s * 0.2, 0.14, 0.2, hsB('#fff8e0'), 1, 1, 0.7, 10); sph(H, 0.035, s * 0.215, 0.14, 0.245, hsL('#0c0c10'), 1, 1, 0.6, 8);
+      const hn = hsCone(H, 0.05, 0.5, 0, 0, 0, gold, 6); hn.position.set(s * 0.16, 0.42, -0.14); hn.rotation.set(-0.7, 0, -s * 0.25);
+      const hn2 = hsCone(H, 0.03, 0.2, 0, 0, 0, gold, 5); hn2.position.set(s * 0.2, 0.5, -0.02); hn2.rotation.set(0.3, 0, -s * 0.5);
+      sph(H, 0.04, s * 0.08, 0.1, 0.72, gold, 1, 1, 1, 6);
+      const wk = cyl(H, 0.008, 0.012, 0.6, 0, 0, 0, red, 4); wk.position.set(s * 0.3, -0.05, 0.75); wk.rotation.set(1.1, 0, -s * 0.9);
+      for (let i = 0; i < 4; i++) { const mn = hsCone(H, 0.06, 0.36, 0, 0, 0, i % 2 ? gold : red, 5); mn.position.set(s * 0.26, 0.05 - i * 0.1, -0.2 - i * 0.03); mn.rotation.set(-1.5, 0, -s * (0.5 + i * 0.2)); }
+    }
+    for (let i = 0; i < 5; i++) { const mn = hsCone(B, 0.07, 0.34, 0, 0, 0, i % 2 ? gold : red, 5); mn.position.set(0, 1.75 - i * 0.24, 4.42 - i * 0.24); mn.rotation.x = -1.9; }
+    for (let i = 0; i < 5; i++) { const bd = hsCone(H, 0.025, 0.26, 0, 0, 0, hsL('#f2ede0'), 4); bd.position.set((i - 2) * 0.05, -0.36, 0.3); bd.rotation.x = Math.PI; }
+    // 龍尾
+    const t1 = cyl(B, 0.14, 0.28, 1.3, 0, 0, 0, scale, 10); t1.position.set(0, 1.05, -4.2); t1.rotation.x = -0.8;
+    const t2 = hsCone(B, 0.14, 1.0, 0, 0, 0, scale, 10); t2.position.set(0, 1.85, -4.72); t2.rotation.x = -0.15;
+    for (let i = 0; i < 5; i++) { const f = hsCone(B, 0.09, 0.5, 0, 0, 0, i % 2 ? gold : red, 4); f.scale.z = 0.25; f.position.set(0, 2.2 + Math.cos(i - 2) * 0.12, -4.75); f.rotation.x = (i - 2) * 0.5 - 0.2; }
+    // 插在船尾的令旗
+    cyl(B, 0.015, 0.015, 1.2, 0, 0.6, -3.3, hsL('#b89a6a'), 5); box(B, 0, 0.5, 1.45, 1.78, -3.303, -3.297, hsL('#e8b830', { emissive: '#6a4a08', side: THREE.DoubleSide }));
+    if (!float) for (const z of [-2.2, 2.2]) for (const s of [-1, 1]) { const st = box(B, -0.05, 0.05, 0, 0.75, -0.06, 0.06, wood); st.position.set(s * 0.22, 0.3, z); st.rotation.z = s * 0.75; }
+    mergeByMat(B); B.userData.keep = true;
+    if (float) anim.push(t => { B.position.y = -0.1 + Math.sin(t * 0.9) * 0.04; B.rotation.z = Math.sin(t * 0.7) * 0.025; B.rotation.x = Math.sin(t * 0.5) * 0.008; });
+    else B.position.y = 0.12;
+  },
+  // 彩旗：竹竿上一串三角旗
+  flag(g, p) {
+    cyl(g, 0.022, 0.03, 2.6, 0, 0, 0, hsL('#8a8a4a'), 6);
+    const tri = geo('hsTri', () => { const s = new THREE.Shape(); s.moveTo(0, 0.16); s.lineTo(0.55, 0); s.lineTo(0, -0.16); return new THREE.ShapeGeometry(s); });
+    const cols = ['#e8304a', '#f2c81e', '#2e9e4a', '#2a6fd0', '#f08a1c'], k = Math.round(p.x + p.y);
+    for (let i = 0; i < 4; i++) { const c = cols[(i + k) % 5]; const f = hsAdd(g, tri, hsL(c, { side: THREE.DoubleSide, emissive: c, emissiveIntensity: 0.25 }), 0.02, 2.4 - i * 0.4, 0); f.rotation.y = (i % 2 ? 0.25 : -0.2); f.rotation.z = -0.12; }
+    sph(g, 0.04, 0, 2.62, 0, hsL('#e0b030', { emissive: '#5a3a00' }), 1, 1, 1, 6);
+  },
+  // 桂花樹：s=1 約 2.3 公尺。微彎的樹幹和分枝、幾團深綠的樹冠、一簇簇金黃的小花、樹下一圈落花
+  osmanthus(g, p) {
+    const rr = seeded(Math.round(p.x * 31 + p.y * 17) + 5), bark = hsL('#5a4636');
+    const leaf = hsLT('osleaf', hsT('osleaf', 128, 128, (c, w, h) => { const r2 = seeded(9); c.fillStyle = '#1f4a26'; c.fillRect(0, 0, w, h); for (let i = 0; i < 500; i++) { c.fillStyle = `rgba(${20 + r2() * 40 | 0},${60 + r2() * 90 | 0},${25 + r2() * 30 | 0},.8)`; c.beginPath(); c.ellipse(r2() * w, r2() * h, 5 + r2() * 4, 2 + r2() * 2, r2() * 3.14, 0, 7); c.fill(); } }));
+    const tr = cyl(g, 0.07, 0.11, 1.0, 0, 0, 0, bark, 8); tr.rotation.z = 0.06;
+    for (const [a, l] of [[0.5, 0.7], [2.6, 0.65], [4.4, 0.6]]) { const b = cyl(g, 0.035, 0.06, l, 0, 0, 0, bark, 6); b.position.set(Math.cos(a) * 0.17, 1.2, Math.sin(a) * 0.17); b.rotation.set(Math.sin(a) * 0.55, 0, -Math.cos(a) * 0.55); }
+    const ico = geo('hsIco', () => new THREE.IcosahedronGeometry(1, 2));
+    const blobs = [[0, 1.75, 0, 0.6], [0.38, 1.5, 0.1, 0.42], [-0.34, 1.55, 0.22, 0.44], [0.05, 1.5, -0.4, 0.42], [-0.1, 2.05, -0.05, 0.4], [0.25, 1.9, 0.25, 0.36]];
+    const fl = hsL('#f2b020', { emissive: '#f2a010', emissiveIntensity: 0.45 });
+    for (const [x, y, z, r] of blobs) {
+      const m = hsAdd(g, ico, leaf, x, y, z); m.scale.set(r, r * 0.82, r); m.rotation.y = rr() * 6;
+      for (let i = 0; i < 9; i++) { const a = rr() * 6.28, e = (rr() - 0.35) * 1.6, cr = Math.cos(e) * r * 0.98; const fx = x + Math.cos(a) * cr, fy = y + Math.sin(e) * r * 0.8, fz = z + Math.sin(a) * cr; for (let k = 0; k < 3; k++) sph(g, 0.022, fx + (rr() - 0.5) * 0.06, fy + (rr() - 0.5) * 0.05, fz + (rr() - 0.5) * 0.06, fl, 1, 1, 1, 5); }
+    }
+    const fallen = hsBT('osfall', hsT('osfall', 128, 128, (c, w, h) => { const r2 = seeded(31); c.clearRect(0, 0, w, h); for (let i = 0; i < 160; i++) { const a = r2() * 6.28, d = Math.sqrt(r2()) * 60; c.fillStyle = `rgba(${230 + r2() * 25 | 0},${150 + r2() * 60 | 0},20,${(0.5 + r2() * 0.5).toFixed(2)})`; c.beginPath(); c.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 1 + r2() * 1.4, 0, 7); c.fill(); } }), { transparent: true, depthWrite: false });
+    const f = hsAdd(g, geo('hsFall', () => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)), fallen, 0, 0.02, 0); f.userData.keep = true; f.renderOrder = 2;
+  },
+  // 墓碑：舊石碑（圓頂）、底座、青苔和裂痕，有點歪
+  tomb(g, p) {
+    const stone = hsLT('tomb', hsT('tomb', 128, 128, (c, w, h) => {
+      const rr = seeded(13); c.fillStyle = '#7c7f80'; c.fillRect(0, 0, w, h);
+      for (let i = 0; i < 700; i++) { c.fillStyle = `rgba(${rr() < 0.5 ? 40 : 190},${rr() < 0.5 ? 42 : 190},${rr() < 0.5 ? 46 : 186},.12)`; c.fillRect(rr() * w, rr() * h, 1 + rr() * 3, 1 + rr() * 3); }
+      const gr = c.createLinearGradient(0, h * 0.55, 0, h); gr.addColorStop(0, 'rgba(60,90,40,0)'); gr.addColorStop(1, 'rgba(50,84,36,.85)'); c.fillStyle = gr; c.fillRect(0, 0, w, h);
+      for (let i = 0; i < 40; i++) { c.fillStyle = 'rgba(64,100,44,.55)'; c.beginPath(); c.arc(rr() * w, h * (0.5 + rr() * 0.5), 2 + rr() * 6, 0, 7); c.fill(); }
+      c.strokeStyle = 'rgba(30,30,32,.7)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(70, 0); c.lineTo(62, 22); c.lineTo(74, 40); c.lineTo(66, 66); c.stroke();
+      c.strokeStyle = 'rgba(40,40,44,.75)'; c.lineWidth = 5; c.beginPath(); c.moveTo(w / 2, 22); c.lineTo(w / 2, 62); c.moveTo(w / 2 - 14, 34); c.lineTo(w / 2 + 14, 34); c.stroke();
+      c.lineWidth = 2; for (const y of [76, 86]) { c.beginPath(); c.moveTo(w / 2 - 22, y); c.lineTo(w / 2 + 22, y); c.stroke(); }
+    }));
+    g.rotation.y += (p.a || 0) * 3; g.rotation.z = (p.a || 0) * 0.3;
+    box(g, -0.34, 0.34, 0, 0.1, -0.16, 0.16, hsL('#5e6062'));
+    box(g, -0.26, 0.26, 0.1, 0.78, -0.07, 0.07, stone);
+    const top = cyl(g, 0.26, 0.26, 0.14, 0, 0, 0, hsL('#74777a'), 16); top.rotation.x = Math.PI / 2; top.position.set(0, 0.78, 0);
+    sph(g, 0.16, 0.2, 0.02, 0.14, hsL('#3c5a2c'), 1.4, 0.3, 1, 6);
+  },
+  // 稻草人：十字的木架、破麻布衣、袖口和領口露出稻草、舊帽子、刻了臉的南瓜頭（裡面亮著）
+  scarecrow(g, p, anim) {
+    const wood = hsL('#6a4a30'), straw = hsL('#d8b850'), cloth = hsLT('burlap', hsT('burlap', 64, 64, (c, w, h) => { c.fillStyle = '#6a4a34'; c.fillRect(0, 0, w, h); for (let i = 0; i < 64; i += 4) { c.fillStyle = 'rgba(30,18,10,.3)'; c.fillRect(i, 0, 1, h); c.fillRect(0, i, w, 1); } c.fillStyle = '#3a5a6a'; c.fillRect(8, 20, 16, 14); c.fillStyle = '#8a3a2a'; c.fillRect(38, 40, 14, 12); c.strokeStyle = '#d8c8a0'; c.setLineDash([3, 2]); c.strokeRect(8, 20, 16, 14); c.strokeRect(38, 40, 14, 12); }));
+    cyl(g, 0.04, 0.05, 1.75, 0, 0, 0, wood, 6);
+    const bar = cyl(g, 0.035, 0.035, 1.5, 0, 0, 0, wood, 6); bar.rotation.z = Math.PI / 2; bar.position.set(0, 1.32, 0);
+    box(g, -0.24, 0.24, 0.72, 1.42, -0.12, 0.12, cloth);
+    for (const s of [-1, 1]) {
+      const sl = box(g, -0.28, 0.28, -0.08, 0.08, -0.09, 0.09, cloth); sl.position.set(s * 0.5, 1.32, 0); sl.rotation.z = s * 0.06;
+      for (let i = 0; i < 6; i++) { const c = hsCone(g, 0.02, 0.22, 0, 0, 0, straw, 4); c.position.set(s * 0.84, 1.32 + (i - 2.5) * 0.02, (i % 3 - 1) * 0.03); c.rotation.z = -s * (1.57 + (i - 2.5) * 0.14); }
+    }
+    for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28; const c = hsCone(g, 0.022, 0.26, 0, 0, 0, straw, 4); c.position.set(Math.cos(a) * 0.2, 0.62, Math.sin(a) * 0.1); c.rotation.set(Math.PI + Math.sin(a) * 0.3, 0, Math.cos(a) * 0.3); }
+    for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; const c = hsCone(g, 0.018, 0.14, 0, 0, 0, straw, 4); c.position.set(Math.cos(a) * 0.1, 1.46, Math.sin(a) * 0.08); c.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9); }
+    const hd = new THREE.Group(); hd.position.y = 1.44; g.add(hd); hsPumpkin(hd, 0.21, 0);
+    cyl(g, 0.3, 0.32, 0.02, 0, 1.78, 0, hsL('#3a2c20'), 14); hsCone(g, 0.17, 0.26, 0, 1.79, 0, hsL('#3a2c20'), 12).rotation.z = 0.12;
+    const gl = hsGlow(g, 0xff9030, 0.9, 0, 1.62, 0.18, 0.4);
+    anim.push(t => { gl.material.opacity = 0.3 + 0.12 * Math.sin(t * 7 + p.x) * Math.sin(t * 2.3); });
+  },
+};
+
+// ---------- 收集物：每一種一個函式 (b, it)。b 是會轉、會上下飄的那一組；回傳 { col: 光暈的顏色, ground: 放在地上不飄 } ----------
+const hsEm = (c, k = 0.3) => hsL(c, { emissive: c, emissiveIntensity: k });
+const HS_ITEM = {
+  snow(b) {
+    const m = hsB('#e6f4ff');
+    for (let i = 0; i < 3; i++) { const a = new THREE.Group(); a.rotation.z = i * Math.PI / 3; b.add(a); box(a, -0.17, 0.17, -0.012, 0.012, -0.012, 0.012, m); for (const s of [-1, 1]) for (const d of [0.08, 0.125]) for (const u of [-1, 1]) { const br = box(a, -0.03, 0.03, -0.008, 0.008, -0.008, 0.008, m); br.position.set(s * (d + 0.018), u * 0.02, 0); br.rotation.z = s * u * 0.9; } }
+    sph(b, 0.022, 0, 0, 0, m, 1, 1, 1, 6);
+    return { col: 0xbfe0ff };
+  },
+  coin(b) { const m = hsEm('#e8b830'); const c = cyl(b, 0.11, 0.11, 0.022, 0, 0, 0, m, 16); c.rotation.x = Math.PI / 2; c.position.y = 0; for (const s of [-1, 1]) box(b, -0.03, 0.03, -0.03, 0.03, s * 0.012 - 0.002, s * 0.012 + 0.002, hsEm('#b88a18')); return { col: 0xffd060 }; },
+  ingot(b) { const m = hsEm('#e0aa20', 0.3); sph(b, 0.12, 0, -0.01, 0, m, 1.5, 0.5, 0.95, 12); sph(b, 0.07, 0, 0.04, 0, m, 1, 1, 1, 10); for (const s of [-1, 1]) sph(b, 0.055, s * 0.14, 0.04, 0, m, 0.8, 1.1, 1.4, 8); return { col: 0xffc840, size: 0.9 }; },
+  choco(b) {
+    const h = hsAdd(b, hsHeartGeo(), hsEm('#8a2030', 0.4)); h.scale.set(0.26, 0.26, 0.3);
+    const lid = hsAdd(b, hsHeartGeo(), hsEm('#c8283c', 0.5), 0, 0, 0.05); lid.scale.set(0.27, 0.27, 0.08);
+    box(b, -0.2, 0.2, -0.02, 0.02, 0.075, 0.08, hsEm('#f0d070')); box(b, -0.02, 0.02, -0.14, 0.2, 0.075, 0.08, hsEm('#f0d070'));
+    return { col: 0xff7090 };
+  },
+  heart(b) { const h = hsAdd(b, hsHeartGeo(), hsEm('#ff3a6a', 0.45)); h.scale.set(0.24, 0.24, 0.34); return { col: 0xff5a8a }; },
+  brick(b, it) { const m = hsEm(HS_BRICK[(it.c || 0) % 6], 0.3); box(b, -0.12, 0.12, -0.06, 0.06, -0.12, 0.12, m); for (const x of [-0.06, 0.06]) for (const z of [-0.06, 0.06]) cyl(b, 0.035, 0.035, 0.03, x, 0.06, z, m, 8); return { col: HS_BRICK[(it.c || 0) % 6] }; },
+  mooncake(b, it) {
+    const c = MOON_HEX[(it.c || 0) % 6], m = hsEm(c, 0.3), top = hsLT('mcake', hsT('mcake', 64, 64, (x, w) => { x.fillStyle = '#fff'; x.fillRect(0, 0, w, w); x.strokeStyle = 'rgba(0,0,0,.45)'; x.lineWidth = 2.5; x.beginPath(); x.arc(32, 32, 24, 0, 7); x.stroke(); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; x.beginPath(); x.ellipse(32 + Math.cos(a) * 13, 32 + Math.sin(a) * 13, 8, 4, a, 0, 7); x.stroke(); } x.beginPath(); x.arc(32, 32, 5, 0, 7); x.stroke(); }), { color: '#ffffff' });
+    const G2 = new THREE.Group(); G2.rotation.x = 0.9; b.add(G2);
+    cyl(G2, 0.13, 0.13, 0.07, 0, -0.035, 0, m, 16);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * 6.28; cyl(G2, 0.034, 0.034, 0.07, Math.cos(a) * 0.125, -0.035, Math.sin(a) * 0.125, m, 6); }
+    const t = hsAdd(G2, geo('hsCk', () => new THREE.CircleGeometry(0.125, 16).rotateX(-Math.PI / 2)), hsLT('mcake' + (it.c || 0), hsTexC.get('mcake'), { color: c, emissive: c, emissiveIntensity: 0.3 }), 0, 0.037, 0); t.userData.keep = true;
+    void top;
+    return { col: c };
+  },
+  pumpkin(b, it) { b.scale.setScalar(it.s || 1); b.rotation.y = Math.PI / 2 - (it.a || 0); hsPumpkin(b, 0.24, 0); return { col: 0xff9030, ground: 1, gy: 0.2, size: 0.8, op: 0.3 }; },
+  giftbox(b, it) { b.rotation.y = Math.PI / 2 - (it.a || 0); const h = hsGift(b, it.c || 0); return { col: 0xfff0a0, ground: 1, gy: h * 0.6, size: 1.1, op: 0.45, pulse: 1 }; },
+};
+
+const hsS = { g: null, key: null, anim: [], kinds: [], nProps: 0, items: new Map(), itemG: null, part: null, fw: null, trail: new Map(), moon5: null, moonK: 1, giant: false, giantHG: null, xl: null };
+function hsClearItems() { for (const o of hsS.items.values()) disposeGroup(o.g); hsS.items.clear(); }
+function syncHolidayScene(v, t, dt) {
+  const S = hsS, on = !!(v && v.id);
+  // 換世界：房子群組整個拆掉重蓋了（裡面的擺設、收集物、腳印已經跟著釋放）
+  if (S.g && S.g.parent !== houseGroup) { S.g = null; S.key = null; S.anim = []; S.kinds = []; S.nProps = 0; }
+  if (S.itemG && S.itemG.parent !== houseGroup) { S.itemG = null; S.items.clear(); S.trail.clear(); }
+  if (!houseGroup) return;
+  // ---- 擺設 ----
+  const key = on ? v.key : '';
+  if (key !== S.key) {
+    S.key = key;
+    if (S.g) disposeGroup(S.g);
+    S.g = null; S.anim = []; S.kinds = []; S.nProps = 0; S.xl = null;
+    if (on) {
+      S.g = new THREE.Group(); houseGroup.add(S.g);
+      const kinds = new Set();
+      for (const p of v.props) {
+        const b = HS_PROP[p.k];
+        if (!b) continue;
+        const g = new THREE.Group();
+        g.position.set(p.x, (p.z < 0 ? 0 : floorH(p.x, p.y)) + (p.z || 0), p.y);
+        g.rotation.y = p.k === 'couplet' ? -(p.a || 0) : Math.PI / 2 - (p.a || 0);
+        g.scale.setScalar(p.s || 1);
+        try { b(g, p, S.anim); mergeByMat(g); } catch (e) { console.error('節日的擺設蓋不出來：' + p.k, e); }
+        S.g.add(g); kinds.add(p.k); S.nProps++;
+      }
+      S.kinds = [...kinds];
+    }
+  }
+  for (const f of S.anim) f(t, dt);
+  if (S.xl) S.xl.forEach(([m, c], i) => { m.color.copy(c).multiplyScalar(0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2.1 + i * 1.57))); });   // 聖誕樹的燈串：四種顏色輪流慢慢亮
+  // ---- 收集物 ----
+  const items = on ? v.items : [];
+  if (items.length || S.items.size) {
+    if (!S.itemG) { S.itemG = new THREE.Group(); houseGroup.add(S.itemG); }
+    const seen = new Set();
+    for (const it of items) {
+      const b = HS_ITEM[it.k];
+      if (!b) continue;
+      seen.add(it.id);
+      let o = S.items.get(it.id);
+      if (o && (o.k !== it.k || o.x !== it.x || o.y !== it.y)) { disposeGroup(o.g); o = null; }
+      if (!o) {
+        const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+        g.position.set(it.x, floorH(it.x, it.y), it.y);
+        let r = {};
+        try { r = b(body, it) || {}; mergeByMat(body); } catch (e) { console.error('節日的收集物蓋不出來：' + it.k, e); }
+        const glow = ownSprite(glowTex, r.col || 0xffffff, { opacity: r.op || 0.55 }); glow.scale.setScalar(r.size || 0.75); glow.position.y = r.ground ? r.gy : 0.7; g.add(glow);
+        o = { g, body, glow, k: it.k, x: it.x, y: it.y, ground: !!r.ground, pulse: !!r.pulse, op: r.op || 0.55, ph: (it.x * 3.1 + it.y * 1.7) % 6.28 };
+        S.itemG.add(g); S.items.set(it.id, o);
+      }
+      if (!o.ground) { o.body.position.y = 0.7 + Math.sin(t * 2 + o.ph) * 0.08; o.body.rotation.y = t * 1.6 + o.ph; o.glow.position.y = o.body.position.y; }
+      o.glow.material.opacity = o.op * (o.pulse ? 0.55 + 0.45 * Math.sin(t * 3 + o.ph) : 0.85 + 0.15 * Math.sin(t * 4 + o.ph));
+    }
+    for (const [id, o] of S.items) if (!seen.has(id)) { disposeGroup(o.g); S.items.delete(id); }
+  }
+  // ---- 腳印（自己的愛心／雪花腳印；沒有節日的時候也畫） ----
+  const trail = v ? v.trail : [];
+  if (trail.length || S.trail.size) {
+    if (!S.itemG) { S.itemG = new THREE.Group(); houseGroup.add(S.itemG); }
+    const seen = new Set();
+    for (const f of trail) {
+      seen.add(f.id);
+      let m = S.trail.get(f.id);
+      if (!m) {
+        const tex = f.k === 'heart' ? hsT('ftHeart', 64, 64, (c) => { c.clearRect(0, 0, 64, 64); c.fillStyle = '#ff5a8a'; c.beginPath(); c.moveTo(32, 56); c.bezierCurveTo(-6, 30, 12, 2, 32, 20); c.bezierCurveTo(52, 2, 70, 30, 32, 56); c.fill(); })
+          : hsT('ftSnow', 64, 64, (c) => { c.clearRect(0, 0, 64, 64); c.strokeStyle = '#d8ecff'; c.lineWidth = 4; c.lineCap = 'round'; c.translate(32, 32); for (let i = 0; i < 6; i++) { c.rotate(Math.PI / 3); c.beginPath(); c.moveTo(0, 0); c.lineTo(0, 26); c.moveTo(0, 14); c.lineTo(7, 21); c.moveTo(0, 14); c.lineTo(-7, 21); c.stroke(); } });
+        const mat = ownBasic({ map: tex, transparent: true, depthWrite: false, opacity: 0.85 });
+        m = new THREE.Mesh(geo('hsFoot', () => new THREE.PlaneGeometry(0.28, 0.28).rotateX(-Math.PI / 2)), mat);
+        m.position.set(f.x - Math.sin(f.a) * 0.09 * f.side, floorH(f.x, f.y) + 0.025, f.y + Math.cos(f.a) * 0.09 * f.side);
+        m.rotation.y = -Math.PI / 2 - f.a; m.renderOrder = 2;
+        S.itemG.add(m); S.trail.set(f.id, m);
+      }
+      m.material.opacity = 0.85 * clamp(1 - (G.time - f.born) / 7, 0, 1);
+    }
+    for (const [id, m] of S.trail) if (!seen.has(id)) { S.itemG.remove(m); m.material.dispose(); S.trail.delete(id); }
+  }
+  hsParticles(on ? v.particles : null, dt, t);
+  hsFireworks(on && v.fireworks, dt);
+  hsMoon(on ? v.moon || 1 : 1);
+  hsGiant(on && !!v.giant);
+}
+// 飄雪、飄花瓣：跟著玩家附近一個範圍循環落下（室內少一點、從天花板的高度開始）
+function hsParticles(kind, dt, t) {
+  const S = hsS;
+  if (kind === 'snow' && isW4() && !isW5() && G.cold) kind = null;   // 賣場的寒寂之境本來就在下雪
+  if (!kind) { if (S.part) S.part.pts.visible = false; return; }
+  if (!S.part) {
+    const N = 600, geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    const petal = hsT('petal', 32, 32, (c) => { c.clearRect(0, 0, 32, 32); c.fillStyle = '#fff'; c.beginPath(); c.ellipse(16, 16, 13, 7, 0.6, 0, 7); c.fill(); });
+    const pts = new THREE.Points(geom, new THREE.PointsMaterial({ size: 0.07, map: glowTex, transparent: true, depthWrite: false, opacity: 0.9 }));
+    pts.frustumCulled = false; scene.add(pts);
+    S.part = { pts, N, petal, kind: '', v: Array.from({ length: N }, () => ({ x: 0, y: -1, z: 0, s: Math.random() })), world: -1 };
+  }
+  const P = S.part, out = isW5() || isW2(), w4 = isW4() && !isW5();
+  const n = out ? 600 : w4 ? 380 : 170, top = out ? 9 : w4 ? 7 : isW3() ? 3.1 : 2.5, R = out ? 13 : w4 ? 11 : 7, fall = kind === 'snow' ? 1.0 : 0.65;
+  const reset = P.kind !== kind || P.world !== curWorld;
+  if (reset) { P.kind = kind; P.world = curWorld; const m = P.pts.material; m.map = kind === 'snow' ? glowTex : P.petal; m.color.set(kind === 'snow' ? 0xffffff : 0xffa6c4); m.size = kind === 'snow' ? 0.07 : 0.085; m.opacity = kind === 'snow' ? 0.9 : 0.95; m.needsUpdate = true; }
+  P.pts.visible = true;
+  const pos = P.pts.geometry.attributes.position.array, p = G.p;
+  for (let i = 0; i < P.N; i++) {
+    const q = P.v[i], j = i * 3;
+    if (i >= n) { pos[j + 1] = -50; continue; }
+    if (reset || q.y < 0 || Math.abs(q.x - p.x) > R || Math.abs(q.z - p.y) > R) { q.x = p.x + (Math.random() * 2 - 1) * R; q.z = p.y + (Math.random() * 2 - 1) * R; q.y = reset ? Math.random() * top : top - Math.random() * 0.3; }
+    q.y -= fall * dt * (0.6 + q.s * 0.8);
+    const sw = kind === 'snow' ? 0.25 : 0.6;
+    q.x += Math.sin(t * 1.3 + q.s * 40) * sw * dt; q.z += Math.cos(t * 1.1 + q.s * 31) * sw * dt;
+    pos[j] = q.x; pos[j + 1] = q.y + floorH(p.x, p.y) * 0; pos[j + 2] = q.z;
+  }
+  P.pts.geometry.attributes.position.needsUpdate = true;
+}
+// 煙火：一發往上竄、炸開成彩色的球、慢慢落下淡掉（室內是天花板下面的小煙火）；放在你面前那一邊，才看得到
+const HS_FW_N = 6, HS_FW_PP = 60;
+function hsFireworks(on, dt) {
+  const S = hsS;
+  if (!on && !(S.fw && S.fw.live)) { if (S.fw) S.fw.pts.visible = false; return; }
+  if (!S.fw) {
+    const N = HS_FW_N * HS_FW_PP, geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3).fill(-99), 3));
+    geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    const pts = new THREE.Points(geom, new THREE.PointsMaterial({ size: 0.5, map: glowTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    pts.frustumCulled = false; pts.renderOrder = 5; scene.add(pts);
+    const dirs = []; for (let i = 0; i < HS_FW_PP; i++) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, s = Math.sqrt(1 - u * u), k = 0.75 + Math.random() * 0.25; dirs.push([s * Math.cos(a) * k, u * k, s * Math.sin(a) * k]); }
+    S.fw = { pts, dirs, sh: Array.from({ length: HS_FW_N }, () => ({ st: 0 })), next: 0, live: 0 };
+  }
+  const F = S.fw, out = isW5() || isW2(), w4 = isW4() && !isW5(), p = G.p;
+  F.pts.visible = true; F.pts.material.size = out ? 0.9 : w4 ? 0.2 : 0.075;
+  if (on && (F.next -= dt) <= 0) {
+    const s = F.sh.find(x => !x.st);
+    F.next = 0.5 + Math.random() * 0.5;
+    if (s) {
+      const a = p.face + (Math.random() - 0.5) * 2.4, d = out ? 14 + Math.random() * 18 : w4 ? 6 + Math.random() * 9 : 2.5 + Math.random() * 3.5;
+      s.x = p.x + Math.cos(a) * d; s.z = p.y + Math.sin(a) * d; s.y0 = out ? 1 : w4 ? 2 : 1.2; s.y1 = out ? 11 + Math.random() * 8 : w4 ? 5 + Math.random() * 1.6 : (isW3() ? 2.5 : 1.95) + Math.random() * 0.3;
+      s.R = out ? 3.5 + Math.random() * 3 : w4 ? 1.1 + Math.random() * 0.5 : 0.4 + Math.random() * 0.2;
+      s.st = 1; s.t = 0; s.rise = out ? 0.9 : 0.5; s.life = 1.6 + Math.random() * 0.6;
+      tmpC.setHSL(Math.random(), 0.9, 0.6); s.c = [tmpC.r, tmpC.g, tmpC.b];
+      tmpC.setHSL(Math.random(), 0.9, 0.65); s.c2 = Math.random() < 0.5 ? s.c : [tmpC.r, tmpC.g, tmpC.b];
+    }
+  }
+  const pos = F.pts.geometry.attributes.position.array, col = F.pts.geometry.attributes.color.array;
+  F.live = 0;
+  F.sh.forEach((s, si) => {
+    const o = si * HS_FW_PP * 3;
+    if (!s.st) return;
+    F.live++; s.t += dt;
+    if (s.st === 1) {
+      const k = Math.min(1, s.t / s.rise), y = s.y0 + (s.y1 - s.y0) * (1 - (1 - k) * (1 - k));
+      for (let i = 0; i < HS_FW_PP; i++) { const j = o + i * 3; if (i < 4) { pos[j] = s.x; pos[j + 1] = y - i * 0.12 * s.R; pos[j + 2] = s.z; const b = 1 - i * 0.22; col[j] = b; col[j + 1] = b * 0.85; col[j + 2] = b * 0.5; } else pos[j + 1] = -99; }
+      if (k >= 1) { s.st = 2; s.t = 0; }
+    } else {
+      const k = s.t / s.life, e = 1 - Math.pow(1 - Math.min(1, s.t / 0.7), 3), fade = Math.max(0, 1 - k * k), drop = s.t * s.t * 0.22 * s.R;
+      for (let i = 0; i < HS_FW_PP; i++) { const j = o + i * 3, d = F.dirs[i], c = i % 3 ? s.c : s.c2, tw = fade * (k > 0.6 && (i + (s.t * 20 | 0)) % 3 === 0 ? 0.3 : 1); pos[j] = s.x + d[0] * s.R * e; pos[j + 1] = s.y1 + d[1] * s.R * e - drop; pos[j + 2] = s.z + d[2] * s.R * e; col[j] = c[0] * tw; col[j + 1] = c[1] * tw; col[j + 2] = c[2] * tw; }
+      if (k >= 1) { s.st = 0; for (let i = 0; i < HS_FW_PP; i++) pos[o + i * 3 + 1] = -99; }
+    }
+  });
+  F.pts.geometry.attributes.position.needsUpdate = true; F.pts.geometry.attributes.color.needsUpdate = true;
+}
+// 月亮變大（中秋）：第二世界放大原本的月亮；第五、六關的天空沒有月亮，晚上加一顆大滿月
+function hsMoon(k) {
+  const S = hsS;
+  S.moonK = k;
+  if (sky2) { sky2.moon.scale.setScalar(8 * k); sky2.halo.scale.setScalar(30 * (1 + (k - 1) * 0.6)); }
+  const want = k > 1 && isW5() && !!sky5;
+  if (!want) { if (S.moon5) S.moon5.g.visible = false; return; }
+  if (!S.moon5) {
+    const tex = hsT('moon', 128, 128, (c) => { const rr = seeded(919); const g = c.createRadialGradient(56, 56, 4, 64, 64, 60); g.addColorStop(0, '#fffef6'); g.addColorStop(1, '#e4dcc4'); c.clearRect(0, 0, 128, 128); c.fillStyle = g; c.beginPath(); c.arc(64, 64, 58, 0, 7); c.fill(); for (let i = 0; i < 16; i++) { const a = rr() * 7, d = rr() * 44; c.fillStyle = `rgba(140,128,108,${(0.12 + rr() * 0.2).toFixed(2)})`; c.beginPath(); c.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 3 + rr() * 9, 0, 7); c.fill(); } });
+    const g = new THREE.Group(); scene.add(g);
+    const moon = ownSprite(tex, 0xfff4d0, { blending: THREE.NormalBlending }); moon.renderOrder = -8; g.add(moon);
+    const halo = ownSprite(glowTex, 0x9fb6ff); halo.renderOrder = -9; g.add(halo);
+    S.moon5 = { g, moon, halo };
+  }
+  const M = S.moon5, mk = clamp((clamp(darkLevel() / NIGHT_DARK, 0, 1) - 0.25) / 0.5, 0, 1);
+  M.g.visible = mk > 0;
+  if (!M.g.visible) return;
+  _v.set(0.5, 0.42, 0.76).normalize().multiplyScalar(118).add(camera.position);   // 掛在南邊：北邊是賣場大樓，會擋住
+  M.g.position.copy(_v);
+  M.moon.scale.setScalar(8 * k); M.halo.scale.setScalar(30 * (1 + (k - 1) * 0.6));
+  M.moon.material.opacity = mk; M.halo.material.opacity = mk * 0.3;
+}
+// 兒童節：扭蛋機、沐浴球機變巨大（只是樣子，碰撞不變；有天花板的關卡放小一點）
+function hsGiant(on) {
+  const S = hsS;
+  if (S.giant === on && S.giantHG === houseGroup) return;
+  S.giant = on; S.giantHG = houseGroup;
+  const k = on ? (curWorld === 1 || curWorld === 3 ? 1.7 : 2.2) : 1;
+  for (const f of FURN) {
+    if (f.type !== 'gacha' && f.type !== 'bath5') continue;
+    const r = furn3d[f.id];
+    if (!r || !r.g) continue;
+    r.g.scale.setScalar(k);
+    r.g.position.x = f.x - (k - 1) * f.w / 2; r.g.position.z = f.y - (k - 1) * f.h / 2;
+  }
+}
+function holidaySceneInfo() {
+  const S = hsS;
+  return { props: S.nProps, kinds: S.kinds.slice(), items: S.items.size, particles: S.part && S.part.pts.visible ? S.part.kind : '', fireworks: S.fw ? S.fw.live : 0, trail: S.trail.size, giant: !!S.giant, moon: S.moonK };
+}
 // ===== 節日限定（一）場景 結束 =====
 
 // ===== 節日限定（二）角色 開始 =====
-function syncHolidayActors(v, t, dt) { }
-function holidayActorsInfo() { return {}; }
+// 這一段畫「活的」東西：節日的 NPC（聖誕老人、小孩、月神兔、兔子）、年獸、笑鵝、節日寵物（自己的和朋友的）、
+// 朋友身上的節日外觀和特效（Net.friends() 的 ck → holidayLook；跟現在有沒有節日無關）、愚人節的大頭。
+// 每一種一個 build 函式 HA_BUILD.<k>(g, 參數)：腳踩在 y=0、臉朝 +z，會動的零件用 haGrp(…, true) 建、放進 g.userData，
+// 蓋好後 haSeal 把不會動的零件照材質合併。haAnimate 照種類動。物件放在 haG（直接掛在場景上，換世界不會被拆，位置變了就照新的清單重建）。
+// 測試：window.haTest('santa|halo|deer') 在你面前放一個假朋友看外觀（再呼叫一次換一套，haTest(null) 拿掉）。
+let haG = null, haFake = null, haLast = { npcs: [], ents: [], friends: [], bigHead: false };
+const haMap = new Map();
+const HA_UP = new THREE.Vector3(0, 1, 0), _ha1 = new THREE.Vector3(), _ha2 = new THREE.Vector3();
+const haL = (c, o = {}, glow = 0.1) => { const m = ownLM(c, { shade: 0.6, ...o }); if (glow && !o.emissive) m.emissive.set(c).multiplyScalar(glow); return m; };   // 晚上很暗：自己亮一點點才看得到
+const haFur = (c, sc = 8, k = 0.9, glow = 0.1) => withDetail(haL(c, { shade: 0.7 }, glow), 'fur', sc, k);
+const haLit = (c, o = {}) => ownBasic({ color: c, ...o });
+function haGrp(parent, x = 0, y = 0, z = 0, anim = false) { const g = new THREE.Group(); g.position.set(x, y, z); if (anim) g.userData.haA = 1; parent.add(g); return g; }
+// 橢圓球：中心、三個半徑、轉幾度
+function haEl(g, x, y, z, rx, ry, rz, mat, ax = 0, ay = 0, az = 0, seg = 12) { const m = sph(g, 1, x, y, z, mat, rx, ry, rz, seg); m.rotation.set(ax, ay, az); return m; }
+// 兩點之間一節（a 端半徑 r0、b 端 r1）
+function haTube(g, ax, ay, az, bx, by, bz, r0, r1, mat, seg = 8) {
+  const ratio = Math.round(clamp(r1 / r0, 0.02, 4) * 20) / 20;
+  const m = new THREE.Mesh(geo(`haT${ratio},${seg}`, () => new THREE.CylinderGeometry(ratio, 1, 1, seg, 1)), mat);
+  _ha1.set(bx - ax, by - ay, bz - az);
+  const len = _ha1.length() || 0.001;
+  m.scale.set(r0, len, r0); m.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+  m.quaternion.setFromUnitVectors(HA_UP, _ha1.multiplyScalar(1 / len));
+  m.castShadow = true; m.receiveShadow = true; g.add(m);
+  return m;
+}
+// 一串點連起來的管子（角、尾巴、鹿角），半徑從 r0 到 r1
+function haPath(g, pts, r0, r1, mat, seg = 7) {
+  const n = pts.length - 1;
+  for (let i = 0; i < n; i++) { const ra = r0 + (r1 - r0) * i / n, rb = r0 + (r1 - r0) * (i + 1) / n; haTube(g, ...pts[i], ...pts[i + 1], ra, rb, mat, seg); if (i) haEl(g, ...pts[i], ra, ra, ra, mat, 0, 0, 0, 8); }
+}
+function haTorus(g, R, r, x, y, z, mat, arc = Math.PI * 2, flat = true) {
+  const m = new THREE.Mesh(geo(`haO${R},${r},${arc.toFixed(2)}`, () => new THREE.TorusGeometry(R, r, 8, 24, arc)), mat);
+  m.position.set(x, y, z); if (flat) m.rotation.x = Math.PI / 2; m.castShadow = true; g.add(m);
+  return m;
+}
+// 正面朝 +z 的三角形薄片（南瓜的眼睛）
+function haTri(g, r, x, y, z, mat, flip = false) {
+  const m = new THREE.Mesh(geo('haTri', () => new THREE.CylinderGeometry(1, 1, 0.012, 3).rotateX(Math.PI / 2)), mat);
+  m.scale.set(r, r, 1); m.position.set(x, y, z); m.rotation.z = flip ? Math.PI : 0; g.add(m);
+  return m;
+}
+// 不會動的零件照材質合併；會動的群組（haA）各自合併、不會被合進上一層
+function haSeal(root) {
+  const subs = [];
+  root.traverse(o => { if (o.userData.haA) subs.push(o); });
+  for (const s of subs) s.userData.keep = true;
+  for (const s of subs.reverse()) { s.userData.keep = false; mergeByMat(s); s.userData.keep = true; }
+  mergeByMat(root);
+}
+const haRnd = s0 => { let s = s0 >>> 0 || 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); };
+const haTexs = {};
+const haTex = (key, w, h, draw) => haTexs[key] || (haTexs[key] = (t => { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; })(canvasTex(w, h, draw)));
+
+// ---------- 聖誕老人：寫實的老人（紅絨布外套滾白毛邊、黑皮帶銅扣、白鬍子、紅帽、黑靴），旁邊一個大布袋 ----------
+function haSanta(g) {
+  const u = g.userData;
+  const red = withDetail(haL('#9c1118', {}, 0.14), 'cotton', 9, 1.2), fur = haFur('#efece4', 14, 0.9, 0.16), blk = withDetail(haL('#15110e'), 'cotton', 12, 0.6);
+  const skin = withDetail(haL('#d39f86', {}, 0.14), 'skin', 9, 1.1), rosy = haL('#c9776a', {}, 0.14), cheek = haL('#cf9483', {}, 0.14), brass = ownPhong('#c9a24a', { shininess: 50, specular: 0x665533, emissive: 0x2a2008 });
+  const sack = withDetail(haL('#5f4a2e'), 'rag', 5, 1.3), dark = haL('#1a1210', {}, 0), white = haL('#f3efe8', {}, 0.15), green = haL('#1f5a34'), gold = haL('#d8b14a', {}, 0.2);
+  for (const s of [-1, 1]) {
+    haEl(g, s * 0.115, 0.05, 0.06, 0.068, 0.05, 0.135, blk);               // 靴子
+    cyl(g, 0.078, 0.072, 0.3, s * 0.115, 0.04, 0, blk, 10);
+    cyl(g, 0.092, 0.09, 0.065, s * 0.115, 0.32, 0, fur, 10);                // 靴口的毛
+    cyl(g, 0.105, 0.088, 0.34, s * 0.115, 0.37, 0, red, 10);                // 褲管
+  }
+  const up = haGrp(g, 0, 0.66, 0, true); u.up = up;
+  cyl(up, 0.215, 0.305, 0.66, 0, 0, 0, red, 18);                             // 外套
+  haEl(up, 0, 0.27, 0.06, 0.285, 0.28, 0.27, red, 0, 0, 0, 16);              // 肚子
+  haEl(up, 0, 0.6, 0, 0.245, 0.12, 0.185, red);                              // 肩膀
+  cyl(up, 0.325, 0.325, 0.095, 0, -0.04, 0, fur, 20);                        // 下擺的毛邊
+  for (let i = 0; i < 9; i++) { const y = 0.02 + i * 0.072, z = 0.06 + 0.275 * Math.sqrt(Math.max(0.05, 1 - ((y - 0.27) / 0.3) ** 2)); haEl(up, 0, y, Math.min(z, 0.34) + 0.004, 0.042, 0.048, 0.03, fur); }   // 前襟的毛邊
+  cyl(up, 0.318, 0.325, 0.075, 0, 0.19, 0.035, blk, 20);                     // 皮帶
+  box(up, -0.062, 0.062, 0.175, 0.28, 0.345, 0.372, brass); box(up, -0.036, 0.036, 0.2, 0.255, 0.36, 0.376, blk);
+  cyl(up, 0.13, 0.15, 0.07, 0, 0.64, 0.01, fur, 14);                         // 領口的毛
+  for (const s of [-1, 1]) {   // 手臂：自然垂著、微微往前
+    haTube(up, s * 0.25, 0.58, 0, s * 0.325, 0.3, 0.05, 0.092, 0.08, red, 10);
+    haTube(up, s * 0.325, 0.3, 0.05, s * 0.3, 0.07, 0.15, 0.08, 0.072, red, 10);
+    haEl(up, s * 0.325, 0.3, 0.05, 0.082, 0.082, 0.082, red);
+    haTube(up, s * 0.303, 0.1, 0.137, s * 0.297, 0.04, 0.163, 0.086, 0.086, fur, 10);
+    haEl(up, s * 0.292, -0.02, 0.185, 0.058, 0.07, 0.062, blk);               // 手套
+    haEl(up, s * 0.262, -0.005, 0.2, 0.022, 0.04, 0.025, blk);
+  }
+  const hd = haGrp(up, 0, 0.7, 0.012, true); u.hd = hd;
+  haEl(hd, 0, 0.115, 0, 0.108, 0.125, 0.115, skin, 0, 0, 0, 16);
+  haEl(hd, 0, 0.085, 0.108, 0.024, 0.027, 0.03, rosy);                         // 鼻子（凍得紅紅的）
+  for (const s of [-1, 1]) {
+    haEl(hd, s * 0.066, 0.092, 0.075, 0.032, 0.026, 0.03, cheek);            // 顴骨
+    haEl(hd, s * 0.04, 0.128, 0.098, 0.014, 0.008, 0.008, white); haEl(hd, s * 0.04, 0.128, 0.104, 0.007, 0.007, 0.005, dark);   // 眼睛（瞇著）
+    haEl(hd, s * 0.044, 0.153, 0.096, 0.028, 0.01, 0.014, fur, 0, 0, s * -0.25);   // 白眉毛
+    haEl(hd, s * 0.108, 0.105, 0, 0.014, 0.03, 0.02, skin);                    // 耳朵
+    haEl(hd, s * 0.038, 0.056, 0.108, 0.052, 0.022, 0.028, fur, 0, 0, s * -0.3);   // 八字鬍
+    haEl(hd, s * 0.085, 0.045, 0.04, 0.045, 0.085, 0.07, fur);                 // 鬢角連到鬍子
+  }
+  haEl(hd, 0, -0.02, 0.075, 0.105, 0.125, 0.075, fur, 0.15, 0, 0, 14);          // 大鬍子
+  haEl(hd, 0, -0.11, 0.085, 0.07, 0.09, 0.05, fur, 0.2);
+  haEl(hd, 0, 0.035, 0.108, 0.018, 0.006, 0.006, dark);                        // 嘴
+  haEl(hd, 0, 0.1, -0.05, 0.112, 0.11, 0.09, fur);                             // 後面的白髮
+  const hat = haGrp(hd, 0, 0.19, 0, false); hat.rotation.set(-0.12, 0, 0.08);
+  cyl(hat, 0.128, 0.128, 0.058, 0, -0.012, 0, fur, 16);
+  haTube(hat, 0, 0.03, 0, 0.045, 0.19, -0.03, 0.118, 0.065, red, 12);
+  haTube(hat, 0.045, 0.19, -0.03, 0.135, 0.2, -0.06, 0.065, 0.028, red, 10);
+  haEl(hat, 0.045, 0.19, -0.03, 0.065, 0.065, 0.065, red);
+  haEl(hat, 0.158, 0.175, -0.068, 0.042, 0.042, 0.042, fur);
+  // 布袋：放在他右手邊的地上，袋口露出兩個禮物
+  haEl(g, -0.56, 0.3, -0.08, 0.3, 0.31, 0.28, sack, 0, 0, 0, 14); haEl(g, -0.5, 0.12, 0.0, 0.3, 0.13, 0.27, sack);
+  cyl(g, 0.085, 0.13, 0.13, -0.56, 0.56, -0.08, sack, 10); haTorus(g, 0.09, 0.012, -0.56, 0.6, -0.08, gold); haEl(g, -0.56, 0.72, -0.08, 0.1, 0.07, 0.09, sack);
+  box(g, -0.42, -0.26, 0.5, 0.64, 0.02, 0.18, green); box(g, -0.355, -0.325, 0.498, 0.642, 0.018, 0.182, gold); box(g, -0.3, -0.18, 0, 0.14, 0.16, 0.3, red); box(g, -0.255, -0.225, -0.002, 0.142, 0.158, 0.302, white);
+}
+// ---------- 小孩：寫實的小學生（黃色小帽、白上衣、深藍短褲、書包），手上拿著積木 ----------
+function haKid(g) {
+  const u = g.userData;
+  const skin = withDetail(haL('#d8a98c', {}, 0.14), 'skin', 9, 1), shirt = withDetail(haL('#e9e8e2', {}, 0.13), 'cotton', 9, 1), navy = withDetail(haL('#232c44'), 'cotton', 9, 1), hair = haL('#17120f', {}, 0.04);
+  const yel = haL('#e8c21e', {}, 0.15), white = haL('#f0eee8'), dark = haL('#15100e', {}, 0), red = haL('#c8302a', {}, 0.15), blue = haL('#2f66c4', {}, 0.15), lip = haL('#b0645c');
+  for (const s of [-1, 1]) {
+    haEl(g, s * 0.075, 0.035, 0.03, 0.045, 0.035, 0.09, white);             // 球鞋
+    cyl(g, 0.034, 0.036, 0.1, s * 0.075, 0.05, 0, white, 8);                 // 襪子
+    haTube(g, s * 0.075, 0.15, 0, s * 0.08, 0.5, 0, 0.038, 0.055, skin, 8);  // 腿
+    cyl(g, 0.072, 0.07, 0.2, s * 0.082, 0.46, 0, navy, 10);                  // 短褲
+  }
+  const up = haGrp(g, 0, 0.62, 0, true); u.up = up;
+  cyl(up, 0.115, 0.14, 0.36, 0, 0, 0, shirt, 12); haEl(up, 0, 0.345, 0, 0.14, 0.06, 0.09, shirt);
+  box(up, -0.11, 0.11, 0.02, 0.34, -0.17, -0.07, navy); haEl(up, 0, 0.18, -0.16, 0.1, 0.15, 0.05, navy);   // 書包
+  for (const s of [-1, 1]) {
+    box(up, s * 0.07 - 0.015, s * 0.07 + 0.015, 0.05, 0.36, -0.08, 0.105, navy);   // 書包的背帶
+    haTube(up, s * 0.15, 0.33, 0, s * 0.17, 0.15, 0.05, 0.045, 0.04, shirt, 8);     // 袖子
+    haTube(up, s * 0.17, 0.15, 0.05, s * 0.07, 0.13, 0.2, 0.034, 0.03, skin, 8);    // 前臂往前伸，兩手捧著積木
+    haEl(up, s * 0.06, 0.13, 0.215, 0.03, 0.035, 0.035, skin);
+  }
+  box(up, -0.06, 0.06, 0.13, 0.19, 0.19, 0.27, red); box(up, -0.03, 0.03, 0.19, 0.24, 0.2, 0.26, blue);
+  for (const x of [-0.03, 0.03]) cyl(up, 0.014, 0.014, 0.012, x, 0.19, 0.23, red, 8);
+  cyl(up, 0.04, 0.045, 0.05, 0, 0.37, 0, skin, 8);
+  const hd = haGrp(up, 0, 0.41, 0.005, true); u.hd = hd;
+  haEl(hd, 0, 0.1, 0, 0.095, 0.105, 0.1, skin, 0, 0, 0, 16);
+  haEl(hd, 0, 0.125, -0.012, 0.1, 0.092, 0.102, hair, 0, 0, 0, 14);          // 頭髮
+  haEl(hd, 0, 0.15, 0.07, 0.085, 0.03, 0.035, hair, 0.3);                    // 瀏海
+  for (const s of [-1, 1]) {
+    haEl(hd, s * 0.036, 0.1, 0.085, 0.013, 0.009, 0.008, white); haEl(hd, s * 0.036, 0.1, 0.091, 0.008, 0.008, 0.005, dark);
+    haEl(hd, s * 0.036, 0.122, 0.086, 0.02, 0.005, 0.006, hair);
+    haEl(hd, s * 0.095, 0.09, 0, 0.012, 0.024, 0.016, skin);
+  }
+  haEl(hd, 0, 0.072, 0.097, 0.013, 0.015, 0.014, skin); haEl(hd, 0, 0.045, 0.09, 0.02, 0.005, 0.006, lip);
+  haEl(hd, 0, 0.175, 0, 0.104, 0.062, 0.106, yel, 0, 0, 0, 14);               // 黃色小帽
+  haEl(hd, 0, 0.158, 0.1, 0.08, 0.01, 0.06, yel, 0.12);
+}
+// ---------- 兔子：月神兔（大白兔，額頭有發微光的月牙）、桂花樹下的小白兔／灰兔。o：{ col, moon, s } ----------
+function haRabbit(g, o = {}) {
+  const u = g.userData, b = haGrp(g, 0, 0, 0, false);
+  const fur = haFur(o.col || '#f1efe9', 16, 0.9, o.moon ? 0.22 : 0.12), pink = haL('#d99a9c', {}, 0.15), eye = ownPhong('#1a0d10', { shininess: 80, specular: 0x777777 }), wht = haFur('#f6f4ee', 16, 0.6, 0.18);
+  b.scale.setScalar(o.s || 1);
+  haEl(b, 0, 0.2, -0.06, 0.15, 0.185, 0.21, fur, -0.25, 0, 0, 14);
+  haEl(b, 0, 0.25, 0.1, 0.115, 0.14, 0.11, fur);
+  for (const s of [-1, 1]) {
+    haEl(b, s * 0.105, 0.125, -0.09, 0.085, 0.125, 0.14, fur);                // 大腿
+    haEl(b, s * 0.11, 0.024, 0.04, 0.038, 0.024, 0.1, fur);                   // 後腳掌
+    haTube(b, s * 0.055, 0.2, 0.15, s * 0.055, 0.04, 0.17, 0.04, 0.03, fur, 8); haEl(b, s * 0.055, 0.025, 0.19, 0.032, 0.025, 0.05, fur);   // 前腳
+  }
+  haEl(b, 0, 0.13, -0.26, 0.06, 0.055, 0.055, wht);
+  const hd = haGrp(b, 0, 0.43, 0.15, true); u.hd = hd;
+  haEl(hd, 0, 0, 0.02, 0.088, 0.085, 0.105, fur, 0, 0, 0, 14);
+  haEl(hd, 0, -0.025, 0.09, 0.05, 0.045, 0.05, fur);
+  for (const s of [-1, 1]) { haEl(hd, s * 0.048, -0.03, 0.06, 0.045, 0.042, 0.048, fur); haEl(hd, s * 0.07, 0.02, 0.06, 0.017, 0.019, 0.012, eye, 0, s * 0.5, 0); }
+  haEl(hd, 0, -0.005, 0.137, 0.014, 0.01, 0.008, pink);
+  u.ears = [-1, 1].map(s => { const e = haGrp(hd, s * 0.04, 0.065, -0.03, true); e.userData.s = s; haEl(e, 0, 0.14, 0, 0.032, 0.15, 0.016, fur); haEl(e, 0, 0.14, 0.01, 0.018, 0.12, 0.008, pink); e.rotation.z = -s * 0.18; return e; });
+  if (o.moon) { const m = haTorus(hd, 0.03, 0.008, 0.012, 0.062, 0.108, haLit('#fff1a8'), 3.5, false); m.rotation.z = 1.2; u.moon = m; }
+  u.hop = b;
+}
+// ---------- 年獸：原創的大型猛獸（獅子和犬科混合：蓬亂的深紅褐鬃毛、額頭一根往後彎的獨角、突出的下獠牙、發亮的黃眼睛、粗壯的前肢） ----------
+function haNian(g) {
+  const u = g.userData, R = haRnd(77);
+  const hide = haFur('#4a2a1e', 4, 1.2, 0.08), belly = haFur('#2c1712', 4, 1.1, 0.06), mane = haFur('#5c1810', 5, 1.1, 0.1), maneD = haFur('#2a0c09', 5, 1.1, 0.06);
+  const bone = withDetail(haL('#cdbf9c', {}, 0.16), 'bone', 6, 1), dark = haL('#0e0808', {}, 0), gum = haL('#6a1416', {}, 0.2), eye = haLit('#ffc21a'), pupil = haLit('#120800');
+  u.flash = [hide, mane, belly, maneD];
+  const bd = haGrp(g, 0, 0, 0, true); u.bd = bd;
+  haEl(bd, 0, 1.02, 0.45, 0.42, 0.45, 0.52, hide, 0, 0, 0, 16);             // 胸
+  haEl(bd, 0, 0.96, -0.15, 0.35, 0.37, 0.62, hide, 0, 0, 0, 16);            // 肋、腹
+  haEl(bd, 0, 0.84, 0.0, 0.3, 0.26, 0.7, belly);
+  haEl(bd, 0, 1.0, -0.72, 0.33, 0.36, 0.42, hide, 0, 0, 0, 14);             // 臀
+  haEl(bd, 0, 1.33, 0.4, 0.3, 0.2, 0.42, hide);                             // 肩上隆起
+  haTube(bd, 0, 1.12, 0.72, 0, 1.3, 1.02, 0.33, 0.24, hide, 12);            // 脖子
+  for (let i = 0; i < 8; i++) { const z = 0.2 - i * 0.16, y = 1.34 - Math.abs(z + 0.25) * 0.12; haTube(bd, 0, y - 0.03, z, 0, y + 0.13 - i * 0.008, z - 0.07, 0.045, 0.004, bone, 6); }   // 背上的骨刺
+  // 鬃毛：一圈一圈往後、往外炸開的毛束（脖子到肩膀），下巴底下一把鬍子
+  for (let i = 0; i < 64; i++) {
+    const a = R() * Math.PI * 2, zc = 0.3 + R() * 0.72, rr = 0.3 + (1.0 - zc) * 0.16, len = 0.28 + R() * 0.32, up = Math.sin(a) > -0.3 ? 1 : 0.6;
+    const x = Math.cos(a) * rr, y = 1.16 + Math.sin(a) * rr * 0.95, ox = Math.cos(a) * len * 0.75, oy = Math.sin(a) * len * 0.7 * up - len * 0.12, oz = -len * (0.45 + R() * 0.5);
+    haTube(bd, x * 0.8, 1.16 + (y - 1.16) * 0.8, zc, x + ox, y + oy, zc + oz, 0.085 + R() * 0.04, 0.006, R() < 0.38 ? maneD : mane, 5);
+  }
+  const hd = haGrp(bd, 0, 1.34, 1.04, true); u.hd = hd;
+  haEl(hd, 0, 0, 0.04, 0.235, 0.205, 0.25, hide, 0, 0, 0, 14);
+  haEl(hd, 0, 0.11, 0.2, 0.215, 0.07, 0.11, hide);                           // 眉骨
+  haEl(hd, 0, -0.05, 0.31, 0.15, 0.115, 0.2, hide);                          // 吻
+  haEl(hd, 0, 0.02, 0.33, 0.09, 0.05, 0.17, hide);
+  haEl(hd, 0, -0.005, 0.5, 0.075, 0.05, 0.045, dark);                         // 鼻子
+  for (const s of [-1, 1]) {
+    haEl(hd, s * 0.105, -0.085, 0.34, 0.075, 0.06, 0.15, hide);              // 上唇的肉
+    haEl(hd, s * 0.112, 0.045, 0.215, 0.05, 0.035, 0.03, dark);              // 眼窩
+    haEl(hd, s * 0.114, 0.045, 0.238, 0.034, 0.024, 0.02, eye); haEl(hd, s * 0.116, 0.045, 0.256, 0.008, 0.02, 0.006, pupil);   // 直的瞳孔
+    haTube(hd, s * 0.17, 0.13, -0.02, s * 0.27, 0.27, -0.1, 0.06, 0.008, hide, 6);   // 尖耳朵
+    haTube(hd, s * 0.075, -0.1, 0.43, s * 0.08, -0.22, 0.44, 0.026, 0.003, bone, 6); // 上犬齒
+    for (let i = 0; i < 5; i++) haTube(hd, s * (0.19 + R() * 0.04), -0.02 - i * 0.03, 0.05, s * (0.3 + R() * 0.1), -0.12 - i * 0.05, -0.06, 0.06, 0.005, i % 2 ? maneD : mane, 5);   // 臉頰的毛
+  }
+  haPath(hd, [[0, 0.17, 0.14], [0, 0.36, 0.2], [0, 0.52, 0.15], [0, 0.63, 0.03], [0, 0.69, -0.12]], 0.062, 0.008, bone, 8);   // 獨角：往上再往後彎
+  for (let i = 0; i < 4; i++) haTorus(hd, 0.055 - i * 0.009, 0.007, 0, 0.24 + i * 0.07, 0.165 + (i < 2 ? i * 0.02 : 0.04 - (i - 1) * 0.03), bone);   // 角上的環紋
+  for (let i = 0; i < 5; i++) haTube(hd, (i - 2) * 0.03, -0.13, 0.4 - Math.abs(i - 2) * 0.012, (i - 2) * 0.03, -0.165, 0.4, 0.012, 0.003, bone, 5);
+  const jaw = haGrp(hd, 0, -0.12, 0.1, true); u.jaw = jaw;
+  haEl(jaw, 0, -0.035, 0.2, 0.125, 0.05, 0.21, hide); haEl(jaw, 0, -0.01, 0.2, 0.095, 0.02, 0.17, gum);
+  haEl(jaw, 0, 0.005, 0.24, 0.05, 0.012, 0.1, haL('#8a2a2c', {}, 0.2));       // 舌頭
+  for (const s of [-1, 1]) haPath(jaw, [[s * 0.095, -0.01, 0.33], [s * 0.125, 0.1, 0.36], [s * 0.13, 0.2, 0.34]], 0.034, 0.004, bone, 6);   // 往上突出的下獠牙
+  for (let i = 0; i < 6; i++) haTube(jaw, (i - 2.5) * 0.026, 0, 0.385, (i - 2.5) * 0.026, 0.032, 0.385, 0.011, 0.003, bone, 5);
+  for (let i = 0; i < 7; i++) haTube(jaw, (R() - 0.5) * 0.16, -0.06, 0.12 + R() * 0.2, (R() - 0.5) * 0.24, -0.3 - R() * 0.14, 0.08 + R() * 0.12, 0.05, 0.005, i % 2 ? mane : maneD, 5);   // 鬍子
+  // 四條腿：前肢粗壯，爪子往前
+  const leg = (x, z, front) => {
+    const L = haGrp(bd, x, front ? 1.0 : 0.96, z, true), s = Math.sign(x);
+    if (front) {
+      haTube(L, 0, 0.05, 0, 0, -0.5, 0.04, 0.17, 0.115, hide, 10); haTube(L, 0, -0.5, 0.04, 0, -0.9, 0, 0.11, 0.085, hide, 10); haEl(L, 0, -0.5, 0.04, 0.115, 0.115, 0.115, hide);
+      for (let i = 0; i < 4; i++) haTube(L, s * 0.06, -0.3 - i * 0.07, -0.09, s * 0.1, -0.42 - i * 0.07, -0.26, 0.055, 0.004, i % 2 ? maneD : mane, 5);   // 肘後的毛
+    } else {
+      haTube(L, 0, 0.05, 0, 0, -0.42, 0.12, 0.18, 0.11, hide, 10); haTube(L, 0, -0.42, 0.12, 0, -0.72, -0.08, 0.1, 0.07, hide, 10); haTube(L, 0, -0.72, -0.08, 0, -0.88, 0, 0.07, 0.07, hide, 8);
+      haEl(L, 0, -0.42, 0.12, 0.11, 0.11, 0.11, hide);
+    }
+    const pw = front ? 0.125 : 0.105;
+    haEl(L, 0, (front ? -0.94 : -0.9), 0.07, pw, 0.065, pw * 1.35, hide);
+    for (let i = -1; i <= 1; i++) haTube(L, i * pw * 0.55, front ? -0.95 : -0.91, 0.19, i * pw * 0.6, front ? -0.995 : -0.955, 0.28, 0.022, 0.003, bone, 5);
+    return L;
+  };
+  u.legs = [leg(-0.28, 0.5, true), leg(0.28, 0.5, true), leg(-0.25, -0.75, false), leg(0.25, -0.75, false)];
+  const tail = haGrp(bd, 0, 1.08, -1.08, true); u.tail = tail;
+  haPath(tail, [[0, 0, 0], [0, 0.1, -0.28], [0, 0.32, -0.5], [0, 0.6, -0.56], [0, 0.82, -0.44]], 0.07, 0.035, hide, 7);
+  for (let i = 0; i < 12; i++) { const a = R() * 6.28, l = 0.16 + R() * 0.14; haTube(tail, 0, 0.82, -0.44, Math.cos(a) * l * 0.7, 0.9 + R() * 0.22, -0.4 + Math.sin(a) * l * 0.7, 0.06, 0.005, i % 3 ? mane : maneD, 5); }
+  u.barY = 2.25;
+}
+// ---------- 笑鵝：寫實的白鵝，但嘴角咧上去在笑、眼睛瞇著 ----------
+function haGoose(g) {
+  const u = g.userData;
+  const wht = haFur('#eeece6', 16, 0.7, 0.14), org = haL('#e0791c', {}, 0.18), dark = haL('#140e0c', {}, 0), tooth = haL('#f4f0e0', {}, 0.2), mouth = haL('#7a1a20', {}, 0.15);
+  const bd = haGrp(g, 0, 0, 0, true); u.bd = bd;
+  haEl(bd, 0, 0.34, -0.03, 0.165, 0.155, 0.27, wht, -0.12, 0, 0, 14); haEl(bd, 0, 0.36, 0.15, 0.125, 0.135, 0.13, wht); haEl(bd, 0, 0.27, -0.12, 0.13, 0.09, 0.17, wht);
+  haTube(bd, 0, 0.38, -0.24, 0, 0.47, -0.43, 0.09, 0.012, wht, 8);
+  const nk = haGrp(bd, 0, 0.44, 0.2, true); u.nk = nk;
+  haPath(nk, [[0, 0, 0], [0, 0.17, 0.07], [0, 0.32, 0.05], [0, 0.4, 0.04]], 0.062, 0.04, wht, 8);
+  haEl(nk, 0, 0.42, 0.06, 0.052, 0.05, 0.068, wht); haEl(nk, 0, 0.45, 0.105, 0.03, 0.026, 0.03, org);   // 額頭的瘤
+  haEl(nk, 0, 0.415, 0.15, 0.034, 0.017, 0.062, org, 0.08);                   // 上喙
+  const lo = haEl(nk, 0, 0.383, 0.135, 0.03, 0.011, 0.052, org, 0.4); lo.position.y = 0.378;   // 下喙張開
+  haEl(nk, 0, 0.397, 0.13, 0.024, 0.012, 0.04, mouth);
+  for (const s of [-1, 1]) {
+    haEl(nk, s * 0.04, 0.435, 0.085, 0.009, 0.005, 0.009, dark); haTube(nk, s * 0.03, 0.452, 0.1, s * 0.052, 0.442, 0.07, 0.004, 0.004, dark, 5);   // 瞇著的眼睛
+    haTube(nk, s * 0.03, 0.4, 0.105, s * 0.05, 0.428, 0.08, 0.006, 0.004, org, 5);   // 咧上去的嘴角
+    for (let i = 0; i < 4; i++) haTube(nk, s * 0.027, 0.408, 0.125 + i * 0.016, s * 0.029, 0.398, 0.125 + i * 0.016, 0.004, 0.001, tooth, 4);   // 喙邊一排細齒
+  }
+  u.wings = [-1, 1].map(s => { const w = haGrp(bd, s * 0.155, 0.42, 0.02, true); w.userData.s = s; haEl(w, s * 0.02, -0.05, -0.1, 0.035, 0.11, 0.25, wht, -0.1); haEl(w, s * 0.03, -0.06, -0.26, 0.02, 0.07, 0.14, wht, -0.2); return w; });
+  u.legs = [-1, 1].map(s => { const L = haGrp(g, s * 0.075, 0.22, -0.02, true); haTube(L, 0, 0, 0, 0, -0.2, 0, 0.02, 0.016, org, 6); box(L, -0.045, 0.045, -0.22, -0.205, -0.02, 0.11, org); return L; });
+}
+// ---------- 節日寵物 ----------
+// 舞獅：小型的傳統舞獅——大眼睛會眨、嘴會開合、絨毛、彩色的獅被，底下四隻腳
+function haLion(g) {
+  const u = g.userData;
+  const red = withDetail(haL('#b5161a', {}, 0.16), 'cotton', 10, 0.8), fur = haFur('#f1eee4', 16, 0.9, 0.18), gold = ownPhong('#d9b040', { shininess: 60, specular: 0x886633, emissive: 0x33260a });
+  const yel = haL('#e8c12a', {}, 0.18), grn = haFur('#2f8a4a', 14, 0.8, 0.16), blk = haL('#141010', {}, 0), wht = haL('#f6f4ee', {}, 0.2);
+  const bd = haGrp(g, 0, 0, 0, true); u.bd = bd;
+  haEl(bd, 0, 0.36, -0.14, 0.19, 0.185, 0.36, red, 0, 0, 0, 14);              // 獅被
+  for (let i = 0; i < 4; i++) haTorus(bd, 0.176 - Math.abs(i - 1.5) * 0.028, 0.02, 0, 0.36, -0.36 + i * 0.15, i % 2 ? grn : yel, Math.PI * 2, false);   // 一圈一圈彩色的滾邊
+  for (let i = 0; i < 9; i++) haEl(bd, 0, 0.545 - Math.abs(i - 4) * 0.012, -0.44 + i * 0.075, 0.04, 0.045, 0.045, fur);   // 背上的白毛
+  for (const s of [-1, 1]) for (let i = 0; i < 7; i++) haEl(bd, s * 0.165, 0.24, -0.4 + i * 0.085, 0.03, 0.05, 0.04, fur);     // 下擺的毛邊
+  const tail = haGrp(bd, 0, 0.45, -0.48, true); u.tail = tail;
+  haTube(tail, 0, 0, 0, 0, 0.16, -0.08, 0.035, 0.03, red, 6); haEl(tail, 0, 0.2, -0.1, 0.06, 0.07, 0.06, fur); haEl(tail, 0, 0.26, -0.1, 0.035, 0.04, 0.035, grn);
+  u.legs = [[-1, 0.12], [1, 0.12], [-1, -0.36], [1, -0.36]].map(([s, z]) => { const L = haGrp(g, s * 0.12, 0.28, z, true); haTube(L, 0, 0.02, 0, 0, -0.2, 0, 0.062, 0.055, red, 8); cyl(L, 0.068, 0.068, 0.05, 0, -0.235, 0, fur, 8); haEl(L, 0, -0.255, 0.025, 0.05, 0.028, 0.075, blk); return L; });
+  const hd = haGrp(bd, 0, 0.42, 0.24, true); u.hd = hd;
+  haEl(hd, 0, 0.09, 0.08, 0.235, 0.2, 0.22, red, 0, 0, 0, 16);
+  haEl(hd, 0, 0.21, 0.12, 0.13, 0.09, 0.12, red); haEl(hd, 0, 0.31, 0.09, 0.045, 0.05, 0.045, gold);   // 額頭、頭頂的角
+  const mir = cyl(hd, 0.05, 0.05, 0.012, 0, 0.2, 0.245, gold, 14); mir.rotation.x = Math.PI / 2 - 0.35; mir.position.set(0, 0.215, 0.232);   // 額頭的鏡子
+  for (let i = 0; i < 12; i++) { const a = -0.5 + i / 11 * (Math.PI + 1); haEl(hd, Math.cos(a) * 0.235, 0.1 + Math.sin(a) * 0.2, -0.02, 0.05, 0.05, 0.05, fur); }   // 頭後面一圈白毛
+  u.lids = [];
+  for (const s of [-1, 1]) {
+    haEl(hd, s * 0.105, 0.105, 0.255, 0.066, 0.066, 0.05, wht, 0, 0, 0, 12); haEl(hd, s * 0.105, 0.1, 0.298, 0.032, 0.034, 0.014, blk); haEl(hd, s * 0.115, 0.112, 0.31, 0.009, 0.009, 0.004, wht);
+    haEl(hd, s * 0.11, 0.19, 0.25, 0.085, 0.028, 0.045, fur, 0, 0, s * 0.25);   // 眉毛
+    haEl(hd, s * 0.19, 0.0, 0.16, 0.06, 0.07, 0.07, fur);                       // 臉頰的毛球
+    const lid = haGrp(hd, s * 0.105, 0.172, 0.258, true); haEl(lid, 0, -0.035, 0, 0.07, 0.04, 0.056, red); u.lids.push(lid);
+    const ear = haGrp(hd, s * 0.22, 0.2, 0.0, true); haEl(ear, s * 0.04, 0.03, 0, 0.05, 0.065, 0.02, red, 0, 0, -s * 0.5); haEl(ear, s * 0.04, 0.03, 0.012, 0.03, 0.045, 0.012, fur, 0, 0, -s * 0.5); (u.ears || (u.ears = [])).push(ear);
+  }
+  haEl(hd, 0, 0.03, 0.31, 0.055, 0.05, 0.05, grn);                             // 鼻子的絨球
+  box(hd, -0.17, 0.17, -0.055, -0.015, 0.1, 0.33, gold); for (let i = 0; i < 6; i++) box(hd, -0.14 + i * 0.05, -0.105 + i * 0.05, -0.085, -0.05, 0.3, 0.325, wht);   // 上唇、牙
+  const jaw = haGrp(hd, 0, -0.07, 0.08, true); u.jaw = jaw;
+  box(jaw, -0.16, 0.16, -0.035, 0, 0, 0.24, gold); box(jaw, -0.13, 0.13, -0.005, 0.005, 0.03, 0.22, haL('#8a1418', {}, 0.2));
+  for (let i = 0; i < 7; i++) haTube(jaw, -0.135 + i * 0.045, -0.03, 0.2, -0.14 + i * 0.047, -0.17 - (i % 2) * 0.04, 0.22, 0.03, 0.004, fur, 5);   // 鬍鬚
+}
+// 發條機器人：鐵皮玩具，背上的發條會轉
+function haRobot(g) {
+  const u = g.userData;
+  const tin = withDetail(ownPhong('#6f8fa0', { shininess: 35, specular: 0x556677, emissive: 0x0c1216 }), 'steel', 7, 1.2), redT = withDetail(ownPhong('#b3362c', { shininess: 30, specular: 0x554444, emissive: 0x1a0705 }), 'steel', 7, 1.2);
+  const brass = ownPhong('#c9a24a', { shininess: 50, specular: 0x665533, emissive: 0x2a2008 }), dark = haL('#191614', {}, 0), eye = haLit('#ffd94a'), cream = haL('#e6dcc0', {}, 0.15);
+  const bd = haGrp(g, 0, 0, 0, true); u.bd = bd;
+  box(bd, -0.11, 0.11, 0.17, 0.39, -0.08, 0.08, tin); box(bd, -0.085, 0.085, 0.21, 0.35, 0.08, 0.088, cream);
+  for (const [x, y, r] of [[-0.045, 0.31, 0.022], [0.04, 0.315, 0.016], [0.04, 0.265, 0.016]]) { const d = cyl(bd, r, r, 0.008, 0, 0, 0, dark, 12); d.rotation.x = Math.PI / 2; d.position.set(x, y, 0.09); }
+  box(bd, -0.07, -0.015, 0.225, 0.245, 0.088, 0.094, redT); for (const s of [-1, 1]) for (const y of [0.19, 0.37]) haEl(bd, s * 0.095, y, 0.081, 0.008, 0.008, 0.005, brass);   // 鉚釘
+  cyl(bd, 0.035, 0.04, 0.03, 0, 0.39, 0, dark, 10);
+  const hd = haGrp(bd, 0, 0.42, 0, true); u.hd = hd;
+  box(hd, -0.09, 0.09, 0, 0.14, -0.07, 0.07, redT);
+  for (const s of [-1, 1]) { const e = cyl(hd, 0.026, 0.026, 0.012, 0, 0, 0, eye, 12); e.rotation.x = Math.PI / 2; e.position.set(s * 0.04, 0.09, 0.073); const rim = haTorus(hd, 0.028, 0.005, s * 0.04, 0.09, 0.075, brass, Math.PI * 2, false); rim.castShadow = false; const b = cyl(hd, 0.02, 0.02, 0.025, 0, 0, 0, tin, 8); b.rotation.z = Math.PI / 2; b.position.set(s * 0.1, 0.07, 0); }
+  box(hd, -0.045, 0.045, 0.022, 0.045, 0.07, 0.075, dark); for (let i = 0; i < 4; i++) box(hd, -0.036 + i * 0.022, -0.03 + i * 0.022, 0.02, 0.047, 0.074, 0.078, tin);
+  cyl(hd, 0.004, 0.004, 0.07, 0, 0.14, 0, brass, 6); haEl(hd, 0, 0.22, 0, 0.014, 0.014, 0.014, redT);
+  u.arms = [-1, 1].map(s => { const a = haGrp(bd, s * 0.125, 0.35, 0, true); haEl(a, 0, 0, 0, 0.025, 0.025, 0.025, brass); haTube(a, 0, 0, 0, 0, -0.14, 0.02, 0.02, 0.02, tin, 8); box(a, -0.022, -0.008, -0.2, -0.14, 0, 0.04, redT); box(a, 0.008, 0.022, -0.2, -0.14, 0, 0.04, redT); return a; });
+  u.legs = [-1, 1].map(s => { const L = haGrp(g, s * 0.055, 0.17, 0, true); box(L, -0.035, 0.035, -0.135, 0, -0.04, 0.04, tin); box(L, -0.047, 0.047, -0.17, -0.132, -0.05, 0.075, redT); return L; });
+  const key = haGrp(bd, 0, 0.29, -0.08, true); u.key = key;
+  const sh = cyl(key, 0.008, 0.008, 0.06, 0, 0, 0, brass, 6); sh.rotation.x = Math.PI / 2; sh.position.set(0, 0, -0.03);
+  for (const s of [-1, 1]) { const o = haTorus(key, 0.026, 0.007, s * 0.03, 0, -0.06, brass, Math.PI * 2, false); o.castShadow = true; }
+}
+// 魚：飄在半空中游的錦鯉
+function haFish(g) {
+  const u = g.userData;
+  const tex = haTex('koi', 128, 64, (c, w, h) => { c.fillStyle = '#f2efe6'; c.fillRect(0, 0, w, h); const R = haRnd(5); for (let i = 0; i < 9; i++) { c.fillStyle = i % 3 === 2 ? '#1c1614' : '#e4561c'; c.beginPath(); c.ellipse(R() * w, h * (0.1 + R() * 0.5), 8 + R() * 14, 5 + R() * 9, R() * 3, 0, 6.3); c.fill(); } c.fillStyle = 'rgba(0,0,0,.12)'; for (let y = 0; y < h; y += 4) for (let x = (y % 8) / 2; x < w; x += 4) c.fillRect(x, y, 2, 1); });
+  const skin = ownPhong('#ffffff', { map: tex, shininess: 45, specular: 0x555555, emissive: 0x30302c }); patchLM(skin, 0.5);
+  const fin = haL('#f0a070', { transparent: true, opacity: 0.8, side: THREE.DoubleSide }, 0.3), eye = ownPhong('#0d0a08', { shininess: 90, specular: 0x999999 }), org = haL('#e8662a', {}, 0.25);
+  const bd = haGrp(g, 0, 1.0, 0, true); u.bd = bd;
+  haEl(bd, 0, 0, 0, 0.06, 0.075, 0.2, skin, 0, Math.PI / 2, 0, 16).scale.set(0.2, 0.075, 0.06);
+  haEl(bd, 0, -0.008, 0.15, 0.048, 0.058, 0.075, org, 0, 0, 0, 12);
+  for (const s of [-1, 1]) { haEl(bd, s * 0.04, 0.008, 0.17, 0.012, 0.012, 0.01, eye); haTube(bd, s * 0.02, -0.035, 0.215, s * 0.035, -0.06, 0.24, 0.004, 0.002, org, 4); }
+  haEl(bd, 0, 0.085, -0.02, 0.006, 0.04, 0.1, fin, -0.15);
+  haEl(bd, 0, -0.07, -0.08, 0.005, 0.025, 0.04, fin);
+  u.fins = [-1, 1].map(s => { const f = haGrp(bd, s * 0.05, -0.035, 0.08, true); f.userData.s = s; haEl(f, s * 0.045, -0.01, -0.02, 0.055, 0.005, 0.03, fin, 0, s * 0.5, 0); return f; });
+  const tail = haGrp(bd, 0, 0, -0.18, true); u.tail = tail;
+  haTube(tail, 0, 0, 0.02, 0, 0, -0.06, 0.04, 0.018, org, 8);
+  haEl(tail, 0, 0.05, -0.13, 0.005, 0.045, 0.09, fin, 0.5); haEl(tail, 0, -0.05, -0.13, 0.005, 0.045, 0.09, fin, -0.5);
+}
+// 幽靈：半透明的白色人形布影，下襬一條一條晃
+function haGhost(g) {
+  const u = g.userData;
+  const m = ownLM('#e6ecf2', { shade: 0.25, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, emissive: 0x566472 }), hollow = ownBasic({ color: 0x0a0c10, transparent: true, opacity: 0.3, depthWrite: false });
+  const bd = haGrp(g, 0, 0.2, 0, true); u.bd = bd; u.mats = [m];
+  haEl(bd, 0, 0.9, 0.01, 0.095, 0.12, 0.105, m, 0.1, 0, 0, 14);
+  haEl(bd, 0, 0.74, 0, 0.2, 0.09, 0.13, m);
+  cyl(bd, 0.17, 0.25, 0.52, 0, 0.22, 0, m, 14, true);
+  for (const s of [-1, 1]) { haTube(bd, s * 0.19, 0.74, 0, s * 0.25, 0.46, 0.07, 0.055, 0.03, m, 8); haTube(bd, s * 0.25, 0.46, 0.07, s * 0.24, 0.3, 0.12, 0.03, 0.012, m, 6); haEl(bd, s * 0.036, 0.912, 0.094, 0.024, 0.03, 0.01, hollow, 0, 0, s * 0.3); }   // 只有兩個凹下去的眼窩，沒有嘴
+  u.sway = [];
+  for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283, t = haGrp(bd, Math.cos(a) * 0.23, 0.23, Math.sin(a) * 0.23, true); haTube(t, 0, 0.02, 0, Math.cos(a) * 0.03, -0.2 - (i * 7 % 5) * 0.045, Math.sin(a) * 0.03, 0.075, 0.006, m, 6); u.sway.push(t); }
+}
+// 馴鹿：小馴鹿（鹿角、厚毛、脖子的白鬃、紅項圈和銅鈴鐺）
+function haDeer(g) {
+  const u = g.userData;
+  const fur = haFur('#6b4a32', 10, 1, 0.12), cream = haFur('#d9cdb6', 12, 0.9, 0.16), dark = haL('#1a1310', {}, 0.02), bone = withDetail(haL('#cbbf9f', {}, 0.16), 'bone', 8, 1), eye = ownPhong('#0d0907', { shininess: 90, specular: 0x999999 });
+  const red = haL('#b01c20', {}, 0.2), brass = ownPhong('#d0a848', { shininess: 60, specular: 0x776633, emissive: 0x33260a });
+  const bd = haGrp(g, 0, 0, 0, true); u.bd = bd;
+  haEl(bd, 0, 0.62, -0.06, 0.165, 0.175, 0.34, fur, 0, 0, 0, 14); haEl(bd, 0, 0.55, -0.05, 0.14, 0.12, 0.3, cream);
+  haEl(bd, 0, 0.62, 0.2, 0.135, 0.185, 0.14, cream); haEl(bd, 0, 0.66, -0.3, 0.15, 0.16, 0.14, fur);
+  haTube(bd, 0, 0.68, 0.22, 0, 0.95, 0.37, 0.115, 0.075, cream, 10);
+  for (let i = 0; i < 6; i++) haTube(bd, 0, 0.62 + i * 0.05, 0.3 + i * 0.012, 0, 0.5 + i * 0.05, 0.34 + i * 0.01, 0.06, 0.006, cream, 5);   // 脖子下面的長毛
+  haEl(bd, 0, 0.7, -0.4, 0.04, 0.05, 0.04, cream);
+  const col = haTorus(bd, 0.098, 0.016, 0, 0.84, 0.31, red); col.rotation.x = Math.PI / 2 + 0.5; haEl(bd, 0, 0.765, 0.405, 0.03, 0.03, 0.03, brass);
+  const hd = haGrp(bd, 0, 0.99, 0.4, true); u.hd = hd;
+  haEl(hd, 0, 0, 0.03, 0.074, 0.075, 0.1, fur, 0, 0, 0, 12); haEl(hd, 0, -0.03, 0.14, 0.05, 0.045, 0.085, cream); haEl(hd, 0, -0.022, 0.222, 0.03, 0.022, 0.018, dark);
+  for (const s of [-1, 1]) {
+    haEl(hd, s * 0.062, 0.02, 0.07, 0.014, 0.015, 0.01, eye);
+    haEl(hd, s * 0.1, 0.045, -0.03, 0.05, 0.022, 0.018, fur, 0, 0, s * 0.5);
+    haPath(hd, [[s * 0.035, 0.065, -0.01], [s * 0.1, 0.2, -0.07], [s * 0.17, 0.36, -0.05], [s * 0.2, 0.5, 0.02]], 0.016, 0.007, bone, 6);
+    haTube(hd, s * 0.045, 0.085, -0.015, s * 0.06, 0.15, 0.12, 0.011, 0.004, bone, 5);
+    haTube(hd, s * 0.1, 0.2, -0.07, s * 0.13, 0.3, 0.07, 0.011, 0.004, bone, 5);
+    haTube(hd, s * 0.17, 0.36, -0.05, s * 0.26, 0.45, -0.1, 0.01, 0.004, bone, 5);
+    haTube(hd, s * 0.185, 0.43, -0.015, s * 0.15, 0.52, 0.08, 0.009, 0.004, bone, 5);
+  }
+  u.legs = [[-1, 0.2], [1, 0.2], [-1, -0.3], [1, -0.3]].map(([s, z]) => { const L = haGrp(g, s * 0.095, 0.56, z, true); haTube(L, 0, 0.04, 0, 0, -0.27, z > 0 ? 0 : -0.03, 0.05, 0.03, fur, 8); haTube(L, 0, -0.27, z > 0 ? 0 : -0.03, 0, -0.5, 0, 0.028, 0.024, fur, 6); cyl(L, 0.026, 0.032, 0.06, 0, -0.56, 0.005, dark, 8); return L; });
+}
+const HA_NPC = { santa: 1, kid: 1, moonrabbit: 1, bunny: 1 };
+const HA_BUILD = {
+  santa: haSanta, kid: haKid, nian: haNian, goose: haGoose,
+  moonrabbit: g => haRabbit(g, { moon: 1, s: 1.25 }),
+  bunny: (g, w) => haRabbit(g, { s: 0.6, col: ((Math.floor(w.x) * 7 + Math.floor(w.y) * 13) % 3) ? '#eeebe4' : '#8d8379' }),
+  pet_lion: haLion, pet_robot: haRobot, pet_fish: haFish, pet_ghost: haGhost, pet_deer: g => { haDeer(g); g.scale.setScalar(0.72); },
+  pet_moonrabbit: g => haRabbit(g, { moon: 1, s: 0.7 }),
+};
+function haBuild(w) {
+  const g = new THREE.Group(), body = haGrp(g);
+  HA_BUILD[w.k](body, w);
+  haSeal(body);
+  return { g, body, u: body.userData, k: w.k, ph: Math.random() * 6, walk: 0, lx: w.x, ly: w.y, y: 0, blink: 2 + Math.random() * 3 };
+}
+// 年獸頭上的血量條（打了幾下／要打幾下）
+function haBar(o, hits, need) {
+  const key = hits + '/' + need;
+  if (o.barKey === key) return;
+  if (o.bar) { o.g.remove(o.bar); o.bar.material.map.dispose(); o.bar.material.dispose(); }
+  const tex = canvasTex(256, 64, (c, w) => {
+    c.font = 'bold 28px "PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    const txt = `年獸　${hits}／${need}`; c.lineWidth = 6; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(txt, w / 2, 20); c.fillStyle = '#ffe9b0'; c.fillText(txt, w / 2, 20);
+    c.fillStyle = 'rgba(0,0,0,.75)'; c.fillRect(25, 40, 206, 16); c.fillStyle = '#e8413c'; c.fillRect(28, 43, 200 * clamp(1 - hits / need, 0, 1), 10);
+  });
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  s.scale.set(1.3, 0.325, 1); s.renderOrder = 6; s.position.y = o.u.barY || 2.2;
+  o.g.add(s); o.bar = s; o.barKey = key;
+}
+// 惡搞版寵物特效：頭上一個會轉的問號，冒彩色的煙
+function haPrank(o, on, t, dt, top) {
+  if (!on) { if (o.qm) { disposeGroup(o.qm); o.qm = null; } return; }
+  if (!o.qm) {
+    const tex = haTex('qm', 64, 64, (c, w, h) => { c.clearRect(0, 0, w, h); c.font = 'bold 58px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 8; c.strokeStyle = '#2a1a00'; c.strokeText('?', w / 2, h / 2 + 3); c.fillStyle = '#ffd21e'; c.fillText('?', w / 2, h / 2 + 3); });
+    o.qm = new THREE.Mesh(geo('haQm', () => new THREE.PlaneGeometry(0.22, 0.22)), ownBasic({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false, alphaTest: 0.3 }));
+    o.g.add(o.qm);
+  }
+  o.qm.position.y = top + 0.2 + Math.sin(t * 3) * 0.03; o.qm.rotation.y = t * 3;
+  if (G && mode === 'play' && Math.random() < dt * 5) { const p = o.g.position, c = hsl(Math.random() * 360, 0.9, 0.6); G.fx.push({ type: 'smoke', x: p.x + rand(-0.15, 0.15), y: p.z + rand(-0.15, 0.15), h: top * 0.6, vx: rand(-0.3, 0.3), vy: rand(-0.3, 0.3), vh: rand(0.3, 0.7), life: 0.9, max: 0.9, color: c }); }
+}
+const HA_TOP = { pet_lion: 0.75, pet_robot: 0.66, pet_fish: 1.12, pet_ghost: 1.3, pet_deer: 1.12, pet_moonrabbit: 0.75 };
+// 每一幀：照種類動
+function haAnimate(o, w, t, dt) {
+  const u = o.u, e = w.e || w, d = Math.hypot(w.x - o.lx, w.y - o.ly), sp = d > 2 ? 0 : d / Math.max(dt, 1e-3);
+  o.lx = w.x; o.ly = w.y;
+  o.walk += ((sp > 0.15 ? Math.min(1.6, sp / 2) : 0) - o.walk) * Math.min(1, dt * 8);
+  if (d < 2) o.ph += d * (o.k === 'nian' ? 2.6 : o.k === 'goose' || o.k === 'pet_robot' ? 9 : 6);
+  const W = Math.min(1, o.walk), s1 = Math.sin(o.ph), tt = t + o.ph * 0.01;
+  o.blink -= dt;
+  switch (o.k) {
+    case 'santa': {
+      u.up.scale.set(1 + Math.sin(t * 1.4) * 0.008, 1 + Math.sin(t * 1.4) * 0.006, 1 + Math.sin(t * 1.4) * 0.018);
+      const nod = Math.max(0, Math.sin(t * 0.55)) ** 12;
+      u.hd.rotation.set(nod * 0.28 + Math.sin(t * 0.8) * 0.02, Math.sin(t * 0.33) * 0.3, 0);
+      break;
+    }
+    case 'kid':
+      u.up.rotation.z = Math.sin(t * 1.1) * 0.03; u.hd.rotation.set(Math.sin(t * 0.7) * 0.12 + 0.1, Math.sin(t * 0.45) * 0.5, 0);
+      break;
+    case 'moonrabbit': case 'bunny': case 'pet_moonrabbit': {
+      const graze = o.k === 'bunny' ? Math.max(0, Math.sin(t * 0.6 + o.ph * 3)) : 0;
+      u.hd.rotation.set(graze * 0.75 + Math.sin(t * 9 + o.ph) * 0.012, Math.sin(t * 0.5 + o.ph) * 0.3 * (1 - graze), 0); u.hd.position.y = 0.43 - graze * 0.09; u.hd.position.z = 0.15 + graze * 0.05;
+      u.ears.forEach((ear, i) => { const tw = Math.max(0, Math.sin(t * 1.3 + i * 2.1 + o.ph)) ** 8; ear.rotation.set(-0.15 - tw * 0.5 - W * 0.6, 0, -ear.userData.s * (0.18 + tw * 0.25)); });
+      if (u.moon) u.moon.material.color.setRGB(1, 0.95, 0.66).multiplyScalar(0.8 + 0.2 * Math.sin(t * 2.2));
+      const hop = o.k === 'bunny' ? Math.max(0, Math.sin(t * 0.9 + o.ph * 5)) ** 30 * 0.12 : W > 0.05 ? Math.abs(Math.sin(o.ph * 1.2)) * 0.16 : 0;
+      u.hop.position.y = hop; u.hop.rotation.x = W > 0.05 ? -Math.cos(o.ph * 2.4) * 0.2 : 0;
+      break;
+    }
+    case 'nian': {
+      const run = e.st === 'charge' || e.st === 'flee', amp = (run ? 0.75 : 0.42) * Math.min(1, W + 0.0), fl = clamp((e.flinch || 0) / 0.35, 0, 1);
+      u.legs.forEach((L, i) => { const off = run ? (i < 2 ? 0 : Math.PI * 0.9) + (i % 2) * 0.35 : (i === 0 || i === 3 ? 0 : Math.PI); L.rotation.x = Math.sin(o.ph + off) * amp; });
+      const low = e.st === 'charge' ? 1 : 0;
+      o.low = (o.low || 0) + (low - (o.low || 0)) * Math.min(1, dt * 6);
+      u.bd.position.y = -o.low * 0.13 + Math.abs(Math.sin(o.ph * (run ? 1 : 2))) * 0.035 * W - fl * 0.08;
+      u.bd.rotation.x = o.low * 0.07 + (run ? Math.sin(o.ph) * 0.05 * W : 0);
+      u.hd.rotation.set(o.low * 0.22 - fl * 0.4 + Math.sin(t * 1.3) * 0.03, Math.sin(t * 0.7) * 0.12 * (1 - o.low), fl * 0.25);
+      u.jaw.rotation.x = 0.12 + o.low * 0.5 + fl * 0.3 + Math.max(0, Math.sin(t * 2.1)) * 0.08;
+      u.tail.rotation.set(Math.sin(t * 2.3) * 0.12 - o.low * 0.4, Math.sin(t * 1.7) * 0.35, 0);
+      for (const m of u.flash) { m.emissive.copy(m.color).multiplyScalar(0.09); if (fl > 0) m.emissive.lerp(tmpC.set('#ffe0c0'), fl * 0.7); }
+      haBar(o, e.hits | 0, e.need || 1);
+      if (o.bar) o.bar.visible = e.st !== 'flee';
+      break;
+    }
+    case 'goose': {
+      const flee = e.cd > 0;
+      u.bd.rotation.z = s1 * 0.13 * W; u.bd.position.y = Math.abs(Math.cos(o.ph)) * 0.02 * W;
+      u.legs.forEach((L, i) => { L.rotation.x = Math.sin(o.ph + i * Math.PI) * 0.6 * W; });
+      u.nk.rotation.set(flee ? 0.55 : Math.sin(o.ph * 2) * 0.08 * W + Math.sin(t * 0.9 + o.ph) * 0.05, Math.sin(t * 0.6 + o.ph) * 0.25 * (flee ? 0 : 1), 0);
+      u.wings.forEach(wg => { wg.rotation.z = wg.userData.s * (flee ? 0.7 + Math.sin(t * 22) * 0.6 : Math.max(0, Math.sin(t * 0.4 + o.ph)) ** 20 * 0.5); });
+      break;
+    }
+    case 'pet_lion': {
+      u.legs.forEach((L, i) => { L.rotation.x = Math.sin(o.ph + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.55 * W; });
+      u.bd.position.y = Math.abs(Math.sin(o.ph)) * 0.04 * W + Math.max(0, Math.sin(t * 2.2 + o.ph)) ** 6 * 0.03;
+      u.hd.rotation.set(Math.sin(t * 2.6) * 0.1, Math.sin(t * 1.7) * 0.3, Math.sin(t * 3.1) * 0.12);
+      u.jaw.rotation.x = Math.max(0, Math.sin(t * 3.4)) * 0.45;
+      if (o.blink < -0.14) o.blink = 1.5 + Math.random() * 3;
+      for (const l of u.lids) l.scale.y = o.blink < 0 ? 2.3 : 0.25;
+      u.ears.forEach((ear, i) => { ear.rotation.x = Math.sin(t * 5 + i * 2) * 0.25; });
+      u.tail.rotation.set(Math.sin(t * 4) * 0.2, 0, Math.sin(t * 5.2) * 0.4);
+      break;
+    }
+    case 'pet_robot': {
+      const st = Math.sign(Math.sin(o.ph)) * (W > 0.05 ? 1 : 0);
+      u.legs.forEach((L, i) => { L.rotation.x += ((i ? -st : st) * 0.4 - L.rotation.x) * Math.min(1, dt * 18); });
+      u.arms.forEach((a, i) => { a.rotation.x += ((i ? st : -st) * 0.5 - a.rotation.x) * Math.min(1, dt * 18); });
+      u.bd.rotation.z = st * 0.05; u.bd.position.y = W > 0.05 ? Math.abs(Math.sin(o.ph)) * 0.012 : 0;
+      u.key.rotation.z = Math.floor(t * 6) * 0.35;   // 發條一格一格轉
+      u.hd.rotation.y = Math.round(Math.sin(t * 0.8) * 2) * 0.3;
+      break;
+    }
+    case 'pet_fish':
+      u.bd.position.y = 1.0 + Math.sin(t * 1.6 + o.ph) * 0.06; u.bd.rotation.y = Math.sin(t * 5 + o.ph) * 0.14; u.bd.rotation.z = Math.sin(t * 1.1) * 0.05;
+      u.tail.rotation.y = -Math.sin(t * 5 + o.ph - 0.6) * 0.6;
+      u.fins.forEach(f => { f.rotation.z = f.userData.s * (-0.4 + Math.sin(t * 4) * 0.3); });
+      break;
+    case 'pet_ghost':
+      u.bd.position.y = 0.22 + Math.sin(t * 1.3 + o.ph) * 0.07; u.bd.rotation.z = Math.sin(t * 0.9) * 0.05; u.bd.rotation.x = W * 0.18;
+      u.sway.forEach((m, i) => { m.rotation.x = Math.sin(t * 2 + i) * 0.2 + W * 0.4; m.rotation.z = Math.cos(t * 1.6 + i * 1.7) * 0.16; });
+      u.mats[0].opacity = 0.42 + 0.12 * Math.sin(t * 1.7 + o.ph);
+      break;
+    case 'pet_deer':
+      u.legs.forEach((L, i) => { L.rotation.x = Math.sin(o.ph + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.5 * W; });
+      u.bd.position.y = Math.abs(Math.sin(o.ph)) * 0.03 * W;
+      u.hd.rotation.set(Math.sin(t * 0.8 + o.ph) * 0.08, Math.sin(t * 0.5 + o.ph) * 0.35, 0);
+      break;
+  }
+  if (HA_TOP[o.k]) haPrank(o, !!w.prank, t, dt, HA_TOP[o.k]);
+}
+
+// ---------- 朋友身上的節日外觀（wear）和特效（fx）：掛在朋友人物的頭（headPose）、身體（torso）、手腳上，ck 變了才重建 ----------
+const HA_HY = 0.134, HA_HZ = 0.024;   // 頭的中心在 headPose 裡的位置（friendHead）
+const HA_WEAR = {
+  // 聖誕帽
+  santa(r, G0) {
+    const h = haGrp(G0.head, 0, 0.205, HA_HZ - 0.008), red = withDetail(haL('#a3121a', {}, 0.16), 'cotton', 12, 1), fur = haFur('#f1eee6', 18, 0.8, 0.2);
+    h.rotation.set(-0.16, 0, 0.06);
+    cyl(h, 0.103, 0.103, 0.046, 0, -0.012, 0, fur, 16);
+    haTube(h, 0, 0.03, 0, 0.04, 0.17, -0.025, 0.095, 0.05, red, 12); haEl(h, 0.04, 0.17, -0.025, 0.05, 0.05, 0.05, red);
+    haTube(h, 0.04, 0.17, -0.025, 0.115, 0.165, -0.05, 0.05, 0.022, red, 10); haEl(h, 0.135, 0.145, -0.058, 0.034, 0.034, 0.034, fur);
+  },
+  // 新年：紅色瓜皮帽、紅圍巾
+  tang(r, G0, D) {
+    const red = withDetail(haL('#b0161a', {}, 0.16), 'cotton', 12, 1), blk = haL('#16110f'), gold = haL('#d8b14a', {}, 0.25);
+    haEl(G0.head, 0, 0.2, HA_HZ - 0.008, 0.094, 0.075, 0.103, red, -0.12, 0, 0, 14); haTorus(G0.head, 0.092, 0.012, 0, 0.178, HA_HZ - 0.004, blk).rotation.x = Math.PI / 2 - 0.12;
+    haEl(G0.head, 0, 0.278, HA_HZ - 0.018, 0.015, 0.015, 0.015, gold);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; haTube(G0.head, 0, 0.274, HA_HZ - 0.018, Math.cos(a) * 0.09, 0.2, HA_HZ - 0.008 + Math.sin(a) * 0.098, 0.004, 0.004, gold, 4); }
+    haTorus(G0.torso, 0.072, 0.034, 0, D.nkY + 0.015, 0.004, red);
+    box(G0.torso, 0.025, 0.095, D.nkY - 0.24, D.nkY + 0.01, 0.085, 0.115, red); for (let i = 0; i < 5; i++) box(G0.torso, 0.028 + i * 0.014, 0.036 + i * 0.014, D.nkY - 0.275, D.nkY - 0.24, 0.093, 0.107, red);
+  },
+  // 丘比特：背上的白色小翅膀、背著金色的弓
+  cupid(r, G0, D) {
+    const wht = haFur('#f4f2ec', 18, 0.8, 0.22), gold = ownPhong('#d9b040', { shininess: 60, specular: 0x886633, emissive: 0x33260a }), str = haL('#efe6d0', {}, 0.3);
+    G0.wings = [-1, 1].map(s => {
+      const w = haGrp(G0.torso, s * 0.045, D.shY - 0.04, -0.115, true); w.userData.s = s; w.scale.setScalar(1.45);
+      haEl(w, s * 0.1, 0.07, -0.03, 0.115, 0.055, 0.014, wht, 0, 0, s * 0.55); haEl(w, s * 0.14, -0.005, -0.035, 0.12, 0.045, 0.012, wht, 0, 0, s * 0.15); haEl(w, s * 0.12, -0.075, -0.035, 0.1, 0.04, 0.01, wht, 0, 0, -s * 0.3);
+      for (let i = 0; i < 5; i++) haEl(w, s * (0.2 + i * 0.012), 0.12 - i * 0.055, -0.04, 0.06, 0.018, 0.008, wht, 0, 0, s * (0.7 - i * 0.3));
+      return w;
+    });
+    const bow = haGrp(G0.torso, 0, D.shY - 0.15, -0.15); bow.rotation.z = 0.6;
+    haTorus(bow, 0.2, 0.009, -0.1, 0, 0, gold, 2.2, false).rotation.z = -1.1; haTube(bow, -0.01, 0.178, 0, -0.01, -0.178, 0, 0.003, 0.003, str, 4);
+  },
+  // 問號頭套：整個頭罩住的方盒子，四面大問號
+  qmark(r, G0) {
+    const tex = haTex('qbox', 128, 128, (c, w, h) => { c.fillStyle = '#e9b81c'; c.fillRect(0, 0, w, h); c.strokeStyle = '#8a6208'; c.lineWidth = 8; c.strokeRect(4, 4, w - 8, h - 8); c.font = 'bold 104px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#20160a'; c.fillText('?', w / 2, h / 2 + 6); });
+    const m = ownLM('#ffffff', { map: tex, shade: 0.4 }); m.emissive.set('#3a2c08');
+    box(G0.head, -0.15, 0.15, HA_HY - 0.14, HA_HY + 0.16, HA_HZ - 0.15, HA_HZ + 0.15, m);
+  },
+  // 竹蜻蜓頭飾：頭頂一支會轉的竹蜻蜓
+  copter(r, G0) {
+    const bam = withDetail(haL('#c9b06a', {}, 0.18), 'bark', 12, 0.6), band = haL('#7a4a26', {}, 0.1);
+    haTorus(G0.head, 0.09, 0.008, 0, 0.19, HA_HZ - 0.006, band).rotation.x = Math.PI / 2 - 0.15;
+    cyl(G0.head, 0.006, 0.007, 0.13, 0, 0.235, HA_HZ - 0.01, bam, 6);
+    const b = haGrp(G0.head, 0, 0.368, HA_HZ - 0.01, true); G0.spin = b;
+    for (const s of [-1, 1]) { const bl = box(b, s > 0 ? 0.005 : -0.15, s > 0 ? 0.15 : -0.005, -0.004, 0.004, -0.018, 0.018, bam); bl.rotation.x = s * 0.3; }
+    haEl(b, 0, 0, 0, 0.012, 0.01, 0.012, band);
+  },
+  // 祭典面具：戴在臉側的白狐面具
+  mask(r, G0) {
+    const wht = haL('#f3efe6', {}, 0.2), red = haL('#c02a22', {}, 0.2), blk = haL('#18110e', {}, 0), cord = haL('#b02020', {}, 0.15);
+    const m = haGrp(G0.head, 0.078, HA_HY + 0.045, HA_HZ + 0.03); m.rotation.set(-0.15, 1.05, 0.12);
+    haEl(m, 0, 0, 0, 0.066, 0.08, 0.024, wht, 0, 0, 0, 14); haEl(m, 0, -0.04, 0.02, 0.03, 0.035, 0.035, wht); haEl(m, 0, -0.052, 0.054, 0.009, 0.007, 0.006, blk);
+    for (const s of [-1, 1]) {
+      haTube(m, s * 0.04, 0.05, 0, s * 0.055, 0.125, -0.005, 0.028, 0.004, wht, 6); haTube(m, s * 0.043, 0.07, 0.008, s * 0.053, 0.112, 0.002, 0.014, 0.003, red, 5);
+      haEl(m, s * 0.028, 0.008, 0.022, 0.018, 0.005, 0.004, blk, 0, 0, s * 0.35); haEl(m, s * 0.03, 0.022, 0.02, 0.022, 0.004, 0.004, red, 0, 0, s * 0.35);
+      haEl(m, s * 0.045, -0.03, 0.016, 0.014, 0.004, 0.003, red, 0, 0, -s * 0.3); haEl(m, s * 0.045, -0.045, 0.014, 0.012, 0.004, 0.003, red, 0, 0, -s * 0.1);
+    }
+    haEl(m, 0, 0.045, 0.021, 0.008, 0.014, 0.004, red);
+    haTorus(G0.head, 0.094, 0.004, 0, HA_HY + 0.04, HA_HZ - 0.005, cord).rotation.x = Math.PI / 2 - 0.1;
+  },
+  // 草帽
+  straw(r, G0) {
+    const tex = haTex('straw', 128, 128, (c, w, h) => { c.fillStyle = '#cdb06a'; c.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 4) { c.fillStyle = y % 8 ? 'rgba(90,64,20,.28)' : 'rgba(255,240,190,.25)'; c.fillRect(0, y, w, 2); } for (let x = 0; x < w; x += 6) { c.fillStyle = 'rgba(80,55,15,.18)'; c.fillRect(x, 0, 1, h); } });
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    const st = ownLM('#ffffff', { map: tex, shade: 0.5 }); st.emissive.set('#2a2210'); const rib = haL('#7a1f1c', {}, 0.15);
+    const h = haGrp(G0.head, 0, 0.2, HA_HZ - 0.008); h.rotation.set(-0.14, 0, 0.04);
+    cyl(h, 0.25, 0.255, 0.012, 0, -0.006, 0, st, 24); cyl(h, 0.088, 0.104, 0.085, 0, 0, 0, st, 16); haEl(h, 0, 0.085, 0, 0.088, 0.018, 0.088, st); cyl(h, 0.106, 0.107, 0.026, 0, 0.006, 0, rib, 16);
+  },
+  // 南瓜頭：整顆南瓜罩住頭，刻的臉透出光
+  pumpkin(r, G0) {
+    const org = withDetail(haL('#d06a16', {}, 0.2), 'bark', 9, 0.5), stem = haL('#3d4a22', {}, 0.1), lit = haLit('#ffcf3a');
+    const p = haGrp(G0.head, 0, HA_HY + 0.012, HA_HZ);
+    haEl(p, 0, 0, 0, 0.16, 0.15, 0.16, org, 0, 0, 0, 14);
+    for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283 + 0.314; haEl(p, Math.cos(a) * 0.085, 0, Math.sin(a) * 0.085, 0.1, 0.155, 0.1, org, 0, 0, 0, 10); }
+    haPath(p, [[0, 0.14, 0], [0.01, 0.2, 0.005], [0.04, 0.235, 0.01]], 0.026, 0.014, stem, 6);
+    const Z = 0.186;
+    for (const s of [-1, 1]) haTri(p, 0.036, s * 0.064, 0.04, Z - 0.012, lit, false).rotation.y = s * 0.35;
+    haTri(p, 0.018, 0, -0.008, Z, lit, false);
+    box(p, -0.085, 0.085, -0.072, -0.05, Z - 0.022, Z - 0.006, lit); for (let i = 0; i < 5; i++) haTri(p, 0.017, -0.064 + i * 0.032, i % 2 ? -0.044 : -0.078, Z - 0.008, lit, i % 2 === 0);
+  },
+};
+const HA_FX = {
+  // 月亮光環：頭上一圈發光的月牙環
+  halo(r, G0) {
+    const h = haGrp(G0.head, 0, 0.44, HA_HZ - 0.01, true); G0.halo = h;
+    G0.haloM = haLit('#fff0b0', { transparent: true, opacity: 0.9, fog: false });
+    haTorus(h, 0.125, 0.007, 0, 0, 0, G0.haloM); haTorus(h, 0.125, 0.019, 0, 0, 0, G0.haloM, 2.3);
+    const gl = ownSprite(glowTex, 0xfff0b0); gl.scale.setScalar(0.5); gl.material.opacity = 0.35; h.add(gl);
+  },
+  // 積木方塊人：身體外面套著彩色的積木方塊
+  blockman(r, G0, D, hasWear) {
+    const cols = ['#d5302a', '#2f66c4', '#e8c21e', '#2f9a4f'], M = cols.map(c => haL(c, {}, 0.18));
+    const stud = (g, x, y, z, m) => cyl(g, 0.028, 0.028, 0.022, x, y, z, m, 10);
+    const tg = haGrp(G0.torso); box(tg, -0.215, 0.215, 0.03, D.shY + 0.075, -0.15, 0.16, M[0]); for (const x of [-0.1, 0.1]) for (const z of [-0.06, 0.06]) stud(tg, x, D.shY + 0.075, z, M[0]);
+    const hg = haGrp(r.hips); box(hg, -0.19, 0.19, -0.13, 0.035, -0.12, 0.12, M[1]); G0.extra.push(hg);
+    r.arms.forEach((a, i) => { const g1 = haGrp(a.sh); box(g1, -0.062, 0.062, -D.ua - 0.01, 0.05, -0.062, 0.062, M[2]); const g2 = haGrp(a.fa); box(g2, -0.058, 0.058, -D.fa - 0.09, -0.01, -0.058, 0.058, M[i ? 3 : 0]); G0.extra.push(g1, g2); });
+    r.legs.forEach((L, i) => { const g1 = haGrp(L.hp); box(g1, -0.085, 0.085, -0.43, 0.0, -0.09, 0.09, M[1]); const g2 = haGrp(L.kn); box(g2, -0.08, 0.08, -0.4, -0.01, -0.085, 0.085, M[i ? 2 : 3]); G0.extra.push(g1, g2); });
+    if (!hasWear) { box(G0.head, -0.12, 0.12, HA_HY - 0.115, HA_HY + 0.125, HA_HZ - 0.12, HA_HZ + 0.12, M[2]); stud(G0.head, 0, HA_HY + 0.125, HA_HZ, M[2]);
+      const dk = haL('#1a1410', {}, 0); for (const s of [-1, 1]) haEl(G0.head, s * 0.045, HA_HY + 0.03, HA_HZ + 0.121, 0.014, 0.014, 0.004, dk); box(G0.head, -0.04, 0.04, HA_HY - 0.05, HA_HY - 0.038, HA_HZ + 0.118, HA_HZ + 0.124, dk); }
+  },
+};
+function haDress(r, look) {
+  haUndress(r);
+  const D = FR_DIM[r.p.sex], A = { ck: look.wear + '|' + look.fx + '|' + look.pet, look, extra: [], trail: [], trailN: 0 };
+  A.head = haGrp(r.headPose); A.torso = haGrp(r.torso);
+  if (HA_WEAR[look.wear]) HA_WEAR[look.wear](r, A, D);
+  if (HA_FX[look.fx]) HA_FX[look.fx](r, A, D, !!HA_WEAR[look.wear]);
+  for (const g of [A.head, A.torso, ...A.extra]) haSeal(g);
+  r.ha = A;
+}
+function haUndress(r) {
+  const A = r.ha;
+  if (!A) return;
+  for (const g of [A.head, A.torso, ...A.extra, ...A.trail.map(m => m)]) disposeGroup(g);
+  r.ha = null;
+}
+// 愛心／雪花腳印：朋友走過的地上一個一個留下來，幾秒後淡掉
+function haFoot(A, f, kind, t) {
+  const l = A.last || (A.last = { x: f.x, y: f.y }), d = Math.hypot(f.x - l.x, f.y - l.y);
+  if (d > 3) { l.x = f.x; l.y = f.y; }
+  else if (d > 0.7 && !(f.z > 0.1)) {
+    l.x = f.x; l.y = f.y;
+    let m = A.trail.length >= 10 ? A.trail.shift() : null;
+    if (!m) {
+      const tex = kind === 'heart'
+        ? haTex('ftHeart', 64, 64, (c, w, h) => { c.clearRect(0, 0, w, h); c.fillStyle = '#ff6fa0'; c.beginPath(); c.moveTo(32, 54); c.bezierCurveTo(2, 30, 10, 6, 32, 20); c.bezierCurveTo(54, 6, 62, 30, 32, 54); c.fill(); })
+        : haTex('ftSnow', 64, 64, (c, w, h) => { c.clearRect(0, 0, w, h); c.strokeStyle = '#dff1ff'; c.lineWidth = 4; c.lineCap = 'round'; for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3, x = Math.cos(a), y = Math.sin(a); c.beginPath(); c.moveTo(32, 32); c.lineTo(32 + x * 26, 32 + y * 26); c.stroke(); for (const s of [-1, 1]) { const b = a + s * 0.7; c.beginPath(); c.moveTo(32 + x * 16, 32 + y * 16); c.lineTo(32 + x * 16 + Math.cos(b) * 8, 32 + y * 16 + Math.sin(b) * 8); c.stroke(); } } });
+      m = new THREE.Mesh(geo('haFt', () => new THREE.PlaneGeometry(0.28, 0.28).rotateX(-Math.PI / 2)), ownBasic({ map: tex, transparent: true, depthWrite: false, fog: false }));
+      m.renderOrder = 2; haG.add(m);
+    }
+    A.trailN++;
+    const sd = A.trailN % 2 ? 1 : -1;
+    m.position.set(f.x + Math.sin(f.face) * 0.1 * sd, floorH(f.x, f.y) + 0.02, f.y - Math.cos(f.face) * 0.1 * sd); m.rotation.y = Math.PI / 2 - f.face; m.userData.born = t;
+    A.trail.push(m);
+  }
+  for (const m of A.trail) m.material.opacity = clamp(1 - (t - m.userData.born) / 6, 0, 1) * 0.9;
+}
+// 一個朋友：外觀、特效、旁邊的節日寵物（回傳要畫的寵物，沒有就 null）
+function haFriend(f, r, v, t, dt, out) {
+  const look = holidayLook(f.ck), ck = look.wear + '|' + look.fx + '|' + look.pet;
+  const big = !!(v && v.bigHead);
+  r.headYaw.scale.setScalar(big ? 1.7 : 1);
+  if (!look.wear && !look.fx && !look.pet) { if (r.ha) haUndress(r); return null; }
+  if (!r.ha || r.ha.ck !== ck) haDress(r, look);
+  const A = r.ha;
+  if (A.spin) A.spin.rotation.y = t * 14;
+  if (A.wings) for (const w of A.wings) w.rotation.y = w.userData.s * (0.25 + Math.sin(t * 3) * 0.18);
+  if (A.halo) { A.halo.rotation.y = t * 0.8; A.halo.position.y = 0.44 + Math.sin(t * 2) * 0.008; A.haloM.opacity = 0.75 + 0.2 * Math.sin(t * 2.4); }
+  if (look.fx === 'gold' && G && mode === 'play' && r.g.visible && Math.random() < dt * 7) G.fx.push({ type: 'spark', x: f.x + rand(-0.3, 0.3), y: f.y + rand(-0.3, 0.3), h: (f.z || 0) + rand(0.2, 1.5), vx: 0, vy: 0, vh: rand(0.2, 0.5), life: rand(0.6, 1.1), max: 1.1, color: pick([[255, 215, 110], [255, 240, 180]]) });
+  if (look.fx === 'heart' || look.fx === 'snow') haFoot(A, f, look.fx, t); else if (A.trail.length) { for (const m of A.trail) disposeGroup(m); A.trail.length = 0; }
+  out.push({ id: f.id, wear: look.wear, fx: look.fx, pet: look.pet, steps: A.trail.length });
+  if (!look.pet || !HA_BUILD['pet_' + look.pet]) return null;
+  // 寵物跟在朋友的右後方
+  const P = A.pet || (A.pet = { x: f.x, y: f.y, face: f.face });
+  const tx = f.x - Math.cos(f.face) * 0.9 + Math.sin(f.face) * 0.8, ty = f.y - Math.sin(f.face) * 0.9 - Math.cos(f.face) * 0.8, dx = tx - P.x, dy = ty - P.y, d = Math.hypot(dx, dy);
+  if (d > 8) { P.x = tx; P.y = ty; } else if (d > 0.25) { const sp = Math.min(d * 3, 5.5) * dt; P.x += dx / d * sp; P.y += dy / d * sp; P.face = Math.atan2(dy, dx); } else P.face += wrapA(f.face - P.face) * Math.min(1, dt * 3);
+  return { id: 'fp:' + f.id, k: 'pet_' + look.pet, x: P.x, y: P.y, face: P.face, prank: look.fx === 'prank' };
+}
+function syncHolidayActors(v, t, dt) {
+  const ok = !!G && mode !== 'cutscene', want = [], info = { npcs: [], ents: [], friends: [], bigHead: !!(v && v.bigHead) };
+  if (!haG || !haG.parent) { haG = new THREE.Group(); scene.add(haG); }
+  if (v && ok) {
+    for (const p of v.props) if (HA_NPC[p.k]) { want.push({ id: 'n:' + p.k + p.x + ',' + p.y, k: p.k, x: p.x, y: p.y, face: p.a || 0, e: p }); info.npcs.push(p.k); }
+    for (const e of v.ents) if (HA_BUILD[e.k]) { want.push({ id: 'e:' + e.id, k: e.k, x: e.x, y: e.y, face: e.face || 0, prank: e.prank, e }); info.ents.push(e.k); }
+  }
+  // 朋友（跟現在有沒有節日無關）；haTest 的假朋友也算
+  const active = typeof Net !== 'undefined' && Net.active, list = active ? Net.friends() : [];
+  for (const [id, r] of friendMap) {
+    const f = list.find(x => x.id === id);
+    if (!f || !r.g.visible) { if (r.ha) haUndress(r); continue; }
+    const pet = haFriend(f, r, v, t, dt, info.friends);
+    if (pet && ok) want.push(pet);
+  }
+  if (haFake) {
+    haFake.r.g.visible = true;
+    poseFriend(haFake.f, haFake.r, t, dt, 0);
+    const pet = haFriend(haFake.f, haFake.r, v, t, dt, info.friends);
+    if (pet) want.push(pet);
+  }
+  const seen = new Set();
+  for (const w of want) {
+    seen.add(w.id);
+    let o = haMap.get(w.id);
+    if (o && o.k !== w.k) { disposeGroup(o.g); if (o.bar) { o.bar.material.map.dispose(); o.bar.material.dispose(); } o = null; }
+    if (!o) { o = haBuild(w); haG.add(o.g); haMap.set(w.id, o); }
+    o.g.position.set(w.x, floorH(w.x, w.y), w.y);
+    o.g.rotation.y = Math.PI / 2 - w.face;
+    haAnimate(o, w, t, dt);
+  }
+  for (const [id, o] of haMap) if (!seen.has(id)) { if (o.bar) { o.bar.material.map.dispose(); o.bar.material.dispose(); } disposeGroup(o.g); haMap.delete(id); }
+  haLast = info;
+}
+function holidayActorsInfo() { return { ...haLast, built: [...haMap.values()].map(o => o.k) }; }
+// 測試：在你面前放一個假朋友（ck 是「外觀|特效|寵物」；turn 是他轉幾度，0 是面對你）
+window.haTest = (ck, turn = 0, dist = 1.7, lookF = 'm') => {
+  if (haFake) { haUndress(haFake.r); disposeFriend(haFake.r); haFake = null; }
+  if (ck === null || ck === undefined || !G) return false;
+  const p = G.p, f = { id: 'haT', name: '測試', look: lookF, color: '#2e6fd0', x: p.x + Math.cos(p.face) * dist, y: p.y + Math.sin(p.face) * dist, z: 0, face: p.face + Math.PI + turn, pitch: 0, hp: 100, lv: 3, ck, ingame: true, world: curWorld };
+  haFake = { f, r: buildFriend(f) };
+  return f;
+};
 // ===== 節日限定（二）角色 結束 =====
