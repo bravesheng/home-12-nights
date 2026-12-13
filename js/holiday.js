@@ -149,7 +149,7 @@ function holScatter(H, rng, k, n, o = {}) {
 function holPlaza(H, rng, c) {
   const a = holAnchor();
   let s = null;
-  for (const cc of [c, 1, 0]) { s = holSpot(rng, a.x, a.y, 2.5, curWorld >= 4 ? 9 : 12, cc, H.taken, 2); if (s) break; }
+  for (const cc of [c, 1, 0]) { s = holSpot(rng, a.x, a.y, 2.5 + cc, curWorld >= 4 ? 9 + cc * 2 : 12, cc, H.taken, 2); if (s) break; }
   return s || { x: a.x + 1.5, y: a.y };
 }
 function holNpc(H, rng, k, name, label, near, rMin = 1.3, rMax = 3) {
@@ -252,7 +252,7 @@ const HOL_DEF = {
   xmas: {
     shop: [['santa', 8], ['snow', 15], ['deer', 25], ['slot4', 40]],
     build(H, rng, day) {
-      const big = holBig(), pl = holPlaza(H, rng, big > 1 ? 2 : 1);
+      const big = holBig(), pl = holPlaza(H, rng, big > 3 ? 4 : big > 1 ? 2 : 1);
       holProp(H, 'xtree', pl.x, pl.y, { s: big, r: 0.45 + big * 0.25 });
       for (let i = 0; i < 6; i++) {   // 樹下一圈禮物盒：前 3 個今天可以開
         const a = i / 6 * Math.PI * 2 + 0.4, d = 0.95 + big * 0.42, x = pl.x + Math.cos(a) * d, y = pl.y + Math.sin(a) * d;
@@ -339,7 +339,7 @@ function holSmash(it) {
 // ---------- 年獸（新年的晚上）：原創、寫實的野獸（獅子的鬃毛、獨角、獠牙；設計圖還沒畫，待設計師確認）。拿武器打 10～20 下打退 ----------
 function holNianSpawn(force) {
   const H = G.hol;
-  if (H.nian || (H.nianDone && !force)) return;
+  if ((H.nian && H.nian.st !== 'flee') || (H.nianDone && !force)) return;
   const p = G.p, rng = Math.random;
   const s = holSpot(rng, p.x, p.y, 7, 13, 0, [], 0) || holSpot(rng, p.x, p.y, 4, 16, 0, [], 0);
   if (!s) return;
@@ -351,7 +351,7 @@ function holNianSpawn(force) {
 function holNianHit(n = 1) {
   const H = G.hol, e = H.nian;
   if (!e || e.st === 'flee') return;
-  e.hits += n; e.flinch = 0.35; if (e.st === 'charge') { e.st = 'back'; e.t = 1.2; }
+  e.hits = Math.min(e.need, e.hits + n); e.flinch = 0.35; if (e.st === 'charge') { e.st = 'back'; e.t = 1.2; }
   holSpark(e.x, e.y, [255, 230, 160], 8, 1);
   if (e.hits < e.need) { if (e.hits % 3 === 0 || n > 1) toast(`💥 年獸 ${e.hits}／${e.need}`, 'item'); return; }
   e.st = 'flee'; e.t = 2.2;
@@ -483,7 +483,7 @@ function addTargetsHoliday(cands) {
     if (!it.hold) continue;
     const d = Math.hypot(it.x - p.x, it.y - p.y);
     if (d > 1.5 || (lookAngle(it.x, it.y) > 1.0 && d > 0.5)) continue;
-    cands.push({ d: d - 0.3, id: 'hol:' + it.id, label: it.verb, sub: it.smash ? '按住 E，或拿武器打' : '按住 E', hold: it.hold, action: () => holTake(it) });
+    cands.push({ d: d - 0.7 + lookAngle(it.x, it.y) * 0.5, id: 'hol:' + it.id, label: it.verb, sub: it.smash ? '按住 E，或拿武器打' : '按住 E', hold: it.hold, action: () => holTake(it) });
   }
 }
 // 燈光（game.js 的 buildLights）：聖誕樹、財神桌的燈、金色發光、月亮光環
