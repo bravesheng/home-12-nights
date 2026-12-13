@@ -20,7 +20,7 @@ const NetRank = (() => {
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = (v, max) => Math.max(0, Math.min(max, Math.floor(+v) || 0));
   const live = () => typeof Net !== 'undefined' && Net.active;
-  const testMode = () => typeof TEST_MODE !== 'undefined' && TEST_MODE;
+  const testMode = () => typeof noProg === 'function' && noProg();   // 測試版、試玩的一局都不寫
   const myLv = () => (typeof playerLv === 'function' ? playerLv().lv : 1);
   const myName = () => (typeof Net !== 'undefined' && Net.name) || '你';
 
@@ -39,6 +39,7 @@ const NetRank = (() => {
     } catch (e) { /* 壞掉的紀錄不理 */ }
   }
   function save() {
+    if (typeof noSaveRun !== 'undefined' && noSaveRun === 'try') return;   // 試玩網址的一局：排行榜整個不寫
     const out = { rows: [...S.rows] };
     if (!testMode()) { out.solo = { ...S.solo, a: Math.floor(S.solo.a) }; out.best = { ...S.best, a: Math.floor(S.best.a) }; }
     else if (S.kept) { if (S.kept.solo) out.solo = S.kept.solo; if (S.kept.best) out.best = S.kept.best; }
@@ -135,7 +136,7 @@ const NetRank = (() => {
   }
   // 自己玩：照這一局（G.run）算，開新的一局、換世界就從頭算；每一項最好的另外記著
   function soloTick(dt) {
-    if (typeof G === 'undefined' || !G || mode === 'title' || mode === 'cutscene' || mode === 'over') { S.phase = ''; return; }
+    if (typeof G === 'undefined' || !G || mode === 'title' || mode === 'cutscene' || mode === 'over' || curWorld === 0) { S.phase = ''; return; }   // 派對大廳（第 0 關）不算
     // 換了一個 G（開新遊戲、讀檔、換世界）：編號跟記著的一樣是接著玩，不一樣就從頭算；這一局第一次存檔才有編號
     if (G !== S.soloG) {
       if (!(G.run && G.run !== 'legacy' && G.run === S.solo.run)) S.solo = { run: '', a: 0, c: 0, n: 0, dn: 0 };

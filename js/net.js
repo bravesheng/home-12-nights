@@ -33,9 +33,12 @@
 //     '@start' { world, day }（客人進到房主的世界；房主換世界時客人跟著換，會再發一次）、'@close' { why }（自己離開房間或斷線）
 //   type 不能用 _ 或 @ 開頭（內部用）；data 要能 JSON 化；大的訊息會自動切塊（PeerJS 一次只能送 16KB）
 
-const NET_VER = 10;                      // 連線的訊息格式版本：改了就加 1（版本不一樣的平板會被擋下來，請它更新）
+const NET_VER = 11;                     // 連線的訊息格式版本：改了就加 1（版本不一樣的平板會被擋下來，請它更新）
 const NET_PREFIX = 'home12-';           // PeerJS 的 id：home12-ABCD
 const NET_MAX = 4;                      // 一個房間最多幾個人（房主加 3 個客人）
+// 派對大廳（lobby.js）：一個固定 id 的房間（不是 4 個字的代碼，朋友輸入代碼不會撞到），第一個連上的人當大廳主人；滿了就開第 2、3… 個大廳
+const NET_LOBBY_MAX = 8;                // 一個大廳最多幾個人
+const netLobbyId = n => `home12-lobby-${NET_VER}-${n}`;
 const NET_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // 房間代碼：大寫字母和數字，不用 0/O、1/I（看起來很像）
 const NET_COLORS = ['#c0392b', '#2e6fd0', '#2f9a4f', '#d9a21b'];   // 衣服的顏色：房主紅、客人藍綠黃
 const NET_SEND_MS = 100;                // 每秒送 10 次位置
@@ -52,6 +55,7 @@ const Net = (() => {
   const handlers = new Map();
   const S = {
     role: null,          // 'host' | 'guest' | null
+    lobby: 0,            // 現在的房間是第幾個派對大廳（0 是一般的房間）
     tr: null,            // 傳輸層
     code: '', myId: '', name: '', look: 'm', color: 0,
     conns: new Map(),    // 房主：客人的連線 id → { c, ok, name, look, color, seen }
@@ -113,11 +117,11 @@ const Net = (() => {
           peer.on('disconnected', () => setTimeout(() => { try { if (peer && !peer.destroyed && peer.disconnected) peer.reconnect(); } catch (e) { /* 下次再試 */ } }, 3000));
         });
       },
-      connect(id) {
+      connect(id, ms = 30000) {
         return new Promise((res, rej) => {
           let done = false;
           const fail = e => { if (done) return; done = true; clearTimeout(to); rej(e); };
-          const to = setTimeout(() => fail({ type: 'timeout' }), 30000);   // 找連線的路（ICE）有時候要十幾秒，尤其要經過轉送伺服器的時候
+          const to = setTimeout(() => fail({ type: 'timeout' }), ms);   // 找連線的路（ICE）有時候要十幾秒，尤其要經過轉送伺服器的時候
           peer = new Peer({ debug: 0 });
           peer.on('error', fail);   // peer-unavailable：沒有這個房間
           peer.on('open', () => {
@@ -253,7 +257,7 @@ const Net = (() => {
         if (f && !d.ig) f.at = 0;   // 對方回到主選單了：先不畫
         if (d.away !== undefined) gotAway(m.f, f, !!d.away);
         // 對方要蓋世界了（換世界時會卡一下，平板上幾秒、沒有 GPU 的測試要 20 秒）：這段時間沒有消息也不算斷線
-        if (d.busy > 0) { const until = now() + Math.min(60, d.busy) * 1000; if (S.role === 'host') { const g = S.conns.get(m.f); if (g) g.grace = until; } else if (m.f === S.hostId) S.hostGrace = until; }
+        if (d.busy > 0) { const until = now() + Math.min(60, d.busy) * 1000; if (S.role === 'host') { const g = S.conns.get(m.f); if (g) g.grace = Math.max(g.grace || 0, until); } else if (m.f === S.hostId) S.hostGrace = Math.max(S.hostGrace, until); }   // 取比較晚的（後面比較短的「忙」不會把前面的縮短）
         return;
       }
       case '_state': if (S.role === 'guest' && m.d) { S.hostState = { ...m.d, at: now() }; if (m.d.pz) gotPz(m.d.pz); } return;
@@ -305,20 +309,22 @@ const Net = (() => {
   const hostName = () => { const h = S.roster.find(r => r.host); return h ? h.name : '房主'; };
 
   // ---------- 房主 ----------
-  async function host() {
+  // opt.lobby：開第幾個派對大廳（固定的 id）；opt.code：指定房間代碼（從大廳出發時，大廳主人先訂好代碼告訴大家）
+  async function host(opt) {
     const av = available();
     if (!av.ok) throw { msg: av.why };
     if (S.role) return;
-    S.busy = true; refreshUI('正在開房間……');
+    const lob = (opt && opt.lobby) | 0, fixed = !lob && opt && opt.code ? normCode(opt.code) : '';
+    S.busy = true; refreshUI(lob ? '正在進派對大廳……' : '正在開房間……');
     const tr = makeTransport();
     let err = null;
-    for (let i = 0; i < 5; i++) {
-      const code = randCode();
+    for (let i = 0; i < (lob || fixed ? 1 : 5); i++) {
+      const code = lob ? '' : fixed || randCode(), id = lob ? netLobbyId(lob) : NET_PREFIX + code;
       try {
-        await tr.listen(NET_PREFIX + code, c => onConn(tr, c));
-        S.tr = tr; S.role = 'host'; S.code = code; S.myId = NET_PREFIX + code; S.hostId = S.myId; S.color = 0;
+        await tr.listen(id, c => onConn(tr, c));
+        S.tr = tr; S.role = 'host'; S.code = code; S.myId = id; S.hostId = S.myId; S.color = 0; S.lobby = lob;
         S.roster = buildRoster(); S.sentKey = ''; S.rateRef = null; S.rate = 1;
-        S.pz = { n: 0, on: inGame() && mode === 'pause' ? 1 : 0, by: S.myId, name: S.name, gone: 0 };   // 在暫停選單開的房間：房間一開始就是暫停的
+        S.pz = { n: 0, on: !lob && inGame() && mode === 'pause' ? 1 : 0, by: S.myId, name: S.name, gone: 0 };   // 在暫停選單開的房間：房間一開始就是暫停的
         S.busy = false;
         refreshUI('');
         return code;
@@ -329,7 +335,7 @@ const Net = (() => {
     }
     try { tr.destroy(); } catch (e) { /* 已經關了 */ }
     S.busy = false;
-    throw { msg: errText(err) };
+    throw { msg: errText(err), type: err && err.type };
   }
   function onConn(tr, c) {
     if (S.tr !== tr) { c.close(); return; }
@@ -343,9 +349,10 @@ const Net = (() => {
     const g = S.conns.get(c.id);
     if (!g || g.ok) return;
     if (d.v !== NET_VER) { rawSend(c, { t: '_reject', d: { why: 'ver' } }); setTimeout(() => c.close(), 400); S.conns.delete(c.id); return; }
-    const used = new Set([0, ...[...S.conns.values()].filter(x => x.ok).map(x => x.color)]);
-    const color = [1, 2, 3].find(k => !used.has(k));
-    if (color === undefined || used.size >= NET_MAX) { rawSend(c, { t: '_reject', d: { why: 'full' } }); setTimeout(() => c.close(), 400); S.conns.delete(c.id); return; }
+    const oks = [...S.conns.values()].filter(x => x.ok), used = new Set([0, ...oks.map(x => x.color)]);
+    let color = [1, 2, 3].find(k => !used.has(k));
+    if (color === undefined && S.lobby) color = 1 + oks.length % 3;   // 大廳的人比顏色多：輪著用
+    if (color === undefined || oks.length + 1 >= (S.lobby ? NET_LOBBY_MAX : NET_MAX)) { rawSend(c, { t: '_reject', d: { why: 'full' } }); setTimeout(() => c.close(), 400); S.conns.delete(c.id); return; }
     Object.assign(g, { ok: true, name: cleanName(d.name) || '朋友', look: d.look === 'f' ? 'f' : 'm', color, seen: now() });
     S.roster = buildRoster();
     rawSend(c, { t: '_welcome', f: S.myId, d: { id: c.id, color, code: S.code, roster: S.roster, state: hostState() } });
@@ -377,7 +384,7 @@ const Net = (() => {
   const hostMode = () => (mode === 'cutscene' ? 'cut' : mode === 'over' ? 'over' : mode === 'play' || mode === 'down' ? 'play' : mode === 'modal' ? 'menu' : 'pause');
   function hostState() {
     if (!inGame()) return { ig: 0 };
-    return { ig: 1, m: hostMode(), w: curWorld, day: G.day, ph: G.phase, t: r2(G.t), diff: G.diff, rate: r2(S.rate), pz: S.pz };
+    return { ig: 1, m: S.lobby ? 'play' : hostMode(), w: curWorld, day: G.day, ph: G.phase, t: r2(G.t), diff: G.diff, rate: r2(S.rate), pz: S.pz };
   }
   const stateKey = () => (inGame() ? [hostMode(), curWorld, G.day, G.phase].join('|') : 'title');
   // 房主的時間走多快（遊戲時間／真實時間）：平板很卡的時候遊戲時間也會走得比較慢，客人照這個速度往前推
@@ -394,17 +401,20 @@ const Net = (() => {
   }
 
   // ---------- 客人 ----------
-  async function join(code) {
+  // opt.lobby：加入第幾個派對大廳
+  async function join(code, opt) {
     const av = available();
     if (!av.ok) throw { msg: av.why };
-    code = normCode(code);
-    if (code.length !== 4) throw { msg: '房間代碼是 4 個字（英文字母和數字）' };
+    const lob = (opt && opt.lobby) | 0;
+    code = lob ? '' : normCode(code);
+    if (!lob && code.length !== 4) throw { msg: '房間代碼是 4 個字（英文字母和數字）' };
     if (S.role) return;
-    S.busy = true; S.lastCode = code; refreshUI(`正在加入「${code}」……`);
+    const hid = lob ? netLobbyId(lob) : NET_PREFIX + code;
+    S.busy = true; if (!lob) S.lastCode = code; refreshUI(lob ? '正在進派對大廳……' : `正在加入「${code}」……`);
     const tr = makeTransport();
     try {
-      const c = await tr.connect(NET_PREFIX + code);
-      S.tr = tr; S.role = 'guest'; S.code = code; S.hostConn = c; S.hostId = NET_PREFIX + code; S.myId = tr.myId(); S.hostSeen = now(); S.hostGrace = 0;
+      const c = await tr.connect(hid, lob ? 12000 : 30000);
+      S.tr = tr; S.role = 'guest'; S.code = code; S.lobby = lob; S.hostConn = c; S.hostId = hid; S.myId = tr.myId(); S.hostSeen = now(); S.hostGrace = 0;
       S.joined = false; S.entered = false; S.hostState = null; S.downed = null;
       c.onData = s => recvRaw(c, s);
       c.onClose = () => { if (S.hostConn === c) { if (S.joined) leave('lost'); else if (S.joinWait) S.joinWait.rej({ type: 'nohost' }); } };
@@ -418,7 +428,7 @@ const Net = (() => {
       console.warn('Net：加入房間失敗', e && (e.type || e.msg || e.message || e));
       S.joinWait = null; S.busy = false;
       if (S.tr === tr) reset(); else try { tr.destroy(); } catch (e2) { /* 已經關了 */ }
-      throw { msg: e && e.msg ? e.msg : errText(e, code) };
+      throw { msg: e && e.msg ? e.msg : errText(e, code), type: e && e.type };
     }
   }
   function onWelcome(d) {
@@ -467,9 +477,12 @@ const Net = (() => {
   }
   // 進到房主的世界：新遊戲的起始物品（換世界時帶著自己的背包），跳到房主的天數、白天晚上和時間，站在房主旁邊
   function enterWorld(h) {
+    // 派對大廳重組（大廳主人走了，換一個人當主人）：人已經站在大廳裡了，不用重蓋
+    if (S.lobby && h.w === 0 && curWorld === 0 && G && mode !== 'title') { S.entered = true; S.notes = {}; emit('@start', { world: 0, day: G.day }); return; }
     const carry = S.entered && G && mode !== 'title' ? { inv: { ...G.inv }, coins: G.coins, flashLv: G.p.flashLv, diff: h.diff, stats: G.stats } : null;
     hidePanel(); hideDown(); S.downed = null; S.notes = {};
     el('modal').classList.add('hidden');
+    busy(60);   // 蓋世界加上第一次畫，慢的平板（和沒有 GPU 的測試）會卡很久：先跟房主說久一點
     newGame(h.diff, h.w, carry);   // 客人：saveGame 不會存檔
     if (h.day > 1) startDay(h.day);
     if (h.ph === 'night') startNight();
@@ -477,6 +490,7 @@ const Net = (() => {
     for (const s of G.ev.schedule || []) if (s.at < G.t - 0.5) s.done = true;   // 半夜才進來：已經過去的事件不要一次全部跑出來
     // 第三世界的晚上才進來：火爐先放好燃料，不然列車馬上就停了
     if (isW3() && G.phase === 'night' && !G.fire.queue.length) for (let i = 0, n = Math.min(3, Math.ceil((NIGHT_LEN - G.t) / 55)); i < n; i++) G.fire.queue.push({ id: 'charcoal', left: 55 });
+    if (S.lobby) { S.entered = true; emit('@start', { world: curWorld, day: G.day }); return; }   // 大廳：站在大廳中間（newGame 放的），不用站到主人旁邊
     placeNearHost(true);
     S.entered = true;
     showBig(`跟 ${hostName()} 一起玩`, `${WORLD_NAMES[curWorld]}・第 ${G.day} ${G.phase === 'night' ? '夜' : '天'}`);
@@ -538,7 +552,7 @@ const Net = (() => {
   // 房主每一幀：開著視窗時朋友暫停了，關掉視窗就進暫停畫面；房主看過場動畫或倒下了，大家就不用停著等
   function hostTick() {
     if (S.downed) downTick(now());   // 房主倒下了也一樣：等朋友扶、或天亮醒來
-    if (!S.pz.on || !inGame()) return;
+    if (!S.pz.on || !inGame() || S.lobby) return;
     if (mode === 'play') applyPz();
     else if (mode === 'cutscene' || mode === 'over') setPz(0, '');
   }
@@ -552,11 +566,12 @@ const Net = (() => {
   }
   // 客人每一幀：照房主說的進出暫停畫面（自己剛按過暫停或繼續、房主還沒回的話先照自己的）
   function guestPz() {
-    if (!S.entered || !inGame() || S.downed || S.pz.n <= S.myPzN) return;
+    if (!S.entered || !inGame() || S.downed || S.pz.n <= S.myPzN || S.lobby) return;
     applyPz();
   }
   // 自己按了暫停或繼續（game.js 的 pauseGame、resumeGame）：自己一個人玩的時候什麼都不做
   function pause(on) {
+    if (S.lobby) return;   // 派對大廳：暫停只暫停自己，不會把整個大廳的人卡住
     if (S.role === 'host') { if (hostCanPause() && !!S.pz.on !== on) setPz(on, S.myId); return; }
     if (S.role !== 'guest' || !S.joined || !S.entered) return;
     S.myPzN = S.pz.n;
@@ -565,7 +580,7 @@ const Net = (() => {
   }
   // 暫停畫面上的字：「⏸ 小明暫停了」、「👋 小明離開了」（自己一個人在房間裡、自己暫停的就不用寫）
   function pauseText() {
-    if (!S.role || (S.roster.length < 2 && !S.pz.gone) || (S.role === 'guest' && !S.entered) || mode !== 'pause') return '';
+    if (!S.role || S.lobby || (S.roster.length < 2 && !S.pz.gone) || (S.role === 'guest' && !S.entered) || mode !== 'pause') return '';
     const z = S.pz, mine = !z.on || (S.role === 'guest' && z.n <= S.myPzN) || z.by === S.myId;
     if (mine) return '⏸ 你暫停了';
     return z.gone ? `👋 ${z.name}離開了` : `⏸ ${z.name}暫停了`;
@@ -644,7 +659,7 @@ const Net = (() => {
     const p = G.p;
     return { x: r2(p.x), y: r2(p.y), z: r2(p.z), f: r2(p.face), p: r2(p.pitch), w: curWorld, d: G.day, c: p.crouch ? 1 : 0,
       fl: !S.downed && flashOn() ? p.flashLv || 1 : 0, dn: S.downed ? 1 : 0, ps: p.pose ? p.pose.kind : 0, b: mode === 'play' || S.downed ? 0 : 1,
-      h: S.downed ? 0 : Math.round(clamp(p.hp, 0, 100)), hd: handCode(), sw: G.swingT > 0.05 ? 1 : 0, lv: playerLv().lv };   // lv：人的 LV（朋友頭上顯示）
+      h: S.downed ? 0 : Math.round(clamp(p.hp, 0, 100)), hd: handCode(), sw: G.swingT > 0.05 ? 1 : 0, lv: playerLv().lv, ck: typeof holidayCk === 'function' ? holidayCk() : '' };   // ck：節日限定的外觀、特效、寵物（holiday.js）   // lv：人的 LV（朋友頭上顯示）
   }
   function gotPos(id, d) {
     if (!id || id === S.myId || typeof d.x !== 'number' || typeof d.y !== 'number') return;
@@ -667,7 +682,7 @@ const Net = (() => {
     } else f.snap = true;
     const wasDown = !!f.down;
     Object.assign(f, { sx: d.x, sy: d.y, sz: +d.z || 0, sf: +d.f || 0, sp: +d.p || 0, at: t, world, day: d.d | 0, crouch: !!d.c, flash: d.fl > 0, flashLv: d.fl || 1, down: !!d.dn, busy: !!d.b, pose: d.ps || null,
-      hp: typeof d.h === 'number' ? d.h : 100, hand: typeof d.hd === 'string' ? d.hd.slice(0, 12) : '', swing: !!d.sw, lv: clamp(d.lv | 0, 1, 999), last: d });
+      hp: typeof d.h === 'number' ? d.h : 100, hand: typeof d.hd === 'string' ? d.hd.slice(0, 12) : '', swing: !!d.sw, lv: clamp(d.lv | 0, 1, 999), ck: typeof d.ck === 'string' ? d.ck.slice(0, 40) : '', last: d });
     if (f.down && !wasDown) note(`💀 ${f.name}倒下了……天亮時會醒來`);
     else if (!f.down && wasDown) note(`✨ ${f.name}醒過來了`);
   }
@@ -685,7 +700,7 @@ const Net = (() => {
     for (const f of S.friends.values()) {
       if (f.x === undefined) continue;
       out.push({ id: f.id, name: f.name, x: f.x, y: f.y, z: f.z, face: f.face, pitch: f.pitch, world: f.world, day: f.day, color: f.color, colorIdx: f.colorIdx, look: f.look,
-        crouch: f.crouch, flash: f.flash, flashLv: f.flashLv, pose: f.pose, down: f.down, busy: !!f.busy, hp: f.hp, lv: f.lv || 1, hand: f.hand, swing: f.swing, host: f.host, away: !!f.away, ingame: f.at > 0 && t - f.at < 2500 && !f.away });
+        crouch: f.crouch, flash: f.flash, flashLv: f.flashLv, pose: f.pose, down: f.down, busy: !!f.busy, hp: f.hp, lv: f.lv || 1, ck: f.ck || '', hand: f.hand, swing: f.swing, host: f.host, away: !!f.away, ingame: f.at > 0 && t - f.at < 2500 && !f.away });
     }
     return out;
   }
@@ -727,25 +742,27 @@ const Net = (() => {
   // ====================================================================
   function reset() {
     if (S.tr) { const tr = S.tr; setTimeout(() => { try { tr.destroy(); } catch (e) { /* 已經關了 */ } }, 250); }   // 等「掰掰」送出去再關
-    Object.assign(S, { role: null, tr: null, code: '', hostConn: null, hostId: '', roster: [], hostState: null, joined: false, entered: false, downed: null, joinWait: null, busy: false, notes: {},
+    Object.assign(S, { role: null, lobby: 0, tr: null, code: '', hostConn: null, hostId: '', roster: [], hostState: null, joined: false, entered: false, downed: null, joinWait: null, busy: false, notes: {},
       pz: { n: 0, on: 0, by: '', name: '', gone: 0 }, myPzN: -1, hostAwayAt: 0 });
     S.conns.clear(); S.friends.clear(); S.chunks.clear();
   }
   function leave(why = 'left') {
     if (!S.role) return;
-    const wasGuest = S.role === 'guest';
+    const wasGuest = S.role === 'guest', wasLobby = S.lobby;
     if (why !== 'away') try { sendAll('_bye', { why }); } catch (e) { /* 已經斷了 */ }
     if (!wasGuest) for (const g of S.conns.values()) setTimeout(() => g.c.close(), 200);
     reset();
     hideDown();
-    S.titleNote = !wasGuest ? '' : ({
+    // 派對大廳：大廳主人走了就留在原地重組大廳、出發去某一關時留在原地等，不回主選單（lobby.js 說了算）
+    const keep = !!wasLobby && typeof Lobby !== 'undefined' && Lobby.onClose(why, wasGuest);
+    S.titleNote = !wasGuest || keep ? '' : ({
       lost: '📡 跟房主斷線了，回到主選單（你自己的存檔沒有變）',
       closed: '👋 房主關掉了房間，回到主選單（你自己的存檔沒有變）',
       hostaway: '👋 房主離開了，回到主選單（你自己的存檔沒有變）',
       away: '💤 你切到別的地方太久了，已經離開房間（你自己的存檔沒有變）',
     }[why] || '');
     emit('@close', { why });
-    if (wasGuest && typeof mode !== 'undefined' && mode !== 'title') { el('modal').classList.add('hidden'); toTitle(); }   // 客人玩的是房主的世界，離開就回主選單
+    if (wasGuest && !keep && typeof mode !== 'undefined' && mode !== 'title') { el('modal').classList.add('hidden'); toTitle(); }   // 客人玩的是房主的世界，離開就回主選單
     refreshUI();
   }
   addEventListener('pagehide', () => { if (S.role) try { sendAll('_bye', { why: 'left' }); } catch (e) { /* 關掉了 */ } });
@@ -795,11 +812,12 @@ const Net = (() => {
     el('fRoom').classList.toggle('hidden', !room);
     el('fHost').disabled = !av.ok || S.busy;
     el('fJoin').disabled = !av.ok || S.busy;
-    el('fJoinBox').classList.toggle('hidden', fromPause);   // 遊戲中只能開房間；要加入別人的房間先回主選單
+    el('fJoinBox').classList.toggle('hidden', fromPause);
+    if (el('fLobbyBox')) { el('fLobbyBox').classList.toggle('hidden', fromPause); el('fLobby').disabled = !av.ok || S.busy; }   // 派對大廳也要先回主選單才能進   // 遊戲中只能開房間；要加入別人的房間先回主選單
     el('fPauseJoinNote').classList.toggle('hidden', !fromPause);
     for (const b of document.querySelectorAll('#fLook button')) b.classList.toggle('on', b.dataset.look === S.look);
     if (room) {
-      el('fRoomCode').textContent = S.code || '----';
+      el('fRoomCode').textContent = S.lobby ? '大廳' : S.code || '----';
       el('fRoomTitle').textContent = guest ? `在 ${hostName()} 的房間` : '你的房間';
       const ul = el('fRoster');
       ul.textContent = '';
@@ -831,7 +849,7 @@ const Net = (() => {
     }
     const pn = el('pauseNet');
     if (pn) {
-      pn.textContent = S.role ? `👥 房間「${S.code}」：${S.roster.map(r => r.name).join('、')}` : '';
+      pn.textContent = S.role ? `${S.lobby ? '🎉 派對大廳' : `👥 房間「${S.code}」`}：${S.roster.map(r => r.name).join('、')}` : '';
       pn.classList.toggle('hidden', !S.role);
       el('btnQuit').textContent = guest ? '離開房間（回主選單）' : '回主選單';
     }
@@ -870,6 +888,7 @@ const Net = (() => {
   // 回主選單（game.js 的 toTitle 一開始就呼叫，在蓋主選單的場景之前，朋友那邊才會馬上看不到你的人物）
   function onTitle() {
     if (S.role === 'guest') leave('quit');   // 客人回主選單就是離開房間（送「掰掰」，房主和其他人馬上拿掉你的人物）
+    else if (S.role === 'host' && S.lobby) leave('quit');   // 大廳主人回主選單也是離開大廳（剩下的人會重組）
     else if (S.role === 'host') {
       S.lastPing = now(); sendAll('_ping', awayPing());   // 房主的房間還開著：先說「不在遊戲裡了」，大家馬上藏起房主的人物
       if (S.pz.on) setPz(0, '');   // 房主在暫停選單回主選單：大家不用停著等
@@ -895,6 +914,8 @@ const Net = (() => {
     get myId() { return S.myId; },
     get name() { return S.name; },
     get code() { return S.code; },
+    get lobby() { return S.lobby; },   // 現在在第幾個派對大廳（0：不在大廳）
+    get busyNow() { return !!S.busy; },
     get downed() { return !!S.downed; },
     get paused() { return S.role ? { on: !!S.pz.on, by: S.pz.by, name: S.pz.name, gone: !!S.pz.gone } : null; },
     friends: friendsList,
@@ -913,7 +934,7 @@ const Net = (() => {
       return () => handlers.get(type).delete(fn);
     },
     off(type, fn) { if (handlers.has(type)) handlers.get(type).delete(fn); },
-    host, join, leave, available,
+    host, join, leave, available, randCode, hidePanel, lobbyMax: NET_LOBBY_MAX, max: NET_MAX,
     // game.js 用的
     tick, clock, down, wake, onTitle, onPause, busy, pause,
     colors: NET_COLORS, test: NET_TEST,

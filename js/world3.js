@@ -476,6 +476,7 @@ function openChest3(c) {
   c.open = true;
   if (isW6()) net4('ch6', { x: c.x, y: c.y, open: 1, out: c.out ? 1 : 0 });   // 第六關跟朋友一起玩：朋友那邊這個寶箱也開了
   rebuildChestGrid();   // 打開之後寶箱就不見了（設計師第六次紙條），明天到下一站又有新的
+  if (holidayChest()) return;   // 愚人節：寶箱可能什麼都沒有（holiday.js）
   const items = isW6() ? chestLoot6(c.lv) : chestLoot(c.lv), coins = [0, randi(1, 3), randi(2, 5), randi(5, 9), randi(10, 16), randi(22, 34)][c.lv];   // 第六關的寶箱只有設計師訂的東西（world6.js）；第 5 級是鑽石寶箱
   const got = gainAll(items);
   addCoins(coins);
@@ -1155,7 +1156,7 @@ function endVictory3() {
   CUT = null; $('cutscene').classList.add('hidden'); $('cutFade').style.opacity = '0'; cutCaption('');
   mode = 'over';
   Sound.play('win');
-  if (!TEST_MODE) try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }   // 測試版不碰正式版的存檔
+  if (!noSave()) try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }   // 測試版不碰正式版的存檔
   $('goTitle').textContent = '🚂 列車到站了';
   $('goText').innerHTML = `天亮了，列車慢慢停進終點站……月台上空無一人，只有你一個。<br>你在第三世界撐過了 ${LAST_NIGHT} 夜！<br>你搜索了 ${G.stats.searched} 次，驅散了 ${G.stats.dissolved} 個怪物。<br>最好的燈泡：${bulbName(G.stats.bestTier)}<br>🏬 車站對面有一間好大的家具賣場，招牌寫著「3008」……第四世界解鎖了！`;
   $('btnRetry').classList.add('hidden');

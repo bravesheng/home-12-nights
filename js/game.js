@@ -22,6 +22,11 @@ const PROG_KEY = 'home99_progress_v1';   // 已解鎖的世界（跟存檔分開
 // 測試版（test.html 會先設 window.TEST_MODE = true）：所有世界和圖鑑的怪物都開著、新遊戲可以從任一夜開始；
 // 不讀也不寫存檔和解鎖紀錄，所以不會影響正式版的進度
 const TEST_MODE = !!window.TEST_MODE;
+// 這一局不存檔、不寫進度（設計師第十一次紙條 35）：'try' 是用測試版複製的網址（?try=6）在正式版試玩還沒解鎖的關卡，
+// 'party' 是從派對大廳出發的新的一局（lobby.js）。讀照常讀，所有寫 localStorage 的存檔和進度的地方都先問 noSave()；回主選單時結束（toTitle）
+let noSaveRun = !TEST_MODE && /[?&]try=/.test(location.search) ? 'try' : '';   // 試玩網址一載入就算（載入時補圖鑑、排行榜的紀錄也不能寫）
+const noSave = () => TEST_MODE || !!noSaveRun;
+const noProg = () => TEST_MODE || noSaveRun === 'try';   // 進度（解鎖、圖鑑、LV、節日獎勵）：派對大廳出發的那一局照樣記，只是不動存檔
 // 跟朋友一起玩（js/net.js，在這個檔案之前載入）：客人玩的是房主的世界，不存檔、時間跟著房主
 const NET_OK = typeof Net !== 'undefined';
 const isGuest = () => NET_OK && Net.guest;
@@ -62,11 +67,12 @@ const ROOM_CLIP = {};
 // 世界：第一世界（家）、第二世界（家的花園）
 // ====================================================================
 let curWorld = 1;                       // 現在畫面上蓋好的是哪個世界
+const isLobby = () => curWorld === 0;   // 派對大廳（第 0 關，lobby.js）：用第一世界那一套，只是沒有怪物、時間不走、不存檔
 const isW2 = () => curWorld === 2;
 const isW3 = () => curWorld === 3;
 const isW4 = () => curWorld >= 4;   // 第五世界（world5.js 的 isW5）也用第四世界那一套：背包、自己蓋房子、火爐、天氣
 const HOUSE = () => (isW6() ? '遊樂園' : isW5() ? '草原' : isW4() ? '賣場' : isW3() ? '列車' : isW2() ? '花園' : '屋子');
-const worldOf = w => (w === 6 ? 6 : w === 5 ? 5 : w === 4 ? 4 : w === 3 ? 3 : w === 2 ? 2 : 1);
+const worldOf = w => (w === 0 ? 0 : w === 6 ? 6 : w === 5 ? 5 : w === 4 ? 4 : w === 3 ? 3 : w === 2 ? 2 : 1);
 // 換世界：換家具清單、門、房間名字和地板，再重新蓋地圖和 3D 場景
 function applyWorld(w) {
   w = worldOf(w);
@@ -91,6 +97,7 @@ function applyWorld(w) {
   fixFlows.clear();
   flow = null;
   bookBuilt = false;
+  document.body.classList.toggle('lobby', w === 0);
   document.body.classList.toggle('w2', w === 2);
   document.body.classList.toggle('w3', w === 3);
   document.body.classList.toggle('w4', w >= 4);   // 第五世界也用第四世界的按鈕（蓋房子、背包）
@@ -104,7 +111,7 @@ const OPTS_KEY = 'home99_opts_v1';
 const OPTS = (() => { try { return { pickTips: true, ...JSON.parse(localStorage.getItem(OPTS_KEY) || '{}') }; } catch (e) { return { pickTips: true }; } })();
 function saveOpts() { try { localStorage.setItem(OPTS_KEY, JSON.stringify(OPTS)); } catch (e) { /* 無法存的時候忽略 */ } }
 function readProg() { if (TEST_MODE) return { w2: true, w3: true, w4: true, w5: true, seenInit: true }; try { return JSON.parse(localStorage.getItem(PROG_KEY)) || {}; } catch (e) { return {}; } }
-function writeProg(p) { if (TEST_MODE) return; try { localStorage.setItem(PROG_KEY, JSON.stringify(p)); } catch (e) { /* 無法存檔時忽略 */ } }
+function writeProg(p) { if (noProg()) return; try { localStorage.setItem(PROG_KEY, JSON.stringify(p)); } catch (e) { /* 無法存檔時忽略 */ } }
 const w2Unlocked = () => TEST_MODE || !!readProg().w2;
 const w3Unlocked = () => TEST_MODE || !!readProg().w3;
 const w4Unlocked = () => TEST_MODE || !!readProg().w4;
@@ -296,6 +303,7 @@ function newGame(diff = 'normal', world = 1, carry = null) {
   applyWorld(world);
   G = freshState(world);
   G.diff = DIFFS[diff] ? diff : 'normal';
+  if (world === 0) { Object.assign(G.p, LOBBY0.start); G.p.x += rand(-2.5, 2.5); G.p.y += rand(-1, 1); G.t = 40; }   // 派對大廳：站在中間附近（大家不要疊在一起），時間停在白天
   if (world === 3) Object.assign(G.p, W3.start);   // 第三世界從景觀車廂開始
   if (world === 4) Object.assign(G.p, W4.start);   // 第四世界從賣場的入口開始
   if (world === 5) Object.assign(G.p, W5.start);   // 第五世界從草原的正中間開始
@@ -308,6 +316,7 @@ function newGame(diff = 'normal', world = 1, carry = null) {
   refillContainers(0.6);
   if (G.containers.kdrawer) G.containers.kdrawer.items = ['chocolate', 'snack']; // 第一天廚房抽屜（第二世界是野餐箱）一定有吃的（平底鍋現在一開始就在背包裡）
   prepareDay();
+  if (world === 0) { G.stock = []; G.gift = null; G.ev.deliveryAt = -1; }   // 派對大廳沒有商人、禮物、送貨員
   if (carry) {
     G.inv = { ...carry.inv }; G.coins = carry.coins || 0; G.p.flashLv = carry.flashLv || 1;
     if (carry.stats) G.stats.bestTier = carry.stats.bestTier || 1;
@@ -319,12 +328,14 @@ function newGame(diff = 'normal', world = 1, carry = null) {
     addItem('pan', 1);
     G.selId = 'pan';
   }
+  if (world === 0) { G.inv = {}; G.selId = null; }   // 派對大廳：兩手空空
   // 一定要有的東西放在起點旁邊的地上，不塞進背包：第三世界第 1 夜要燒的木柴（不然會不夠）、第五世界先蓋個小地方的 12 個木頭方塊
   if (world === 3) G.pickups.push({ x: G.p.x + 0.8, y: G.p.y, id: 'wood', n: 3, keep: 1, t: 0 });
   if (world === 5) G.pickups.push({ x: G.p.x + 1, y: G.p.y + 1, z: 0, id: 'blk1', n: 12, keep: 1, t: 0 });
   saveGame();
   startPlay();
-  if (world === 6) showBig('第六關：褪色遊園', '第 1 天：搜攤位和紙箱，準備好相機');
+  if (world === 0) showBig('🎉 派對大廳', '走進地上的框，跟站在同一個框裡的人一起去那一關');
+  else if (world === 6) showBig('第六關：褪色遊園', '第 1 天：搜攤位和紙箱，準備好相機');
   else if (world === 5) showBig('第五世界：世界夾層', '第 1 天：砍樹、摘果子、用方塊蓋一間房子');
   else if (world === 4) showBig('第四世界：無盡賣場', '第 1 天：拿板子蓋一間房子、找食物');
   else if (world === 3) showBig('第三世界：末班列車', '第 1 天：下車去車站找燃料和物資');
@@ -356,19 +367,19 @@ function readSaves() {
   try { const l = JSON.parse(localStorage.getItem(SAVES_KEY) || '[]'); return Array.isArray(l) ? l.filter(r => r && r.id && r.save) : []; } catch (e) { return []; }
 }
 function writeSaves(list) {
-  if (TEST_MODE) return;
+  if (noSave()) return;
   for (let n = list.length; n >= 0; n--) {   // 放不下（空間滿了）：從最舊的開始丟，還是放不下就不要照片
     try { localStorage.setItem(SAVES_KEY, JSON.stringify(list.slice(0, n))); return; } catch (e) { if (n === 1) list = list.map(r => ({ ...r, shot: '' })), n = 2; }
   }
 }
 function recordSave(s, shot) {
-  if (TEST_MODE || !s || !s.run) return;
+  if (noSave() || !s || !s.run) return;
   const list = readSaves(), old = list.find(r => r.id === s.run);
   const rec = { id: s.run, at: Date.now(), world: worldOf(s.world), day: s.day, secs: Math.floor((s.stats && s.stats.secs) || 0), diff: s.diff, shot: shot || (old && old.shot) || '', save: s };
   writeSaves([rec, ...list.filter(r => r.id !== s.run)].slice(0, SAVES_MAX));
 }
 function saveGame() {
-  if (TEST_MODE || isGuest()) return;   // 測試版不存檔；跟朋友一起玩的客人也不存（玩的是房主的世界，自己的存檔不變）
+  if (noSave() || isGuest() || isLobby()) return;   // 測試版、試玩的一局不存檔；派對大廳也不存；跟朋友一起玩的客人也不存（玩的是房主的世界，自己的存檔不變）
   const s = {
     v: 1, day: G.day, diff: G.diff, world: G.world || 1,
     p: { x: G.p.x, y: G.p.y, hp: G.p.hp, san: G.p.san, hunger: G.p.hunger, bat: G.p.bat, flashLv: G.p.flashLv, candleLeft: G.p.candleLeft },   // candleLeft：手上那根蠟燭還能燒幾秒
@@ -385,6 +396,7 @@ function saveGame() {
     fire: G.fire.queue.map(q => ({ id: q.id, left: Math.round(q.left) })), temp: Math.round(G.p.temp), baymaxGot: G.baymaxGot || 0,
     chests3: G.chests3.map(c => ({ x: c.x, y: c.y, lv: c.lv, open: !!c.open, out: !!c.out })),
     w4: isW4() ? save4() : undefined,
+    hol: saveHoliday(),   // 節日限定：今天撿過哪些（holiday.js）
     farm: isW2() ? saveFarm2() : undefined,   // 第二世界種水果：土地、種下的東西、成熟進度（farm2.js）   // 第四世界：自己蓋的牆、屋頂、搬過的家具、家、天氣
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 無法存檔時忽略 */ }
@@ -408,6 +420,7 @@ function loadGame() {
   G.day = Math.min(s.day, LAST_NIGHT);
   Object.assign(G.p, s.p);
   G.deathN = s.deaths || 0; G.run = s.run || 'legacy';
+  G.holSave = s.hol || null;   // 節日限定：今天撿過哪些（holiday.js 的 holBuild 用；舊存檔沒有）
   if (world >= 4) load4(s.w4 || null);   // 先把搬過的家具放回去，下面檢查位置和燈才準
   // 地圖改版過（第三世界）的舊存檔：位置不在地板上就回到起點；放在牆裡的燈和掉落物就不要了
   // 存檔時坐在椅子上、站在桌子上：先找旁邊的地板
@@ -646,6 +659,7 @@ function buildLights() {
   // 第六關：亮著的那幾盞路燈（一閃一閃）、商人攤位的彩色燈泡
   if (isW6()) { for (const f of FURN) if (f.type === 'lamp6' && lampLit6(f, true) && Math.sin(G.time * 13 + f.x * 7) > -0.86) L.push({ x: f.x + 0.5, y: f.y + 0.5, r: 5.5, tier: 0, room: ROOMS[0], f: 0.8 + Math.random() * 0.1, color: [255, 200, 120] }); L.push({ x: MERCHANT_POS.x - 2, y: MERCHANT_POS.y - 1, r: 4.5, tier: 0, room: ROOMS[0], f: 0.8, color: [255, 190, 150] }); }
   else if (G.stock && merchantHere()) L.push({ x: MERCHANT_POS.x + 0.3, y: MERCHANT_POS.y, r: 3.2, tier: 0, room: roomAt(MERCHANT_POS.x, MERCHANT_POS.y), f: 0.85 + Math.random() * 0.08, color: [255, 190, 110] });
+  holidayLights(L);   // 節日限定：聖誕樹和節日廣場的燈、金色發光、月亮光環（holiday.js）
   petLights5(L);   // 第五關的寵物「燈籠尾狐」：尾巴發一點光（pets5.js）
   // 小丑突然出現在你面前的時候，身上有一點暗紅色的光（晚上才看得到他的臉）
   for (const e of G.enemies) if (e.kind === 'clown' && (e.pop > 0 || e.back > 0)) { const r = roomGrid[Math.floor(e.y)] && roomGrid[Math.floor(e.y)][Math.floor(e.x)]; if (r) L.push({ x: e.x, y: e.y, r: 2.0, tier: 0, room: r, f: 0.75, color: [255, 150, 140] }); }
@@ -2462,6 +2476,7 @@ function useWeapon(id) {
         whack(t, PAN_DMG, 1.3, 0.9, p.x, p.y);
         if (++hit >= 2) break;
       }
+      hit += holidaySwing(PAN_RANGE, PAN_ARC);   // 節日限定：年獸、南瓜也打得到（holiday.js）
       Sound.play(hit ? 'clang' : 'swish');
       if (hit) { makeNoise(8); G.shake = Math.max(G.shake, 0.12); }
       break;
@@ -2516,6 +2531,7 @@ function useWeapon(id) {
 function explode(x, y) {
   makeNoise(14); // 很吵：鳥腳女會聽到
   Sound.play('bang');
+  holidayBlast(x, y, BOMB_R);   // 節日限定：鞭炮炸到年獸算 5 下、南瓜炸碎（holiday.js）
   G.shake = Math.max(G.shake, clamp(0.6 - Math.hypot(x - G.p.x, y - G.p.y) * 0.06, 0.1, 0.6));
   const tx = Math.floor(x), ty = Math.floor(y);
   const room = inMap(tx, ty) ? roomGrid[ty][tx] || (doorGrid[ty][tx] && doorGrid[ty][tx].rooms[0]) : null;
@@ -2570,6 +2586,7 @@ function updateWeapons(dt) {
         Sound.play('tick', nearVol(Math.hypot(sh.x - p.x, sh.y - p.y)) * 0.5);
         break;
       }
+      if (holidayShot(sh)) { Sound.play('tick'); sh.dead = true; break; }   // 節日限定：年獸、南瓜
       for (const m of [...G.enemies, ...G.flowers]) {
         if (!hittable(m)) continue;
         const r = 0.4 + (m.kind === 'blob' ? 0.4 * (m.size || 1) : 0);
@@ -2738,7 +2755,7 @@ function makeStock() {
   for (const st of G.stock) if (WEAPON_PRICE[st.id]) st.price = WEAPON_PRICE[st.id];
 }
 const WEAPON_PRICE = { pan: 4, slingshot: 6, watergun: 8, amulet: 7, strongflash: 9, megaflash: 15 };
-const merchantHere = () => !!G && G.phase === 'day' && G.t < DAY_LEN - DUSK;
+const merchantHere = () => !!G && !isLobby() && G.phase === 'day' && G.t < DAY_LEN - DUSK;   // 派對大廳沒有商人
 function updateDelivery(dt) {
   const ev = G.ev;
   if (G.phase !== 'day') return;
@@ -2858,6 +2875,7 @@ function openChest(f) {
   removeItem('key');
   G.chests[f.id] = true;
   syncTchests();   // 打開之後寶箱就不見了，明天早上再出現
+  if (holidayChest()) return;   // 愚人節：寶箱可能什麼都沒有（holiday.js）
   const b = Math.random() < 0.6 ? pick([STAR_TIER, ANGEL_TIER, SLIME_TIER, HEAL_TIER]) : Math.min(NORMAL_MAX, Math.max(8, rollTier(3, G.day) + 2));
   const items = [['bulb' + b, 1]];
   if (Math.random() < 0.35) items.push(['lamp_chand', 1]);
@@ -3555,6 +3573,7 @@ function getTarget() {
   if (fd < 1.15 && lookAngle(FRONT_DOOR.x + 0.5, FRONT_DOOR.y + 0.5) < 1.0) cands.push({ d: fd, id: 'front', label: isW4() ? '出口的自動門' : isW3() ? '打開連結處的門' : '打開前門', hold: 0, action: openFrontDoor });
   if (isW3()) addTargets3(cands);   // 火爐、寶箱、可以關的機車室門
   if (isW4()) addTargets4(cands);   // 自己蓋的牆和門、板材堆、地上的板子、可以搬的家具
+  addTargetsHoliday(cands);   // 節日限定：節日的 NPC、禮物盒、南瓜（holiday.js）
   if (isW2()) addTargetsFarm2(cands);   // 第二世界種水果：花園商人、溫室的土地、水井接水（farm2.js）
   cands.sort((a, b) => a.d - b.d);
   return cands[0] || null;
@@ -3954,6 +3973,8 @@ function update(dt) {
   buildLights();
   updatePlayer(dt);
   if (mode !== 'play') return;
+  // 派對大廳：只有走路。沒有怪物、時間不走、不餓不扣血（站在哪個框由 lobby.js 自己的計時器看，暫停的時候也照算）
+  if (isLobby()) { Object.assign(G.p, { hp: 100, san: 100, hunger: 100, bat: 100 }); G.target = null; return; }
   if (isW3()) { updateWarmth3(dt); if (mode !== 'play') return; }
   if (isW4()) { update4(dt); updateHazards4(dt); if (mode !== 'play') return; }
   updateSeen(dt);
@@ -3981,6 +4002,7 @@ function update(dt) {
   G.candles = G.candles.filter(c => c.life > 0);
   updateFx(dt);
   G.shake = Math.max(0, G.shake - dt);
+  updateHoliday(dt);   // 節日限定：收集物、年獸、笑鵝、節日寵物（holiday.js）
   G.target = getTarget();
   updateHold(dt);
   Sound.setDrone(G.phase === 'night' ? 0.7 + musicIntensity() * 0.6 : 0);
@@ -4033,7 +4055,7 @@ function deathInfo(box, cause, coop) {
   if (!box) return;
   const s = !coop && !isGuest() ? readSave() : null;
   G.deathN = Math.max(G.deathN || 0, (s && s.deaths) || 0) + 1;
-  if (s && !TEST_MODE) { s.deaths = G.deathN; try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 存不了就算了 */ } }   // 重來是讀早上的存檔：次數要先記進去
+  if (s && !noSave()) { s.deaths = G.deathN; try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 存不了就算了 */ } }   // 重來是讀早上的存檔：次數要先記進去
   const secs = Math.floor(G.phase === 'night' ? DAY_LEN + G.t : G.t);
   const k = G.killer && G.time - G.killer.at < 12 ? G.killer.kind : '', b = !CAUSE_PHOTO[cause] && k ? BESTIARY.find(o => o.kind === k) : null;
   const fell = !CAUSE_PHOTO[cause] && k === 'fall';   // 從很高的地方掉下來摔倒的
@@ -4879,6 +4901,9 @@ for (const b of document.querySelectorAll('#dex2 [data-dex]')) b.onclick = () =>
 // （不改原本那一份存檔：沒有編號的舊存檔在清單裡叫 'legacy'，接著玩、再存檔的時候才會寫進編號）
 (() => { const s0 = readSave(); if (!s0) return; const id = s0.run || 'legacy'; if (!readSaves().some(r => r.id === id)) recordSave({ ...s0, run: id }, ''); })();
 function toTitle() {
+  // 試玩的一局結束：重新載入（拿掉網址的 ?try=），記憶體裡這一局拿到的經驗、圖鑑才不會之後被寫進正式的進度
+  if (noSaveRun === 'try') { noSaveRun = ''; try { location.replace(location.pathname); return; } catch (e) { /* 換不了網址就照一般的回主選單 */ } }
+  noSaveRun = '';
   mode = 'title'; soloDowned = false; $('netDown').classList.add('hidden');
   if (NET_OK) Net.onTitle();   // 先跟朋友說（客人回主選單就是離開房間；房主的房間還開著），蓋主選單的場景要一點時間，朋友那邊才會馬上看不到你的人物
   Sound.setDrone(0);
@@ -5141,10 +5166,39 @@ function testSetup(w, night, kit, q = new URLSearchParams('')) {
   if (w >= 4) testStart4(q, night, kit);   // &cold、&acid、&red；kit 另外帶各級板子、木柴和煤炭（第五世界另外 &rain、&storm、&fog）
   if (night > 1 || q.has('dusk')) G.t = DAY_LEN - 3;
 }
+// 試玩網址（設計師第十一次紙條 35：「測試版複製網址，可用在正式版！讓想先玩下一關的人可以玩」）：
+// 測試版主選單的「🔗 複製試玩網址」選一關，產生正式版的網址 ?try=1～6；在正式版打開就直接玩那一關（還沒解鎖也可以），
+// 這一局像測試版一樣不存檔、不寫進度（noSaveRun = 'try'），回主選單時重新載入、回到正常的正式版
+const TRY_NAMES = ['', '第一世界：家', '第二世界：家的花園', '第三世界：末班列車', '第四世界：無盡賣場', '第五世界：世界夾層', '第六關：褪色遊園'];
+function startTry(w) {
+  w = clamp(Math.floor(w) || 1, 1, 6);
+  noSaveRun = 'try';
+  newGame('normal', w);
+  toast(`🧪 試玩「${TRY_NAMES[w]}」：這一局不會存檔，也不會改到你原本的存檔和進度`, 'good');
+}
+const tryUrl = w => new URL('./?try=' + w, location.href).href;
+if (TEST_MODE && $('btnTryUrl')) {
+  $('btnTryUrl').classList.remove('hidden');
+  $('btnTryUrl').onclick = () => { Sound.init(); $('title').classList.add('hidden'); $('tryUrl').classList.remove('hidden'); $('tryUrlOut').value = ''; $('tryUrlMsg').textContent = '選一關，網址會複製起來'; };
+  $('btnTryUrlBack').onclick = () => { $('tryUrl').classList.add('hidden'); $('title').classList.remove('hidden'); };
+  for (let w = 1; w <= 6; w++) {
+    const b = document.createElement('button');
+    b.textContent = TRY_NAMES[w]; b.dataset.w = w;
+    b.onclick = async () => {
+      const out = $('tryUrlOut'), url = tryUrl(w);
+      out.value = url;
+      let ok = false;
+      try { await navigator.clipboard.writeText(url); ok = true; } catch (e) { try { out.focus(); out.select(); ok = document.execCommand('copy'); } catch (e2) { /* 複製不了就請他自己選起來複製 */ } }
+      $('tryUrlMsg').textContent = ok ? `✅ 已經複製「${TRY_NAMES[w]}」的網址，貼給想先玩的人` : '複製不了，請長按上面的網址自己複製';
+    };
+    $('tryUrlBtns').appendChild(b);
+  }
+}
 // 測試用網址參數：?world=2&night=6（直接開某個世界的某一夜）、&kit=1（帶齊武器和燈泡）、?cut=1（直接播破關動畫）、?model=cradle（看模型）
 (function testStart() {
   const q = new URLSearchParams(location.search);
   if (q.has('model')) { openModelView(q.get('model')); return; }
+  if (q.has('try') && !TEST_MODE) { startTry(+q.get('try')); return; }
   if (!q.has('world') && !q.has('cut')) return;
   const cut = +q.get('cut') || 0;
   const w = cut ? cut : worldOf(+q.get('world'));
