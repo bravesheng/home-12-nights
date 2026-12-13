@@ -885,13 +885,18 @@ function buildHouse() {
 
   if (w2) { buildGardenDeco(list); return; }
   if (w3) { buildBackdrop(); buildStopEyes(); buildRoof3(); return; }
-  // 窗戶（白天透進光、晚上一片漆黑）
+  // 窗戶：窗外是夢核（Dreamcore）的景觀（設計師第十一次紙條第 4 項），白天過曝的粉藍天空和大朵白雲，晚上變暗、有點不對勁（winView1）
   const W = [['n', 17.5], ['n', 27.5], ['n', 38.5], ['e', 19.5], ['e', 22.5], ['e', 12.5], ['w', 23.5], ['e', 30.5], ['s', 21.5], ['s', 28.5]];
   const frameMat = lm('#d8d2c8');
   for (const [side, at] of W) {
     const g = new THREE.Group(); houseGroup.add(g);
-    const pane = new THREE.Mesh(geo('pane', () => new THREE.PlaneGeometry(1.1, 1.0)), ownBasic({ color: 0xd9ecf7, fog: false }));
-    g.add(pane);
+    const vi = windows.length % 3, dayT = winView1(vi, false).clone(), nightT = winView1(vi, true).clone();
+    for (const t of [dayT, nightT]) { t.repeat.set(0.55, 0.62); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; }
+    const pane = new THREE.Mesh(geo('pane', () => new THREE.PlaneGeometry(1.1, 1.0)), ownBasic({ color: 0xffffff, fog: false, map: dayT }));
+    const night = new THREE.Mesh(geo('pane', () => new THREE.PlaneGeometry(1.1, 1.0)), ownBasic({ color: 0xffffff, fog: false, map: nightT, transparent: true, opacity: 0, depthWrite: false }));
+    pane.material.userData.maps = [dayT]; night.material.userData.maps = [nightT];
+    night.position.z = 0.002; night.renderOrder = 1;
+    g.add(pane, night);
     box(g, -0.6, 0.6, -0.56, -0.5, -0.03, 0.03, frameMat, false); box(g, -0.6, 0.6, 0.5, 0.56, -0.03, 0.03, frameMat, false);
     box(g, -0.6, -0.55, -0.5, 0.5, -0.03, 0.03, frameMat, false); box(g, 0.55, 0.6, -0.5, 0.5, -0.03, 0.03, frameMat, false);
     box(g, -0.02, 0.02, -0.5, 0.5, -0.02, 0.02, frameMat, false); box(g, -0.55, 0.55, -0.02, 0.02, -0.02, 0.02, frameMat, false);
@@ -899,7 +904,121 @@ function buildHouse() {
     if (side === 's') { g.position.set(at, 1.5, MAP_H - 1.01); g.rotation.y = Math.PI; }
     if (side === 'e') { g.position.set(MAP_W - 1.01, 1.5, at); g.rotation.y = -Math.PI / 2; }
     if (side === 'w') { g.position.set(1.01, 1.5, at); g.rotation.y = Math.PI / 2; }
-    windows.push(pane);
+    g.updateMatrixWorld(true);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(g.quaternion), normal = new THREE.Vector3(0, 0, 1).applyQuaternion(g.quaternion);
+    windows.push({ day: pane, night, maps: [dayT, nightT], at: g.position.clone(), right, normal });
+  }
+}
+// 窗外的夢核景觀：無邊的淡色草地、粉藍天空和大朵白雲、遠處孤零零的東西（0 一扇門、1 泳池的磁磚牆、2 一排白色拱門和一張椅子），柔和過曝的光。
+// 晚上同一個地方：天空暗藍、雲變灰，門開了一條縫透出光、泳池自己亮著、草地上站著一個太高太瘦的白色人影。
+// 畫布比窗戶大，每一幀照你站的位置移動貼圖（updateWinView1），看起來像真的有深度
+const winViews = {};
+function winView1(v, night) {
+  const key = v + (night ? 'n' : 'd');
+  if (winViews[key]) return winViews[key];
+  let s = 1234 + v * 97 + (night ? 7 : 0);
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  return (winViews[key] = canvasTex(512, 384, (c, w, h) => {
+    const HZ = 236;   // 地平線
+    // 天空：上面粉藍、靠近地平線變成淡粉紅的白光
+    const sky = c.createLinearGradient(0, 0, 0, HZ);
+    if (night) { sky.addColorStop(0, '#060a1c'); sky.addColorStop(0.7, '#141c3c'); sky.addColorStop(1, '#2a2e4e'); }
+    else { sky.addColorStop(0, '#86bdf0'); sky.addColorStop(0.55, '#bfdcf8'); sky.addColorStop(0.9, '#f6e4f2'); sky.addColorStop(1, '#fff4f6'); }
+    c.fillStyle = sky; c.fillRect(0, 0, w, HZ + 2);
+    if (night) {   // 星星，還有一顆亮得不太對的
+      for (let i = 0; i < 60; i++) { c.fillStyle = `rgba(220,225,255,${0.25 + r() * 0.5})`; c.fillRect(r() * w, r() * HZ * 0.8, 1.4, 1.4); }
+      const st = c.createRadialGradient(380 - v * 90, 60, 0, 380 - v * 90, 60, 26); st.addColorStop(0, 'rgba(255,250,240,1)'); st.addColorStop(0.15, 'rgba(255,240,230,.6)'); st.addColorStop(1, 'rgba(255,230,230,0)');
+      c.fillStyle = st; c.fillRect(0, 0, w, 140);
+    } else {   // 過曝的太陽光暈
+      const sun = c.createRadialGradient(150 + v * 110, 70, 0, 150 + v * 110, 70, 220); sun.addColorStop(0, 'rgba(255,255,250,.95)'); sun.addColorStop(0.25, 'rgba(255,250,245,.45)'); sun.addColorStop(1, 'rgba(255,250,245,0)');
+      c.fillStyle = sun; c.fillRect(0, 0, w, HZ);
+    }
+    // 大朵的雲：一團一團的圓，底下帶一點淡紫色的影子
+    for (let k = 0; k < 4; k++) {
+      const cx = 40 + k * 130 + r() * 60, cy = 40 + r() * 110, sz = 26 + r() * 22;
+      for (let i = 0; i < 9; i++) {
+        const x = cx + (r() - 0.5) * sz * 3.4, y = cy + (r() - 0.6) * sz * 0.9, rr = sz * (0.55 + r() * 0.6);
+        const g = c.createRadialGradient(x, y - rr * 0.3, rr * 0.1, x, y, rr);
+        if (night) { g.addColorStop(0, 'rgba(70,74,100,.9)'); g.addColorStop(1, 'rgba(40,44,70,0)'); }
+        else { g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.7, 'rgba(244,240,252,.95)'); g.addColorStop(1, 'rgba(225,218,240,0)'); }
+        c.fillStyle = g; c.beginPath(); c.arc(x, y, rr, 0, 7); c.fill();
+      }
+    }
+    // 草地：淡綠色、往遠處變白，細細的草紋
+    const gr = c.createLinearGradient(0, HZ, 0, h);
+    if (night) { gr.addColorStop(0, '#1a2430'); gr.addColorStop(1, '#0c1612'); } else { gr.addColorStop(0, '#e4f4d8'); gr.addColorStop(0.25, '#c8eab0'); gr.addColorStop(1, '#a6d88a'); }
+    c.fillStyle = gr; c.fillRect(0, HZ, w, h - HZ);
+    for (let i = 0; i < 700; i++) {
+      const y = HZ + Math.pow(r(), 0.7) * (h - HZ), x = r() * w, l = 1 + (y - HZ) / 22;
+      c.strokeStyle = night ? `rgba(40,70,60,${0.3 + r() * 0.3})` : `rgba(${120 + r() * 60 | 0},${180 + r() * 40 | 0},${100 + r() * 30 | 0},.45)`;
+      c.lineWidth = 0.6 + (y - HZ) / 140; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (r() - 0.5) * 2, y - l); c.stroke();
+    }
+    const shadow = (x, y, rw) => { c.fillStyle = night ? 'rgba(0,0,0,.35)' : 'rgba(120,150,120,.25)'; c.beginPath(); c.ellipse(x, y, rw, rw * 0.18, 0, 0, 7); c.fill(); };
+    if (v === 0) {
+      // 遠處一扇孤零零的門（白色門框、淡色的門板）
+      const x = 300, y = HZ + 34, dw = 24, dh = 54;
+      shadow(x + dw / 2 + 10, y, 30);
+      c.fillStyle = night ? '#4a4c5a' : '#f6f2ea'; c.fillRect(x - 3, y - dh - 3, dw + 6, dh + 3);
+      c.fillStyle = night ? '#2e3040' : '#e6d6c4'; c.fillRect(x, y - dh, dw, dh);
+      if (night) {   // 門開了一條縫，裡面透出暖黃色的光
+        const lg = c.createRadialGradient(x + dw - 3, y - dh / 2, 0, x + dw - 3, y - dh / 2, 60); lg.addColorStop(0, 'rgba(255,220,150,.55)'); lg.addColorStop(1, 'rgba(255,200,120,0)');
+        c.fillStyle = lg; c.fillRect(x - 60, y - dh - 60, 140, 140);
+        c.fillStyle = '#ffe6a8'; c.fillRect(x + dw - 6, y - dh, 6, dh);
+        c.fillStyle = 'rgba(255,220,150,.25)'; c.beginPath(); c.moveTo(x + dw - 6, y); c.lineTo(x + dw, y); c.lineTo(x + dw + 60, y + 60); c.lineTo(x + dw - 30, y + 60); c.fill();
+      } else { c.fillStyle = '#c8a878'; c.beginPath(); c.arc(x + dw - 5, y - dh / 2, 1.6, 0, 7); c.fill(); }
+    } else if (v === 1) {
+      // 一面獨立在草地上的泳池磁磚牆，前面是一池水
+      const x0 = 150, x1 = 330, y0 = HZ - 44, y1 = HZ + 22;
+      shadow((x0 + x1) / 2, y1 + 2, 110);
+      for (let y = y0; y < y1; y += 6) for (let x = x0; x < x1; x += 6) {
+        const l = night ? 40 + r() * 10 : 228 + r() * 20;
+        c.fillStyle = night ? `rgb(${l * 0.7},${l},${l * 1.2})` : `rgb(${l - 18},${l - 2},${Math.min(255, l + 8)})`;
+        c.fillRect(x, y, 5.2, 5.2);
+      }
+      c.fillStyle = night ? '#2a4a5a' : '#8fd4e8'; c.beginPath(); c.moveTo(x0 + 10, y1 + 6); c.lineTo(x1 - 10, y1 + 6); c.lineTo(x1 + 30, y1 + 40); c.lineTo(x0 - 30, y1 + 40); c.fill();
+      if (night) {   // 泳池自己亮著青色的光
+        const pg = c.createRadialGradient(240, y1 + 24, 0, 240, y1 + 24, 150); pg.addColorStop(0, 'rgba(120,240,255,.6)'); pg.addColorStop(1, 'rgba(80,200,230,0)');
+        c.fillStyle = pg; c.fillRect(60, y0 - 60, 360, 200);
+      } else { c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 1; for (let i = 0; i < 9; i++) { const y = y1 + 10 + i * 3.5; c.beginPath(); c.moveTo(x0 + r() * 120, y); c.lineTo(x0 + 40 + r() * 140, y); c.stroke(); } }
+      c.strokeStyle = night ? '#8a96a0' : '#e8eef2'; c.lineWidth = 2;   // 泳池的扶梯
+      for (const dx of [0, 10]) { c.beginPath(); c.moveTo(300 + dx, y1 + 18); c.lineTo(300 + dx, y1 - 6); c.quadraticCurveTo(300 + dx, y1 - 14, 306 + dx, y1 - 12); c.stroke(); }
+    } else {
+      // 一排白色的拱門走廊，旁邊一張空的塑膠椅
+      for (let i = 0; i < 6; i++) {
+        const sc = 1 - i * 0.12, x = 120 + i * 46 * sc + i * 18, y = HZ + 30 - i * 5, aw = 30 * sc, ah = 56 * sc;
+        c.fillStyle = night ? '#3a3c4c' : '#fbf8f2'; c.fillRect(x, y - ah, 5 * sc, ah); c.fillRect(x + aw, y - ah, 5 * sc, ah);
+        c.lineWidth = 5 * sc; c.strokeStyle = c.fillStyle; c.beginPath(); c.arc(x + aw / 2 + 2.5 * sc, y - ah, aw / 2, Math.PI, 0); c.stroke();
+      }
+      const cx = 390, cy = HZ + 70;
+      shadow(cx + 8, cy + 2, 22);
+      c.fillStyle = night ? '#5a5c66' : '#fcfcfa'; c.fillRect(cx - 10, cy - 34, 20, 18); c.fillRect(cx - 12, cy - 16, 24, 4);
+      c.fillRect(cx - 11, cy - 12, 2, 14); c.fillRect(cx + 9, cy - 12, 2, 14);
+    }
+    if (night && v !== 1) {   // 草地上站著一個太高、太瘦的白色人影，臉看不清楚
+      const fx = v === 0 ? 352 : 210, fy = HZ + 40;
+      c.fillStyle = 'rgba(214,214,222,.85)';
+      c.beginPath(); c.ellipse(fx, fy - 70, 4, 5.5, 0, 0, 7); c.fill();
+      c.fillRect(fx - 2.6, fy - 64, 5.2, 38); c.fillRect(fx - 2, fy - 27, 1.6, 27); c.fillRect(fx + 0.6, fy - 27, 1.6, 27);
+      c.fillRect(fx - 4.4, fy - 62, 1.4, 34); c.fillRect(fx + 3, fy - 62, 1.4, 34);
+    }
+    // 柔和過曝：靠近地平線一層白光（晚上是一層淡淡的霧）
+    const haze = c.createLinearGradient(0, HZ - 70, 0, HZ + 50);
+    const hc = night ? '40,44,70' : '255,252,250';
+    haze.addColorStop(0, `rgba(${hc},0)`); haze.addColorStop(0.55, `rgba(${hc},${night ? 0.35 : 0.55})`); haze.addColorStop(1, `rgba(${hc},0)`);
+    c.fillStyle = haze; c.fillRect(0, HZ - 70, w, 120);
+  }));
+}
+// 每一幀：照鏡頭在窗戶的哪個方向移動窗外的貼圖（看起來窗外有深度），白天晚上交叉淡入
+const _wv = new THREE.Vector3();
+function updateWinView1(k, tint, blood) {
+  const nk = clamp((k - 0.3) / 0.45, 0, 1);
+  for (const w of windows) {
+    _wv.copy(camera.position).sub(w.at);
+    const depth = Math.max(0.3, _wv.dot(w.normal)), lat = clamp(_wv.dot(w.right) / depth, -1.6, 1.6), up = clamp(_wv.y / depth, -1.6, 1.6);
+    for (const t of w.maps) t.offset.set(clamp(0.225 - lat * 0.13, 0, 0.45), clamp(0.14 - up * 0.09, 0, 0.38));
+    w.day.material.color.copy(tint);
+    w.night.material.opacity = nk; w.night.visible = nk > 0.001;
+    if (blood) w.night.material.color.setRGB(1, 0.35, 0.38); else w.night.material.color.setRGB(1, 1, 1);
   }
 }
 // 一次畫很多朵小花（只用一個 InstancedMesh，平板才跑得動）
@@ -1658,10 +1777,12 @@ function updateFurniture(t) {
   }
   if (isW3()) updateTrainFurniture(t);
   if (isW4()) updateStoreFurniture4(t);
-  // 電視自己打開時顯示雜訊（第二世界沒有電視）
+  // 第一世界的電視（第二世界沒有電視）：白天播廣告、晚上關機（設計師第十一次紙條第 5 項）；晚上自己打開時照舊是雜訊
   if (furn3d.tvcab && furn3d.tvcab.screen) {
-    const scr = furn3d.tvcab.screen.material;
-    if (G.ev.tvOn) { drawStatic(); scr.color.setRGB(1, 1, 1); } else scr.color.set(0x0a0d14);
+    const scr = furn3d.tvcab.screen.material, ad = tvAd1(t);
+    const show = G.ev.tvOn ? staticTex : ad || staticTex;
+    if (scr.map !== show) scr.map = show;
+    if (G.ev.tvOn) { drawStatic(); scr.color.setRGB(1, 1, 1); } else if (ad) scr.color.setRGB(0.92, 0.92, 0.92); else scr.color.set(0x0a0d14);
   }
   // 敲門時門在震；破關動畫時門往外打開，門外透出光
   if (frontDoorPanel) {
@@ -16754,7 +16875,13 @@ const tvShows = [];
 let adHerbImg = null;
 if (typeof Image !== 'undefined') { adHerbImg = new Image(); adHerbImg.onload = () => { if (tvShows[11]) { tvShows[11].dispose(); tvShows[11] = null; } }; adHerbImg.src = 'tex/ad-herb.webp?v=1'; }
 // 電視播的畫面：3 張風景和廣告，加上 6 張梗圖（設計師第六次紙條：「電視加入一些迷因梗圖」；圖是自己畫的，講的都是這個遊戲裡的事）
-const TV_SHOWS = 12, TV_SHOW_SECS = 9;   // 3 張原本的＋6 張梗圖＋3 張設計師第八次紙條畫的廣告
+const TV_SHOWS = 17, TV_SHOW_SECS = 9;   // 3 張原本的＋6 張梗圖＋3 張設計師第八次紙條畫的廣告＋5 張第十一次紙條要的新廣告
+// 第一世界客廳的電視只播廣告（設計師的 3 張＋新的 5 張），白天才開、晚上關機；停電、天黑了就是黑的
+const TV_ADS1 = [9, 10, 11, 12, 13, 14, 15, 16];
+function tvAd1(t) {
+  if (mode === 'title' || !G.phase || G.phase !== 'day' || !G.power) return null;
+  return tvShowTex(TV_ADS1[Math.floor(t / TV_SHOW_SECS) % TV_ADS1.length]);
+}
 function tvMemeText(c, w, top, bottom, y0 = 22, y1 = 134) {
   c.textAlign = 'center'; c.lineJoin = 'round';
   for (const [txt, y] of [[top, y0], [bottom, y1]]) {
@@ -16866,6 +16993,78 @@ function tvShowTex(k) {
       c.textAlign = 'center'; c.lineJoin = 'round'; c.font = '900 30px serif'; c.strokeStyle = '#3a2a08'; c.lineWidth = 6;
       for (const [t, y] of [['神仙', 54], ['藥草', 90]]) { c.strokeText(t, 182, y); c.fillStyle = '#f4d98a'; c.fillText(t, 182, y); }
       c.font = 'bold 15px sans-serif'; c.lineWidth = 4; c.strokeText('— 快去尋找！—', 182, 122); c.fillStyle = '#fff3c8'; c.fillText('— 快去尋找！—', 182, 122);
+    } else if (k >= 12 && k <= 16) {
+      // 設計師第十一次紙條要的 5 個新廣告：賣的都是這個遊戲裡的東西，拍得像真的商品廣告，但每一張都有一個地方不太對
+      const ad = (title, sub, x, y, col = '#f4efe6', size = 24) => {
+        c.textAlign = 'center'; c.lineJoin = 'round'; c.font = `900 ${size}px sans-serif`;
+        c.lineWidth = 5; c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeText(title, x, y); c.fillStyle = col; c.fillText(title, x, y);
+        if (sub) { let px = 11; c.font = `bold ${px}px sans-serif`; while (c.measureText(sub).width > (w - x) * 2 - 10 && px > 8) c.font = `bold ${--px}px sans-serif`; c.lineWidth = 3; c.strokeText(sub, x, y + 18); c.fillStyle = '#e8e2d6'; c.fillText(sub, x, y + 18); }
+      };
+      const fine = txt => { c.textAlign = 'left'; c.font = '8px sans-serif'; c.fillStyle = 'rgba(220,214,200,.55)'; c.fillText(txt, 6, h - 5); };
+      if (k === 12) {
+        // 長效電池：黑底上一顆打光的電池；手電筒的光照到畫面左下角，地上有一隻蒼白的手
+        const bg = c.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#16181e'); bg.addColorStop(1, '#050608'); c.fillStyle = bg; c.fillRect(0, 0, w, h);
+        const beam = c.createRadialGradient(40, 126, 0, 40, 126, 70); beam.addColorStop(0, 'rgba(255,240,200,.35)'); beam.addColorStop(1, 'rgba(255,240,200,0)'); c.fillStyle = beam; c.fillRect(0, 50, 130, 94);
+        c.fillStyle = '#d8cfc4'; c.beginPath(); c.ellipse(40, 136, 15, 8, -0.3, 0, 7); c.fill();   // 地上一隻蒼白的手，手指張開，有一根太長
+        [[-1.1, 9], [-0.6, 11], [-0.15, 12], [0.3, 24]].forEach(([a, l]) => { c.save(); c.translate(46, 131); c.rotate(a); c.beginPath(); c.ellipse(0, -l / 2, 2.2, l / 2, 0, 0, 7); c.fill(); c.restore(); });
+        const body = c.createLinearGradient(0, 46, 0, 88); body.addColorStop(0, '#3a3a40'); body.addColorStop(0.22, '#9a9aa4'); body.addColorStop(0.4, '#202024'); body.addColorStop(1, '#0c0c0e');
+        c.fillStyle = body; c.fillRect(30, 46, 104, 42);
+        const cap = c.createLinearGradient(0, 46, 0, 88); cap.addColorStop(0, '#6a4a22'); cap.addColorStop(0.25, '#e8c070'); cap.addColorStop(1, '#5a3a14');
+        c.fillStyle = cap; c.fillRect(102, 46, 32, 42); c.fillRect(134, 58, 6, 18);
+        c.fillStyle = '#c8262a'; c.font = '900 13px sans-serif'; c.textAlign = 'center'; c.fillText('12 夜', 64, 72);
+        ad('長效電池', '晚上十點以後　請確認你的手電筒', 196, 64, '#f2d27a', 22);
+        c.fillStyle = 'rgba(255,40,40,.8)'; c.beginPath(); c.arc(226, 20, 1.6, 0, 7); c.arc(232, 20, 1.6, 0, 7); c.fill();   // 右上角黑暗裡的一雙眼睛
+        fine('＊電量顯示僅供參考');
+      } else if (k === 13) {
+        // 鑄鐵平底鍋：暖色的廚房打光，鍋底有一圈一圈的凹痕
+        const bg = c.createRadialGradient(80, 70, 10, 80, 70, 170); bg.addColorStop(0, '#5a3e2a'); bg.addColorStop(1, '#140c08'); c.fillStyle = bg; c.fillRect(0, 0, w, h);
+        c.save(); c.translate(80, 78); c.rotate(0.5); c.fillStyle = '#1c1a1a'; c.fillRect(56, -6, 78, 12); c.fillStyle = '#2c2826'; c.fillRect(56, -6, 78, 3); c.restore();
+        const pan = c.createRadialGradient(64, 66, 4, 78, 76, 58); pan.addColorStop(0, '#4a4644'); pan.addColorStop(0.6, '#1e1c1c'); pan.addColorStop(1, '#0a0909');
+        c.fillStyle = pan; c.beginPath(); c.ellipse(80, 78, 62, 48, 0, 0, 7); c.fill();
+        c.strokeStyle = '#3a3634'; c.lineWidth = 3; c.stroke();
+        c.strokeStyle = 'rgba(160,150,140,.4)'; c.lineWidth = 1.2; for (const [x, y, rr] of [[64, 70, 7], [92, 88, 5], [72, 96, 4]]) { c.beginPath(); c.arc(x, y, rr, 0.4, 3.6); c.stroke(); }
+        c.fillStyle = 'rgba(110,20,16,.55)'; for (const [x, y] of [[100, 64], [104, 70], [97, 72]]) { c.beginPath(); c.arc(x, y, 1.6, 0, 7); c.fill(); }
+        ad('鑄鐵平底鍋', '煎蛋　防身　兩用', 194, 40, '#f4e2c4', 20);
+        fine('＊鍋底的凹痕不在保固範圍內');
+      } else if (k === 14) {
+        // 安心門鏈：木門開了一條縫、門鏈拉直，縫裡有一隻眼睛
+        const wood = c.createLinearGradient(0, 0, w, 0); wood.addColorStop(0, '#3a2618'); wood.addColorStop(0.5, '#5a3e28'); wood.addColorStop(1, '#2e1e12'); c.fillStyle = wood; c.fillRect(0, 0, w, h);
+        c.strokeStyle = 'rgba(20,12,6,.35)'; c.lineWidth = 1; for (let x = 4; x < 150; x += 7) { c.beginPath(); c.moveTo(x, 0); c.bezierCurveTo(x + 3, 50, x - 3, 90, x + 1, h); c.stroke(); }
+        c.fillStyle = '#050304'; c.fillRect(110, 0, 18, h);   // 門縫
+        c.fillStyle = '#e8e0d4'; c.beginPath(); c.ellipse(119, 36, 6, 4, 0, 0, 7); c.fill(); c.fillStyle = '#3a2a20'; c.beginPath(); c.arc(120, 36, 2.8, 0, 7); c.fill(); c.fillStyle = '#000'; c.beginPath(); c.arc(120, 36, 1.3, 0, 7); c.fill();
+        c.fillStyle = '#a8a8ae'; c.fillRect(86, 52, 10, 20); c.fillRect(134, 54, 10, 16);
+        c.strokeStyle = '#c8c8d0'; c.lineWidth = 2; for (let i = 0; i < 6; i++) { c.beginPath(); c.ellipse(98 + i * 7, 62, 4, i % 2 ? 1.6 : 3, 0, 0, 7); c.stroke(); }
+        c.fillStyle = 'rgba(10,8,8,.55)'; c.fillRect(146, 0, w - 146, h);
+        ad('安心門鏈', '聽到敲門聲　先不要開', 200, 66, '#f0ece4', 22);
+        fine('＊門外的人說什麼都不要回答');
+      } else if (k === 15) {
+        // 商人的扭蛋：暗紅色的燈光、玻璃罩裡一顆顆褪色的扭蛋，有一顆裡面是眼睛
+        const bg = c.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#2a0c0e'); bg.addColorStop(1, '#0a0304'); c.fillStyle = bg; c.fillRect(0, 0, w, h);
+        c.fillStyle = '#8a1c1e'; c.fillRect(36, 84, 76, 56); c.fillStyle = '#5a1012'; c.fillRect(36, 84, 76, 6);
+        c.fillStyle = '#c8b070'; c.beginPath(); c.arc(74, 112, 9, 0, 7); c.fill(); c.fillStyle = '#1a0a0a'; c.fillRect(60, 126, 28, 10);
+        const glass = c.createRadialGradient(64, 42, 4, 74, 52, 42); glass.addColorStop(0, 'rgba(255,255,255,.35)'); glass.addColorStop(1, 'rgba(160,170,180,.12)');
+        const caps = [['#9a6a6a', '#d8d0c8'], ['#6a7a9a', '#d8d0c8'], ['#8a8a5a', '#d8d0c8'], ['#5a8a7a', '#d8d0c8'], ['#7a5a8a', '#d8d0c8']];
+        for (let i = 0; i < 11; i++) {
+          const x = 52 + (i % 4) * 14 + (i > 7 ? 7 : 0), y = 72 - Math.floor(i / 4) * 13, [a, b] = caps[i % 5];
+          c.fillStyle = b; c.beginPath(); c.arc(x, y, 6.5, 0, Math.PI); c.fill(); c.fillStyle = a; c.beginPath(); c.arc(x, y, 6.5, Math.PI, 7); c.fill();
+          if (i === 6) { c.fillStyle = '#efe6dc'; c.beginPath(); c.arc(x, y, 4.6, 0, 7); c.fill(); c.fillStyle = '#5a2a1a'; c.beginPath(); c.arc(x + 1, y, 2.2, 0, 7); c.fill(); c.fillStyle = '#000'; c.beginPath(); c.arc(x + 1, y, 1, 0, 7); c.fill(); }
+        }
+        c.fillStyle = glass; c.beginPath(); c.arc(74, 56, 40, 0, 7); c.fill(); c.strokeStyle = 'rgba(220,220,230,.4)'; c.lineWidth = 1.5; c.stroke();
+        ad('今天轉到什麼？', '商人的扭蛋　每天都有新貨', 186, 62, '#f2c8a8', 19);
+        fine('＊轉出來的東西恕不退換');
+      } else {
+        // 白蠟燭：燭光照亮後面的牆，牆上的影子比蠟燭該照出來的高很多，而且是一個人
+        const bg = c.createRadialGradient(72, 70, 4, 72, 70, 140); bg.addColorStop(0, '#6a5038'); bg.addColorStop(0.5, '#241a12'); bg.addColorStop(1, '#070504'); c.fillStyle = bg; c.fillRect(0, 0, w, h);
+        c.fillStyle = 'rgba(8,5,4,.7)'; c.beginPath(); c.ellipse(108, 34, 9, 12, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(96, 44); c.lineTo(120, 44); c.lineTo(126, 144); c.lineTo(90, 144); c.fill();
+        c.fillRect(84, 48, 6, 54); c.fillRect(126, 48, 6, 58);
+        const wax = c.createLinearGradient(56, 0, 88, 0); wax.addColorStop(0, '#cfc6b6'); wax.addColorStop(0.4, '#f4efe4'); wax.addColorStop(1, '#bcb2a2'); c.fillStyle = wax; c.fillRect(58, 80, 28, 56);
+        c.fillStyle = '#f0e8da'; for (const [x, l] of [[60, 14], [70, 8], [80, 20]]) { c.beginPath(); c.ellipse(x, 82 + l / 2, 2.4, l / 2, 0, 0, 7); c.fill(); }
+        c.strokeStyle = '#2a2018'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(72, 80); c.lineTo(72, 73); c.stroke();
+        const fl = c.createRadialGradient(72, 64, 0, 72, 64, 30); fl.addColorStop(0, 'rgba(255,250,220,.95)'); fl.addColorStop(0.2, 'rgba(255,200,110,.6)'); fl.addColorStop(1, 'rgba(255,160,60,0)'); c.fillStyle = fl; c.fillRect(40, 30, 64, 64);
+        c.fillStyle = '#fff6d8'; c.beginPath(); c.ellipse(72, 66, 3.2, 7.5, 0, 0, 7); c.fill();
+        ad('停電專用白蠟燭', '燒得比夜晚還久', 190, 58, '#f6ead2', 17);
+        fine('＊點著的時候請不要回頭');
+      }
     } else {
       // 梗圖：板子的四種用法
       c.fillStyle = '#f4efe2'; c.fillRect(0, 0, w, h); c.strokeStyle = '#333'; c.lineWidth = 2; c.strokeRect(1, 1, w - 2, h - 2);
@@ -18600,7 +18799,7 @@ function furnChanged4(f, removed) {
 // 霧、窗戶、主繪圖
 // ====================================================================
 const cDayFog = new THREE.Color('#1b1720'), cNightFog = new THREE.Color('#020104'), cBloodFog = new THREE.Color('#160205');
-const cWinDay = new THREE.Color('#dcebf5'), cWinDusk = new THREE.Color('#e89a5a'), cWinNight = new THREE.Color('#0a1022'), cWinBlood = new THREE.Color('#4a0610');
+const cWinDay = new THREE.Color('#ffffff'), cWinDusk = new THREE.Color('#f2b27e'), cWinNight = new THREE.Color('#0a1022'), cWinBlood = new THREE.Color('#4a0610');
 // 第二世界：白天是淡淡的粉紫色霧，晚上深藍紫色；萬物甦醒時在紫色和綠色之間變來變去
 const cW2Day = new THREE.Color('#cdbfe0'), cW2Night = new THREE.Color('#05041a'), cAwakeA = new THREE.Color('#1c0a2c'), cAwakeB = new THREE.Color('#06221a');
 // 第三世界：白天是淡藍色的薄霧（窗外是夢核風的藍天白雲），晚上黑；紅月偏紅
@@ -18646,9 +18845,10 @@ function updateAtmosphere(dark, t) {
   tmpC.copy(cDayFog).lerp(night, k);
   scene.fog.color.copy(tmpC); scene.background.copy(tmpC);
   scene.fog.near = 10 - 8.5 * k; scene.fog.far = 45 - 32 * k;
-  const winNight = G.ev.blood && G.phase === 'night' ? cWinBlood : cWinNight;
-  if (k < 0.5) tmpC.copy(cWinDay).lerp(cWinDusk, k * 2); else tmpC.copy(cWinDusk).lerp(winNight, (k - 0.5) * 2);
-  for (const w of windows) w.material.color.copy(tmpC);
+  // 窗外：白天原本的顏色（白色＝貼圖原本的樣子），黃昏偏橘，再暗下去換成晚上的景（updateWinView1）
+  const blood = G.ev.blood && G.phase === 'night';
+  if (k < 0.5) tmpC.copy(cWinDay).lerp(cWinDusk, k * 2); else tmpC.copy(cWinDusk).lerp(blood ? cWinBlood : cWinNight, (k - 0.5) * 2);
+  updateWinView1(k, tmpC, blood);
 }
 // ====================================================================
 // 怪物圖鑑：用遊戲裡的 3D 模型即時畫在卡片上，而且會做動作
@@ -18903,6 +19103,13 @@ function init() {
   // 把現在的畫面縮成一張小照片（存檔清單用）：先畫一次再馬上複製（不用 preserveDrawingBuffer）
   const snap = (w = 192, h = 108) => { try { render(0); const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(renderer.domElement, 0, 0, w, h); return c.toDataURL('image/jpeg', 0.6); } catch (e) { return ''; } };
   window.Renderer = { render, resize, setWorld, snap, furn4: furnChanged4, tree5: setTree5, dbg: () => ({ scene, camera, THREE }), book: { ok: bookOk, show: bookShow, stats: book.stats, aim: o => { book.aim = o; } }, pax: paxStats, friends: friendStats, photos: () => ({ loaded: Object.keys(photos), total: PHOTO_TEX.length }), bake5, tvShow: tvShowTex, tvShows: TV_SHOWS, whistle: () => ({ ...whistleStat }), m5: () => Object.fromEntries(Object.entries(m5Texs).map(([k, t]) => [k, t.image && t.image.tagName === 'IMG' ? 'file' : t.image === m5Blank ? 'wait' : 'paint'])) };
+  // 自動試玩用：第一世界的窗外和客廳的電視（設計師第十一次紙條第 4、5 項）
+  window.Renderer.house1 = () => {
+    const scr = furn3d.tvcab && furn3d.tvcab.screen && furn3d.tvcab.screen.material;
+    return { wins: windows.length, views: windows.filter(w => w.day.material.map && w.night.material.map && w.day.material.map.image !== w.night.material.map.image).length,
+      night: windows.length ? windows[0].night.material.opacity : -1, offs: windows.map(w => w.maps[0].offset.x.toFixed(3)),
+      tv: !scr ? null : { ad: scr.map === staticTex ? -1 : tvShows.indexOf(scr.map), staticOn: scr.map === staticTex && scr.color.r > 0.5, dark: scr.color.r < 0.1 } };
+  };
   resize();
 }
 loadPhotos().then(init);   // 照片貼圖載入好才開始（最多等 5 秒）

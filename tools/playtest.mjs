@@ -179,6 +179,26 @@ await scenario('w1', '第一世界・簡單（電腦：主選單開新遊戲、�
   check(jz.btn === 'visible', `第一世界平板也要有跳的按鈕（${jz.btn}）`);
   await sleep(800);
   await shot('3-walk');
+  // 設計師第十一次紙條第 4、5 項：窗外是夢核的景觀（照站的位置移動，看起來有深度）；客廳的電視白天播廣告
+  const win = await page.evaluate(async () => {
+    G.t = Math.max(G.t, DAWN + 1); Object.assign(G.p, { x: 17.5, y: 3.2, z: 0, face: -Math.PI / 2, pitch: 0.05 }); G.p.flash = false;   // 天亮完了才是白天的景
+    await new Promise(r => setTimeout(r, 900));
+    const a = Renderer.house1();
+    G.p.x = 16.2; await new Promise(r => setTimeout(r, 900));
+    return { a, moved: Renderer.house1().offs[0] !== a.offs[0] };
+  });
+  check(win.a.wins === 10 && win.a.views === 10, `第一世界的 10 扇窗戶都要有窗外的景（白天、晚上各一張）（${JSON.stringify(win.a)}）`);
+  check(win.moved && win.a.night < 0.05, `白天看到的是白天的景，走動時窗外的景要跟著移動（${JSON.stringify(win)}）`);
+  await sleep(600);
+  await shot('3b-window');
+  const tvDay = await page.evaluate(async () => {
+    Object.assign(G.p, { x: 15, y: 18.6, z: 0, face: -Math.PI / 2, pitch: -0.08 });
+    await new Promise(r => setTimeout(r, 900));
+    return Renderer.house1().tv;
+  });
+  check(tvDay && tvDay.ad >= 9 && tvDay.ad <= 16, `第一世界的電視白天要播廣告（${JSON.stringify(tvDay)}）`);
+  await sleep(600);
+  await shot('3c-tv-ad');
   await skipToDusk(page);
   await page.waitForFunction(() => G.phase === 'night', null, { timeout: 30000 });
   await sleep(400);
@@ -189,6 +209,18 @@ await scenario('w1', '第一世界・簡單（電腦：主選單開新遊戲、�
   check(lay.length === 0, '天黑時版面重疊：' + lay.join('、'));
   await sleep(600);
   await shot('4-night');
+  // 晚上電視關機（黑的），窗外換成晚上的景；電視自己打開的恐怖事件照舊是雜訊
+  const tvNight = await page.evaluate(async () => {
+    await new Promise(r => setTimeout(r, 900));
+    const off = Renderer.house1();
+    G.ev.tvOn = true; await new Promise(r => setTimeout(r, 900));
+    const on = Renderer.house1().tv;
+    G.ev.tvOn = false; G.ev.tvT = 0;
+    return { off: off.tv, night: off.night, on };
+  });
+  check(tvNight.off && tvNight.off.ad === -1 && tvNight.off.dark, `第一世界的電視晚上要關機（${JSON.stringify(tvNight)}）`);
+  check(tvNight.on && tvNight.on.staticOn, `晚上電視自己打開時照舊是雜訊（${JSON.stringify(tvNight)}）`);
+  check(tvNight.night > 0.9, `晚上窗外要換成晚上的景（${JSON.stringify(tvNight)}）`);
 });
 
 await scenario('w2', '第二世界第 6 夜＋全套裝備（?world=2&night=6&kit=1）', {}, async ({ page, shot, check }) => {
@@ -1598,7 +1630,7 @@ await scenario('n8', '設計師第八次紙條：樓上也能跳、跳到板子�
     const real = Renderer.tvShow; G.n8show = [9, 10, 11];
   });
   const shows = await page.evaluate(() => ({ n: Renderer.tvShows, herb: !!(performance.getEntriesByName ? performance.getEntriesByType('resource').some(e => e.name.includes('ad-herb.webp')) : true) }));
-  check(shows.n === 12 && shows.herb, `電視的畫面要有 12 張（多了 3 張廣告），神仙藥草的圖要載入（${JSON.stringify(shows)}）`);
+  check(shows.n === 17 && shows.herb, `電視的畫面要有 17 張（第八次紙條多 3 張廣告、第十一次再 5 張），神仙藥草的圖要載入（${JSON.stringify(shows)}）`);
   await sleep(1200);
   await shot('1-tv-ads');
   // 第一世界：收回書包、蠟燭、吃東西、死掉的畫面
