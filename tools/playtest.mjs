@@ -1869,7 +1869,7 @@ await scenario('w6', '第六關「褪色遊園」（?world=6&kit=1，設計師�
   await page.evaluate(() => startPlay());
   // 圖鑑：第六關的分頁、新等級的邊框
   const bk = await page.evaluate(() => { pauseGame(); openBook('pause'); showBookPage(6); return { cards: [...document.querySelectorAll('#bookList .card h4')].map(h => h.firstChild.textContent).join(), frames: document.querySelectorAll('#bookList .gf-lord, #bookList .gf-ruler').length, tags: document.querySelectorAll('#bookGrades .gtag').length }; });
-  check(bk.cards.includes('黑化布偶') && bk.cards.includes('老師') && bk.cards.includes('實驗體 M-6') && bk.frames === 3 && bk.tags === 21, `生物圖鑑有第六關的 6 隻怪物，域主、主宰用新的邊框，等級共 21 級（${JSON.stringify(bk)}）`);
+  check(bk.cards.includes('黑化布偶') && bk.cards.includes('老師') && bk.cards.includes('實驗體 M-6') && bk.cards.includes('沸騰先生') && bk.cards.includes('人頭怪物') && bk.frames === 3 && bk.tags === 21, `生物圖鑑有第六關的 6 隻怪物（含改名後的沸騰先生、人頭怪物），域主、主宰用新的邊框，等級共 21 級（${JSON.stringify(bk)}）`);
   await sleep(2500);
   await shot('4-book6');
 });
