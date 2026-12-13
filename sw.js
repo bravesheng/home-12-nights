@@ -20,6 +20,7 @@ const ASSETS = [
   './tex/d-moss.webp', './tex/d-hair.webp', './tex/d-grass.webp', './tex/d-fur.webp', './tex/d-sclera.webp', './tex/d-slug.webp', './tex/d-corpse.webp',
   './tex/m-capred.webp', './tex/m-capk.webp', './tex/m-gills.webp', './tex/m-stem.webp', './tex/m-seeds.webp', './tex/m-petal.webp', './tex/m-rock.webp', './tex/m-lava.webp',
   // 第五世界怪物預先畫好的貼圖（render3d.js 的 m5Tex，tools/make-monster5-tex.mjs 產生）
+  './tex/pets5-icons.webp',   // 第五關寵物的圖示（tools/make-pet-icons.mjs）
   './tex/m5-cr.webp', './tex/m5-lk.webp', './tex/m5-dmCloud.webp', './tex/m5-dmFace.webp', './tex/m5-slShellfalse.webp', './tex/m5-slShelltrue.webp',
   './tex/m5-slMantle.webp', './tex/m5-slHead.webp', './tex/m5-gzSkinfalse.webp', './tex/m5-gzSkintrue.webp', './tex/m5-gzHead.webp',
   './tex/m5-gfLeaffalse.webp', './tex/m5-gfLeaftrue.webp', './tex/m5-gfFace11.webp', './tex/m5-gfFace12.webp', './tex/m5-gfFace13.webp', './tex/m5-gfFace14.webp', './tex/m5-clHead.webp',

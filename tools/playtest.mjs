@@ -2462,7 +2462,7 @@ await scenario('farm2', '設計師第十一次紙條（第 4 批）：第二世�
   check(save.old === 0 && save.oldEmpty, `舊存檔沒有種水果的資料要當成空的（${save.old} 塊）`);
 });
 
-await scenario('pets5', '設計師第十一次紙條（第 10 批）：第五關的寵物（15 種動物 6 個等級、跑著靠近會跑掉、對決點擊拔河贏和輸、「點擊」的提示、裝備／賣出／收、滿 3 隻跟換、3 合 1、能力、存檔和舊存檔）、北邊外面的賣場大樓和透明牆；第六關沒有寵物', {}, async ({ page, shot, check }) => {
+await scenario('pets5', '設計師第十一次紙條（第 10、11 批）：第五關的寵物（15 種動物 6 個等級、寫實的模型不超過上限、模型算繪的圖示、跑著靠近會跑掉、對決點擊拔河贏和輸、「點擊」的提示、裝備／賣出／收、滿 3 隻跟換、3 合 1、能力、存檔和舊存檔）、北邊外面的賣場大樓和透明牆；第六關沒有寵物', {}, async ({ page, shot, check }) => {
   await page.goto(BASE + '?world=5&pets=all', { waitUntil: 'load' });
   await page.waitForFunction(() => mode === 'play');
   await sleep(1500);
@@ -2477,6 +2477,23 @@ await scenario('pets5', '設計師第十一次紙條（第 10 批）：第五關
   check(info.ups && info.items, '每一種都要有「3 隻合成變成哪一隻」（高一級）和背包裡的物品');
   check(info.wild === 15 && info.r.n === 15 && new Set(info.r.kinds).size === 15 && info.r.builders.length === 15, `&pets=all 要看得到 15 隻、每種一個模型（${info.wild} 隻、3D ${info.r.n} 個、build 函式 ${info.r.builders.length} 個）`);
   check(info.r.rings.includes('hedgehog:a8e6cf') && info.r.rings.includes('fox:00e5ff') && info.r.rings.includes('chameleon:e040fb') && info.r.rings.includes('rabbit:ff6e40'), `光圈要是等級的顏色（${info.r.rings.slice(0, 6)}）`);
+  // 第 11 批：15 隻寫實的模型都建得出來、有自己的動作，網格數、三角形數、貼圖大小不超過上限（草原上同時 17 隻）
+  const models = await page.evaluate(() => PETS5.map(a => { try { return { k: a.k, ...Renderer.pet(a.k) }; } catch (e) { return { k: a.k, err: String(e) }; } }));
+  for (const m of models) {
+    check(!m.err, `${m.k} 的模型要建得出來（${m.err || ''}）`);
+    if (m.err) continue;
+    check(m.meshes >= 2 && m.meshes <= 16 && m.tris <= 16000 && m.tex <= 512, `${m.k} 的模型不能太重：網格最多 16 個、三角形最多 16000 個、貼圖最大 512（網格 ${m.meshes}、三角形 ${m.tris}、貼圖 ${m.tex}）`);
+    check(m.anim, `${m.k} 要有自己的動作（走路、飄、奇幻零件）`);
+    check(m.minY > -0.08 && m.minY < 0.3 && m.size.every(v => v > 0.1 && v < 2.6), `${m.k} 的腳要踩在地上、大小要合理（最低點 ${m.minY}、大小 ${m.size}）`);
+  }
+  // 動物的圖示是模型算繪的小圖（tex/pets5-icons.webp），不是表情符號
+  const icons = await page.evaluate(async () => {
+    for (let i = 0; i < 40 && !document.documentElement.classList.contains('p5img'); i++) await new Promise(r => setTimeout(r, 100));
+    const d = document.createElement('div'); d.innerHTML = petIcon5('pangolin', '2em'); document.body.appendChild(d);
+    const im = d.querySelector('.p5im'), b = d.querySelector('.p5im+b'), r = { img: document.documentElement.classList.contains('p5img'), show: getComputedStyle(im).display, bg: getComputedStyle(im).backgroundImage, pos: im.style.backgroundPosition, emoji: getComputedStyle(b).display, item: ITEMS.pet_fox.icon.includes('p5im') };
+    d.remove(); return r;
+  });
+  check(icons.img && icons.show === 'block' && icons.bg.includes('pets5-icons') && icons.pos === '0% 50%' && icons.emoji === 'none' && icons.item, `動物的圖示要用模型算繪的小圖（${JSON.stringify(icons)}）`);
   await shot('1-animals');
   await page.evaluate(() => { Object.assign(G.p, { x: W5.start.x, y: W5.start.y - 1.2, face: -Math.PI / 2, pitch: -0.25 }); });
   await sleep(700);
@@ -2683,6 +2700,13 @@ await scenario('pets5', '設計師第十一次紙條（第 10 批）：第五關
   await sleep(800);
   const w6 = await page.evaluate(() => { for (let i = 0; i < 5; i++) update5(0.05); const c = []; addTargets5(c); return { pets: !!G.pets, view: petsView5().length, r: pets5Info(), save: save5().pets, bag: bagSlots() }; });
   check(!w6.pets && w6.view === 0 && w6.r.n === 0 && !w6.r.mall && w6.save === undefined && w6.bag === 16, `第六關不能有寵物和賣場大樓（${JSON.stringify({ pets: w6.pets, n: w6.r.n, mall: w6.r.mall })}）`);
+  // ?model=pet_deer：單獨看一隻寵物的模型（跟怪物的「看模型」一樣）
+  await page.goto(BASE + '?model=pet_deer', { waitUntil: 'load' });
+  await page.waitForFunction(() => window.Renderer && document.querySelector('.model-stage'));
+  await sleep(1200);
+  const mv = await page.evaluate(() => ({ title: document.querySelector('#book h2').textContent, drawn: Renderer.book.stats.rendered, built: Renderer.book.stats.built }));
+  check(mv.title.includes('遺忘之鹿') && mv.drawn > 0 && mv.built === 1, `?model=pet_deer 要看得到遺忘之鹿的模型（${JSON.stringify(mv)}）`);
+  await shot('9-model-deer');
 });
 
 await scenario('big2', '第二大世界「生存12夜2」（設計師第八次紙條）：五個世界都解鎖才有「完」、進去的動畫、選單（存檔、開始、圖鑑四種、排行榜、朋友、玩法說明、存檔轉移、回）、存檔清單（照片、第幾關、第幾天、幾秒，繼續、刪除）', {}, async ({ page, shot, check }) => {

@@ -20697,6 +20697,14 @@ function bookModel(spec) {
   let m = book.models.get(key);
   if (m) return m;
   book.stats.built++;
+  if (spec.kind && spec.kind.startsWith('pet_') && PET5_BUILD[spec.kind.slice(4)]) {   // 第五關的寵物（?model=pet_fox）
+    const o = buildPet5(spec.kind.slice(4));
+    book.scene.add(o.g); o.g.position.set(BOOK_X, 0, BOOK_Y);
+    const bb = new THREE.Box3().setFromObject(o.body), sz = bb.getSize(new THREE.Vector3()), alt = o.fly ? 0.3 : 0;
+    m = { key, pet: o, alt, r: { g: o.g }, h: bb.max.y + alt, d: Math.max(sz.x, sz.y, sz.z) * 2.1 + 0.45, cy: (bb.min.y + bb.max.y) / 2 + alt, ds: 1 };
+    o.g.visible = false; book.models.set(key, m);
+    return m;
+  }
   if (spec.flower) {
     const f = { x: BOOK_X, y: BOOK_Y, ptype: spec.flower, grow: 1, face: Math.PI / 2, lock: 0, burn: 0, alarm: 0, shut: 0, spore: false, sees: false, watch: 0 };
     m = { key, f, r: buildFlower(f, book.scene) };
@@ -20716,6 +20724,12 @@ function bookModel(spec) {
 // 劇本：每隻怪物輪流做自己的動作（c 是這隻的週期時間）
 function bookAnimate(m, t, dt, ph) {
   const e = m.e, f = m.f;
+  if (m.pet) {   // 寵物：走一下、停一下（book.aim 的 walk 可以固定在走或不走、t 固定時間）
+    const v = book.aim || {}, tt = v.t ?? t;
+    m.pet.sp = 0.8;
+    tickPet5(m.pet, tt, v.t != null ? 0.05 : dt, { moving: v.walk ?? ((t + ph) % 8 < 4.5), alt: m.alt });
+    return;
+  }
   if (f) {
     const c = (t + ph) % 6;
     // 假玩家慢慢左右走，眼睛會跟著看；向日葵眼一半時間盯著你、一半時間看別的光；千眼菇偶爾閉眼
@@ -20791,6 +20805,7 @@ function renderBook(dt) {
     bookAnimate(m, book.t, dt, it.ph);
     for (const o of book.models.values()) o.r.g.visible = o === m;
     book.dome.scale.setScalar(m.ds); book.floor.scale.setScalar(m.ds); book.cam.far = 40 * m.ds;
+    book.dome.material.color.setScalar(m.pet ? 2.3 : 1); book.floor.material.color.set(m.pet ? 0x5c5a68 : 0x231c2e);   // 寵物：背景亮一點（黑貓才看得到）
     // 鏡頭：看著怪物的中間，慢慢左右繞
     // book.aim（看模型用，Renderer.book.aim 設定）：固定鏡頭的角度 a、仰角 el、距離 d（或照原本的距離乘 k）、看著的高度 cy、往旁邊移 x
     const v = book.aim || {}, a = v.a ?? Math.sin(book.t * 0.4 + it.ph) * 0.5, el = v.el ?? 0.16, md = (v.d ?? m.d) * (v.k ?? 1), cy = v.cy ?? m.cy, cam = book.cam;
@@ -20895,7 +20910,7 @@ function init() {
   smokePts = makePoints(0.3, THREE.NormalBlending);
   // 把現在的畫面縮成一張小照片（存檔清單用）：先畫一次再馬上複製（不用 preserveDrawingBuffer）
   const snap = (w = 192, h = 108) => { try { render(0); const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(renderer.domElement, 0, 0, w, h); return c.toDataURL('image/jpeg', 0.6); } catch (e) { return ''; } };
-  window.Renderer = { render, resize, setWorld, snap, furn4: furnChanged4, tree5: setTree5, dbg: () => ({ scene, camera, THREE }), book: { ok: bookOk, show: bookShow, stats: book.stats, aim: o => { book.aim = o; } }, pax: paxStats, friends: friendStats, photos: () => ({ loaded: Object.keys(photos), total: PHOTO_TEX.length }), bake5, tvShow: tvShowTex, tvShows: TV_SHOWS, whistle: () => ({ ...whistleStat }), m5: () => Object.fromEntries(Object.entries(m5Texs).map(([k, t]) => [k, t.image && t.image.tagName === 'IMG' ? 'file' : t.image === m5Blank ? 'wait' : 'paint'])) };
+  window.Renderer = { render, resize, setWorld, snap, furn4: furnChanged4, tree5: setTree5, dbg: () => ({ scene, camera, THREE }), book: { ok: bookOk, show: bookShow, stats: book.stats, aim: o => { book.aim = o; } }, pax: paxStats, friends: friendStats, photos: () => ({ loaded: Object.keys(photos), total: PHOTO_TEX.length }), bake5, pet: petStats5, petSheet: petSheet5, tvShow: tvShowTex, tvShows: TV_SHOWS, whistle: () => ({ ...whistleStat }), m5: () => Object.fromEntries(Object.entries(m5Texs).map(([k, t]) => [k, t.image && t.image.tagName === 'IMG' ? 'file' : t.image === m5Blank ? 'wait' : 'paint'])) };
   // 自動試玩用：第一世界的窗外和客廳的電視（設計師第十一次紙條第 4、5 項）
   window.Renderer.house1 = () => {
     const scr = furn3d.tvcab && furn3d.tvcab.screen && furn3d.tvcab.screen.material;
@@ -21179,251 +21194,2902 @@ function buildBarrow2() {
 
 // ====================================================================
 // 第五關的寵物（設計師第十一次紙條 14～19；邏輯在 js/pets5.js）：
-// - 15 種動物的模型：這一批先用「簡單但看得出是哪一種」的模型，每種一個 build 函式（PET5_BUILD.<k>(g)，腳踩在 y=0、臉朝 +z），
-//   第 11 批做寫實的時候一隻一隻換掉這裡的函式就好；要動的零件放在 g.userData（wings 拍翅膀、glow 會一閃一閃）
+// - 15 種動物的模型（第 11 批：寫實的）：每種一個 build 函式 PET5_BUILD.<k>(g)，腳踩在 y=0、臉朝 +z；
+//   幾何、貼圖、材質每一種只做一次（p5Once），每一隻只是多幾個 Mesh；動作放在 g.userData.anim(t, s)
 // - 等級顏色的光圈（地上的圈和一圈淡淡往上的光）：普通、稀有、史詩、傳說是單色，神話在 #FF1744 和 #FFD54F 之間流動，秘密是黑白交錯
 // - 草原北邊外面的賣場大樓（只是景：很高很寬，兩邊和樓頂都融進霧裡）和走到邊緣才隱隱約約亮起來的透明牆
 // ====================================================================
-const cone5 = (g, r, h, x, y0, z, mat, seg = 8) => { const m = new THREE.Mesh(geo(`k5${r},${h},${seg}`, () => new THREE.ConeGeometry(r, h, seg)), mat); m.position.set(x, y0 + h / 2, z); m.castShadow = true; g.add(m); return m; };
-const tor5 = (g, R, r, x, y, z, mat, arc = Math.PI * 2) => { const m = new THREE.Mesh(geo(`t5${R},${r},${arc}`, () => new THREE.TorusGeometry(R, r, 6, 16, arc)), mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
-const glow5 = (color, op = 1) => ownBasic({ color, transparent: op < 1, opacity: op, depthWrite: op >= 1 });
-const eyes5 = (g, x, y, z, r = 0.018, col = '#101010') => { for (const s of [-1, 1]) sph(g, r, s * x, y, z, lm(col), 1, 1, 1, 8); };
-// 四隻腳的動物共用：身體（橢圓球）、四條腿、脖子上的頭；回傳頭那一組（耳朵、角自己加）
-function quad5(g, o) {
-  const { len = 0.5, w = 0.2, h = 0.22, leg = 0.25, legR = 0.035, col, legCol = col, neck = 0.1, headR = 0.1, headCol = col, snout = 0.08 } = o;
-  const M = typeof col === 'string' ? lm(col) : col, LM = typeof legCol === 'string' ? lm(legCol) : legCol, HM = typeof headCol === 'string' ? lm(headCol) : headCol;
-  sph(g, 0.5, 0, leg + h / 2, 0, M, w, h, len);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(g, legR, legR * 0.8, leg, sx * w * 0.32, 0, sz * len * 0.32, LM, 6);
-  if (neck > 0.12) { const n = cyl(g, headR * 0.55, headR * 0.7, neck, 0, leg + h * 0.7, len * 0.38, M, 8); n.rotation.x = 0.25; }
-  const head = new THREE.Group(); head.position.set(0, leg + h * 0.75 + neck, len * 0.45 + (neck > 0.12 ? neck * 0.25 : 0)); g.add(head);
-  sph(head, headR, 0, 0, 0, HM, 1, 0.9, 1.05);
-  if (snout) sph(head, headR * 0.55, 0, -headR * 0.2, headR * 0.8, HM, 0.8, 0.7, snout / (headR * 0.55));
-  eyes5(head, headR * 0.5, headR * 0.25, headR * 0.72, headR * 0.16);
-  return head;
+// ---------- 寵物模型共用的工具 ----------
+// 每一種動物只做一次的東西（幾何、貼圖、材質）：共用的，不設 own／ownGeo，所以 disposeGroup 拆掉一隻時不會把它丟掉
+const p5Cache = new Map();
+const p5Once = (key, make) => { let v = p5Cache.get(key); if (v === undefined) { v = make(); p5Cache.set(key, v); } return v; };
+// 畫布貼圖（最大 512×512）：paint(c, w, h)；clampEdge 是不重複
+const p5Tex = (key, w, h, paint, clampEdge = false) => p5Once('t:' + key, () => { const t = canvasTex(Math.min(w, 512), Math.min(h, 512), paint, true); if (clampEdge) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; });
+// 材質：p5Lit 吃光照貼圖的霧面（毛、皮；shade 是模型自己的明暗）、p5Shiny 會反光（玻璃、金屬、濕的皮）、p5Glow 自己發光（不吃光）
+const p5Lit = (key, opts = {}, shade = 0.55) => p5Once('m:' + key, () => patchLM(new THREE.MeshLambertMaterial(opts), shade));
+const p5Shiny = (key, opts = {}, shade = 0.4) => p5Once('m:' + key, () => patchLM(new THREE.MeshPhongMaterial(opts), shade));
+const p5Glow = (key, opts = {}) => p5Once('m:' + key, () => new THREE.MeshBasicMaterial(opts));
+const _p5v = new THREE.Vector3(), _p5q = new THREE.Quaternion();
+const p5CR = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+// 沿著一條路徑掃出來的管子（身體、脖子、腿、尾巴、角）：pts 是 [[x, y, z], …]（連成平滑的曲線），
+// rs 是每個控制點的半徑：數字，或 [左右, 上下]（斷面是橢圓；「上下」是照 o.up 那個方向，預設 +y，路徑是直上直下時用 +z）
+// o.seg 一圈幾格、o.n 沿著路徑幾段、o.capA／o.capB 頭尾收成圓頂（數字是圓頂凸出去多少倍半徑，true 是 1）、
+// o.shape(角度, 0～1 沿路徑) 回傳斷面那個方向的半徑要乘多少（角度 0 是「左右」的正向、π/2 是「上」）
+// 貼圖座標：u 繞一圈（0 和 1 在「左右」的正向接起來）、v 從頭（0）到尾（1）
+function p5Tube(pts, rs, o = {}) {
+  const seg = o.seg || 10, n = o.n || Math.max(4, (pts.length - 1) * 4), P = pts.map(p => new THREE.Vector3(p[0], p[1], p[2]));
+  const curve = new THREE.CatmullRomCurve3(P, false, 'centripetal'), R2 = rs.map(r => typeof r === 'number' ? [r, r] : r);
+  const rAt = u => { const x = u * (R2.length - 1), i = Math.min(R2.length - 2, Math.floor(x)), t = x - i, A = R2[Math.max(0, i - 1)], B = R2[i], C = R2[i + 1], D = R2[Math.min(R2.length - 1, i + 2)]; return [Math.max(0, p5CR(A[0], B[0], C[0], D[0], t)), Math.max(0, p5CR(A[1], B[1], C[1], D[1], t))]; };
+  // 每一圈：中心 c、切線 T、兩個斷面的方向 S（左右）、U（上下）；S 沿著路徑平移過去，不會扭
+  const rings = [], T0 = curve.getTangent(0).normalize(), upRef = new THREE.Vector3(...(o.up || (Math.abs(T0.y) > 0.9 ? [0, 0, 1] : [0, 1, 0])));
+  let S = new THREE.Vector3().crossVectors(upRef, T0).normalize(), Tp = T0.clone();
+  for (let i = 0; i <= n; i++) {
+    const u = i / n, c = curve.getPoint(u), T = curve.getTangent(u).normalize();
+    _p5q.setFromUnitVectors(Tp, T); S.applyQuaternion(_p5q); S.addScaledVector(T, -S.dot(T)).normalize(); Tp.copy(T);
+    const [rx, ry] = rAt(u);
+    rings.push({ c, T: T.clone(), S: S.clone(), U: new THREE.Vector3().crossVectors(T, S).normalize(), rx, ry, u, k: 1 });
+  }
+  const cap = (r, h, dir) => Array.from({ length: 4 }, (_, j) => { const a = (j + 1) / 4 * Math.PI / 2, k = j === 3 ? 0.001 : Math.cos(a); return { ...r, c: r.c.clone().addScaledVector(r.T, dir * Math.sin(a) * h * (r.rx + r.ry) / 2), k }; });
+  let all = rings;
+  if (o.capA) all = [...cap(rings[0], o.capA === true ? 1 : o.capA, -1).reverse(), ...all];
+  if (o.capB) all = [...all, ...cap(rings[n], o.capB === true ? 1 : o.capB, 1)];
+  const Rn = all.length, C1 = seg + 1, pos = new Float32Array(Rn * C1 * 3), uv = new Float32Array(Rn * C1 * 2);
+  all.forEach((r, i) => {
+    for (let j = 0; j <= seg; j++) {
+      const a = (j % seg) / seg * Math.PI * 2, m = (o.shape ? o.shape(a, r.u) : 1) * r.k, x = Math.cos(a) * r.rx * m, y = Math.sin(a) * r.ry * m, k = i * C1 + j;
+      pos[k * 3] = r.c.x + r.S.x * x + r.U.x * y; pos[k * 3 + 1] = r.c.y + r.S.y * x + r.U.y * y; pos[k * 3 + 2] = r.c.z + r.S.z * x + r.U.z * y;
+      uv[k * 2] = j / seg; uv[k * 2 + 1] = 1 - i / (Rn - 1);
+    }
+  });
+  const idx = [];
+  for (let i = 0; i < Rn - 1; i++) for (let j = 0; j < seg; j++) { const a = i * C1 + j, b = a + 1, c = a + C1, d = c + 1; idx.push(a, b, c, b, d, c); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals(); fixSeam(g, seg, Rn);
+  return g;
 }
-const PET5_BUILD = {
-  // 01 苔蘚刺蝟：圓圓的背上滿滿的刺，背上長著一塊一塊綠色的苔蘚
-  hedgehog(g) {
-    const fur = lm('#b89a78'), spike = lm('#5a4634'), moss = lm('#5f9a3e');
-    sph(g, 0.5, 0, 0.13, 0, fur, 0.3, 0.24, 0.42);
-    sph(g, 0.5, 0, 0.16, -0.03, spike, 0.32, 0.27, 0.36);
-    for (let i = 0; i < 46; i++) {
-      const a = (i * 2.399) % 6.283, v = 0.15 + ((i * 0.618) % 1) * 0.8, r = Math.sin(v * 1.5);
-      const c = cone5(g, 0.014, 0.09, Math.cos(a) * r * 0.15, 0.16 + Math.cos(v * 1.5) * 0.12, -0.03 + Math.sin(a) * r * 0.17, i % 5 === 0 ? moss : spike, 5);
-      c.rotation.set(Math.sin(a) * r * 1.1 - 0.3, 0, -Math.cos(a) * r * 1.1);
+// 捏出來的一團（頭、身體、殼）：pt(x, y, z, out) 把單位球上的點（y 是上、z 是前）變成想要的形狀（out 是 Vector3）
+// 貼圖座標：u 繞一圈（正後方是 0 和 1、正前方 0.5、+x 那一側是 0.75）、v 從頭頂（1）到底（0）
+function p5Blob(pt, segU = 24, segV = 16) {
+  const C1 = segU + 1, R = segV + 1, pos = new Float32Array(R * C1 * 3), uv = new Float32Array(R * C1 * 2), v = new THREE.Vector3();
+  for (let i = 0; i < R; i++) for (let j = 0; j <= segU; j++) {
+    const th = i / segV * Math.PI, a = -Math.PI + (j % segU) / segU * Math.PI * 2, st = Math.sin(th), k = i * C1 + j;
+    pt(st * Math.sin(a), Math.cos(th), st * Math.cos(a), v.set(0, 0, 0));
+    pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z; uv[k * 2] = j / segU; uv[k * 2 + 1] = 1 - i / segV;
+  }
+  const idx = [];
+  for (let i = 0; i < R - 1; i++) for (let j = 0; j < segU; j++) { const a = i * C1 + j, b = a + 1, c = a + C1, d = c + 1; idx.push(a, c, b, b, c, d); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals(); fixSeam(g, segU, R);
+  return g;
+}
+// 幾個幾何合成一個（一隻動物只要幾個網格）：parts 是 [幾何, Matrix4 或 null, { col: 顏色, uv: [u0, v0, u1, v1] }]，
+// col 寫進頂點顏色（材質要開 vertexColors；沒寫是白色）、uv 把這一塊的貼圖座標縮到貼圖上的那個格子裡（幾個零件共用一張貼圖）
+// 傳進來的幾何不會被改，用完也不用留著
+function p5Merge(parts) {
+  const gs = parts.map(([gm, m, o = {}]) => {
+    const c = gm.index ? gm.toNonIndexed() : gm.clone();
+    if (m) c.applyMatrix4(m);
+    if (!c.attributes.normal) c.computeVertexNormals();
+    return [c, o];
+  });
+  let n = 0; for (const [c] of gs) n += c.attributes.position.count;
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Float32Array(n * 3), cc = new THREE.Color();
+  let q = 0;
+  for (const [c, o] of gs) {
+    const N = c.attributes.position.count;
+    pos.set(c.attributes.position.array, q * 3); nor.set(c.attributes.normal.array, q * 3);
+    const r = o.uv || [0, 0, 1, 1], U = c.attributes.uv, K = c.attributes.color;
+    cc.set(o.col ?? '#ffffff');
+    for (let i = 0; i < N; i++) {
+      if (U) { uv[(q + i) * 2] = r[0] + (r[2] - r[0]) * U.getX(i); uv[(q + i) * 2 + 1] = r[1] + (r[3] - r[1]) * U.getY(i); }
+      col[(q + i) * 3] = cc.r * (K ? K.getX(i) : 1); col[(q + i) * 3 + 1] = cc.g * (K ? K.getY(i) : 1); col[(q + i) * 3 + 2] = cc.b * (K ? K.getZ(i) : 1);
     }
-    for (const [x, y, z, s] of [[0.05, 0.28, -0.05, 0.07], [-0.07, 0.26, 0.03, 0.055], [0.02, 0.27, -0.14, 0.05]]) sph(g, s, x, y, z, moss, 1, 0.5, 1, 8);
-    cone5(g, 0.05, 0.1, 0, 0.06, 0.2, fur, 8).rotation.x = Math.PI / 2;
-    sph(g, 0.016, 0, 0.11, 0.26, lm('#1a1412'), 1, 1, 1, 6);
-    eyes5(g, 0.045, 0.15, 0.17, 0.014);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) sph(g, 0.03, sx * 0.09, 0.03, sz * 0.1, fur, 1, 1, 1.3, 6);
-  },
-  // 02 泡泡青蛙：蹲著的綠青蛙，身邊飄著幾顆透明的泡泡
-  frog(g) {
-    const skin = lm('#5fae4a'), belly = lm('#d8e8a8'), bub = glow5('#c8f0ff', 0.35);
-    sph(g, 0.5, 0, 0.11, 0, skin, 0.3, 0.2, 0.34);
-    sph(g, 0.5, 0, 0.08, 0.03, belly, 0.26, 0.14, 0.3);
-    for (const s of [-1, 1]) {
-      sph(g, 0.05, s * 0.07, 0.22, 0.1, skin, 1, 1, 1, 8); sph(g, 0.026, s * 0.075, 0.235, 0.135, lm('#141410'), 1, 1, 1, 8);
-      sph(g, 0.09, s * 0.15, 0.07, -0.08, skin, 0.7, 0.7, 1.3, 8);                         // 後腿
-      box(g, s * 0.15 - 0.05, s * 0.15 + 0.05, 0, 0.02, -0.06, 0.12, skin);                // 腳掌
-      cyl(g, 0.02, 0.02, 0.09, s * 0.1, 0, 0.14, skin, 6);
+    q += N; c.dispose();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+// 放一個網格（幾何和材質是 p5Once 裡共用的）；回傳 Mesh
+function p5Mesh(parent, gm, mat, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(gm, mat); m.position.set(x, y, z); parent.add(m); return m; }
+// 放一個空的關節（腿、尾巴、耳朵繞著它轉）
+function p5Joint(parent, x = 0, y = 0, z = 0) { const j = new THREE.Group(); j.position.set(x, y, z); parent.add(j); return j; }
+// 畫毛：在畫布上一筆一筆短短的毛（底色先自己塗好）。n 幾筆、len 長度（像素）、dir 方向（弧度，0 是往右、π/2 是往下）、
+// spread 方向亂多少、cols 是幾種顏色（隨機挑）、seed 亂數種子。上下左右會接起來（可以重複貼）
+function p5Fur(c, w, h, o) {
+  const { n = 3000, len = 10, dir = Math.PI / 2, spread = 0.5, cols = ['#000'], alpha = 0.5, lw = 1, seed = 1 } = o;
+  let s = seed * 9301 + 49297; const rnd = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
+  c.lineCap = 'round';
+  for (let i = 0; i < n; i++) {
+    const x = rnd() * w, y = rnd() * h, a = dir + (rnd() - 0.5) * 2 * spread, l = len * (0.5 + rnd()), dx = Math.cos(a) * l, dy = Math.sin(a) * l;
+    c.strokeStyle = cols[(rnd() * cols.length) | 0]; c.globalAlpha = alpha * (0.5 + rnd() * 0.5); c.lineWidth = lw * (0.6 + rnd() * 0.8);
+    for (const ox of [0, -w, w]) for (const oy of [0, -h, h]) {
+      if (x + ox + Math.max(0, dx) < 0 || x + ox + Math.min(0, dx) > w || y + oy + Math.max(0, dy) < 0 || y + oy + Math.min(0, dy) > h) continue;
+      c.beginPath(); c.moveTo(x + ox, y + oy); c.lineTo(x + ox + dx, y + oy + dy); c.stroke();
     }
-    const bs = [];
-    for (const [x, y, z, r] of [[0.22, 0.38, 0.05, 0.07], [-0.2, 0.5, -0.05, 0.05], [0.05, 0.62, 0.12, 0.085], [-0.1, 0.34, 0.2, 0.04]]) bs.push(sph(g, r, x, y, z, bub, 1, 1, 1, 10));
-    bs.forEach(b => { b.castShadow = false; });
-    g.userData.float = bs;
-  },
-  // 03 風鈴蒲公英雀：白白蓬蓬像蒲公英的小鳥，尾巴掛著金色的小風鈴
-  bird(g) {
-    const body = lm('#f4f1e6'), wing = lm('#c8c2a8'), gold = lm('#d8b040');
-    sph(g, 0.11, 0, 0.12, 0, body, 1, 0.95, 1.15);
-    sph(g, 0.075, 0, 0.22, 0.09, body);
-    cone5(g, 0.02, 0.06, 0, 0.19, 0.17, lm('#e89a2a'), 6).rotation.x = Math.PI / 2;
-    eyes5(g, 0.04, 0.24, 0.14, 0.012);
-    const ws = [];
-    for (const s of [-1, 1]) { const p = new THREE.Group(); p.position.set(s * 0.09, 0.15, 0); g.add(p); const m = sph(p, 0.1, s * 0.09, 0, -0.02, wing, 1, 0.12, 0.7, 8); ws.push([p, s]); }
-    g.userData.wings = ws;
-    for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283; const c = cyl(g, 0.003, 0.003, 0.09, Math.cos(a) * 0.035, 0.29, 0.09 + Math.sin(a) * 0.035, body, 4); c.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); sph(g, 0.014, Math.cos(a) * 0.06, 0.375, 0.09 + Math.sin(a) * 0.06, glow5('#ffffff', 0.8), 1, 1, 1, 6); }
-    for (const s of [-1, 0, 1]) { cyl(g, 0.003, 0.003, 0.08, s * 0.03, 0.02, -0.15, gold, 4); cone5(g, 0.022, 0.035, s * 0.03, -0.01, -0.15, gold, 8); }
-    box(g, -0.04, 0.04, 0.09, 0.11, -0.2, -0.08, wing);
-  },
-  // 04 燈籠尾狐：橘色的狐狸，尾巴尖是一盞會發光的燈籠
-  fox(g) {
-    const fur = '#d8742a', white = lm('#f4ece0'), dark = lm('#2a1a12');
-    const head = quad5(g, { len: 0.55, w: 0.18, h: 0.2, leg: 0.22, legR: 0.028, col: fur, legCol: '#2a1a12', headR: 0.095, snout: 0.11 });
-    for (const s of [-1, 1]) cone5(head, 0.04, 0.1, s * 0.055, 0.06, -0.02, lm(fur), 4);
-    sph(head, 0.045, 0, -0.045, 0.08, white, 0.9, 0.6, 1.4, 8); sph(head, 0.014, 0, -0.02, 0.17, dark, 1, 1, 1, 6);
-    const tail = new THREE.Group(); tail.position.set(0, 0.34, -0.26); tail.rotation.x = -0.9; g.add(tail);
-    sph(tail, 0.07, 0, 0.16, 0, lm(fur), 1, 2.6, 1, 8); sph(tail, 0.05, 0, 0.33, 0, white, 1, 1.4, 1, 8);
-    const lan = new THREE.Group(); lan.position.set(0, 0.46, 0); tail.add(lan);
-    const bulb = sph(lan, 0.06, 0, 0, 0, glow5('#ffb04a'), 1, 1.25, 1, 10); bulb.castShadow = false;
-    cyl(lan, 0.035, 0.035, 0.015, 0, 0.07, 0, dark, 8); cyl(lan, 0.035, 0.035, 0.015, 0, -0.085, 0, dark, 8);
-    for (let i = 0; i < 4; i++) cyl(lan, 0.004, 0.004, 0.15, Math.cos(i * 1.571) * 0.058, -0.075, Math.sin(i * 1.571) * 0.058, dark, 4);
-    g.userData.glow = [bulb];
-  },
-  // 05 回音蝙蝠：大耳朵、張開的翅膀
-  bat(g) {
-    const fur = lm('#3a3038'), mem = lm('#5a4652', { side: THREE.DoubleSide }), ear = lm('#7a5a66');
-    sph(g, 0.08, 0, 0.1, 0, fur, 1, 1.2, 1); sph(g, 0.065, 0, 0.21, 0.03, fur);
-    for (const s of [-1, 1]) { const e = cone5(g, 0.04, 0.13, s * 0.045, 0.24, 0.02, ear, 4); e.rotation.z = -s * 0.25; }
-    eyes5(g, 0.028, 0.22, 0.085, 0.012, '#e8c040'); sph(g, 0.014, 0, 0.195, 0.095, lm('#1a1016'), 1, 1, 1, 6);
-    const ws = [];
-    for (const s of [-1, 1]) {
-      const p = new THREE.Group(); p.position.set(s * 0.06, 0.14, 0); g.add(p);
-      const sh = new THREE.Shape(); sh.moveTo(0, 0.06); sh.lineTo(0.42, 0.14); sh.lineTo(0.36, -0.02); sh.lineTo(0.27, 0.02); sh.lineTo(0.2, -0.08); sh.lineTo(0.12, -0.02); sh.lineTo(0, -0.1); sh.closePath();
-      const m = new THREE.Mesh(geo('bat5wing', () => new THREE.ShapeGeometry(sh)), mem); m.scale.x = s; m.castShadow = true; p.add(m);
-      ws.push([p, s]);
+  }
+  c.globalAlpha = 1;
+}
+// 寫實的眼睛：濕濕的眼球（深色的虹膜、瞳孔、一點反光），放在 parent 的 (x, y, z)，r 是半徑，朝 (nx, ny, nz) 看
+// iris 是虹膜的顏色、pupil 是 'round'（圓）或 'slit'（直的細縫，貓、狐狸）或 'bar'（橫的，羊、鹿）
+function p5Eye(parent, x, y, z, r, o = {}) {
+  const { iris = '#3a2a1a', pupil = 'round', nx = Math.sign(x) || 0, ny = 0, nz = 0.4, white = '#1a1410' } = o;
+  const tex = p5Tex(`eye:${iris}:${pupil}:${white}`, 64, 64, (c, w, h) => {
+    c.fillStyle = white; c.fillRect(0, 0, w, h);
+    const g = c.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w * 0.4); g.addColorStop(0, iris); g.addColorStop(0.75, iris); g.addColorStop(1, white);
+    c.fillStyle = g; c.beginPath(); c.arc(w / 2, h / 2, w * 0.4, 0, 7); c.fill();
+    c.fillStyle = '#050505'; c.beginPath();
+    if (pupil === 'slit') c.ellipse(w / 2, h / 2, w * 0.07, w * 0.3, 0, 0, 7); else if (pupil === 'bar') c.ellipse(w / 2, h / 2, w * 0.28, w * 0.1, 0, 0, 7); else c.arc(w / 2, h / 2, w * 0.2, 0, 7);
+    c.fill();
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.beginPath(); c.arc(w * 0.62, h * 0.36, w * 0.06, 0, 7); c.fill();
+  }, true);
+  const mat = p5Shiny(`eye:${iris}:${pupil}:${white}`, { map: tex, specular: 0x888888, shininess: 90 }, 0.2);
+  // 球的貼圖正中間（u 0.5、v 0.5）朝 +z，再轉到要看的方向
+  const gm = p5Once('g:eye', () => { const g = new THREE.SphereGeometry(1, 14, 10); g.rotateY(-Math.PI / 2); const U = g.attributes.uv; for (let i = 0; i < U.count; i++) { const p = _p5v.fromBufferAttribute(g.attributes.position, i); U.setXY(i, 0.5 + p.x * 0.5, 0.5 + p.y * 0.5); } return g; });
+  const m = p5Mesh(parent, gm, mat, x, y, z); m.scale.setScalar(r);
+  m.quaternion.setFromUnitVectors(_p5v.set(0, 0, 1), new THREE.Vector3(nx, ny, nz).normalize());
+  return m;
+}
+const PET5_BUILD = {};
+// >>> PET5 模型開始
+// 01 苔蘚刺蝟：寫實的歐洲刺蝟（尖口鼻、濕黑的鼻頭、小圓耳、淺褐色的臉和肚子、短腿），
+// 背上一千多根深褐色、尖端淺色的棘刺，刺之間長著六塊厚厚的綠苔蘚，苔蘚上有捲著的蕨芽、小蕨葉、小白花和發著微光的露水。
+// 網格（12 個）：身體（毛皮＋小尾巴）、棘刺、苔蘚（含蕨和花）、露水、頭（含耳朵）、鼻頭、眼睛 ×2、腿 ×4
+function hgRnd(seed) { let s = seed * 9301 + 49297; return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
+// 身體的形狀（單位球 → 公尺）：後面寬、前面窄，肚子比較扁；棘刺和苔蘚都照這個面長
+function hgBodyPt(x, y, z, out) {
+  const w = 1 - 0.14 * z;
+  return out.set(x * 0.096 * w, 0.092 + (y > 0 ? y * 0.072 * (1 - 0.25 * Math.max(0, z)) : y * 0.062), -0.045 + z * 0.132);
+}
+function hgNormal(x, y, z, out) { return out.set(x / 0.096, y / 0.07, z / 0.132).normalize(); }
+// p5Blob 加上每個頂點的顏色（colFn(x, y, z, c) 填 THREE.Color）
+function hgBlob(pt, colFn, su, sv) {
+  const cols = [], c = new THREE.Color();
+  const gm = p5Blob((x, y, z, o) => { pt(x, y, z, o); colFn(x, y, z, c); cols.push(c.r, c.g, c.b); }, su, sv);
+  gm.setAttribute('color', new THREE.BufferAttribute(new Float32Array(cols), 3));
+  return gm;
+}
+// 頭（原點在脖子）：後半是圓的頭骨，往前收成尖尖、微微上翹的口鼻
+function hgHeadPt(x, y, z, out) {
+  const f = Math.max(0, z), r = lerp(1, 0.3, sstep(0.05, 0.95, f));
+  return out.set(x * 0.046 * r, y * (y > 0 ? 0.041 : 0.035) * r + f * f * 0.004, z < 0 ? z * 0.05 : f * 0.088);
+}
+// 六塊苔蘚：[身體上的方向, 張開的角度, 厚度]
+const HG_MOSS = [[[0.15, 0.95, -0.2], 0.4, 0.032], [[-0.62, 0.6, -0.5], 0.33, 0.029], [[0.66, 0.58, 0.2], 0.27, 0.027], [[-0.45, 0.74, 0.36], 0.26, 0.026], [[0.3, 0.5, -0.84], 0.3, 0.028], [[0.88, 0.28, -0.45], 0.2, 0.024]];
+// 苔蘚上的一點：k 是離中心多遠（0～1）、a 是繞到哪；貼著身體的弧度鼓起來，邊緣埋在刺裡
+function hgMossPt(i, k, a, lift, out) {
+  const [d, alpha, hmax] = HG_MOSS[i], D = _hgA.set(d[0], d[1], d[2]).normalize();
+  const A = _hgB.set(0, 0, 1).cross(D).normalize(), B = _hgC.crossVectors(D, A);
+  const edge = 0.72 + 0.56 * fbm3(Math.cos(a) * 1.4 + i * 7.3, Math.sin(a) * 1.4, i * 3.1, 2), ang = alpha * k * edge;
+  const ca = Math.cos(ang), sa = Math.sin(ang), cx = Math.cos(a) * sa, sx = Math.sin(a) * sa;
+  const ux = D.x * ca + A.x * cx + B.x * sx, uy = D.y * ca + A.y * cx + B.y * sx, uz = D.z * ca + A.z * cx + B.z * sx;
+  const h = 0.005 + hmax * Math.sqrt(1 - k * k * 0.93) * (0.72 + 0.56 * fbm3(ux * 8 + i * 5, uy * 8, uz * 8, 2)) + lift;
+  hgBodyPt(ux, uy, uz, out);
+  return out.addScaledVector(hgNormal(ux, uy, uz, _hgN), h);
+}
+const _hgA = new THREE.Vector3(), _hgB = new THREE.Vector3(), _hgC = new THREE.Vector3(), _hgN = new THREE.Vector3();
+function hgMossCap(i) {
+  const R = 6, S = 16, pos = [], uv = [], col = [], idx = [], p = new THREE.Vector3(), c = new THREE.Color(), c2 = new THREE.Color();
+  for (let r = 0; r <= R; r++) for (let j = 0; j <= S; j++) {
+    const k = r / R, a = (j % S) / S * Math.PI * 2;
+    hgMossPt(i, k, a, 0, p); pos.push(p.x, p.y, p.z);
+    uv.push(0.6 + Math.cos(a) * k * 0.38, 0.4 + Math.sin(a) * k * 0.38);
+    const n = fbm3(p.x * 60, p.y * 60, p.z * 60, 2);
+    c.set('#263f16').lerp(c2.set('#7ba238'), clamp((1 - k * k) * 0.75 + n * 0.5 - 0.1, 0, 1)); col.push(c.r, c.g, c.b);
+  }
+  for (let r = 0; r < R; r++) for (let j = 0; j < S; j++) { const a = r * (S + 1) + j, b = a + 1, cc = a + S + 1, d = cc + 1; idx.push(a, cc, b, b, cc, d); }
+  const gm = new THREE.BufferGeometry();
+  gm.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gm.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  gm.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); gm.setIndex(idx); gm.computeVertexNormals();
+  return gm;
+}
+// 張開的小蕨葉：一根彎彎的梗，兩邊一對一對的小葉片（從 (0,0,0) 往上長、往 +z 垂）
+function hgFrond(L) {
+  const N = 8, pos = [], s = t => [0, L * t * (1 - 0.3 * t), L * 0.55 * t * t];
+  for (let i = 0; i < N; i++) {
+    const t0 = i / N, t1 = (i + 1) / N, a = s(t0), b = s(t1), w = 0.3 * L * Math.sin(Math.PI * (t0 * 0.85 + 0.12));
+    for (const sg of [-1, 1]) pos.push(a[0], a[1], a[2], b[0], b[1], b[2], sg * w, (a[1] + b[1]) / 2 + w * 0.25, (a[2] + b[2]) / 2 + w * 0.35);
+  }
+  const gm = new THREE.BufferGeometry(); gm.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gm.computeVertexNormals();
+  return gm;
+}
+// 小白花的五片花瓣（躺在 y = 0 的平面上，微微往上翹）
+function hgPetals(r) {
+  const pos = [];
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2, p = (b, k, y) => pos.push(Math.cos(b) * r * k, y, Math.sin(b) * r * k);
+    p(a, 0.1, 0); p(a - 0.42, 0.62, r * 0.12); p(a, 1, r * 0.3); p(a, 0.1, 0); p(a, 1, r * 0.3); p(a + 0.42, 0.62, r * 0.12);
+  }
+  const gm = new THREE.BufferGeometry(); gm.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gm.computeVertexNormals();
+  return gm;
+}
+function hgParts() {
+  return p5Once('hg:parts', () => {
+    const v = new THREE.Vector3(), n = new THREE.Vector3(), c2 = new THREE.Color();
+    // ---- 身體：刺底下是深色的皮，側面往下、肚子是淺褐色的毛
+    const bodyG = hgBlob(hgBodyPt, (x, y, z, c) => {
+      const skirt = sstep(-0.42, -0.12, y) * (1 - sstep(0.5, 0.8, z) * (1 - sstep(0.3, 0.6, y)));
+      c.set('#c9ad8a').lerp(c2.set('#3a2a1e'), skirt);
+      if (y < -0.5) c.lerp(c2.set('#d8c4a4'), sstep(-0.5, -0.9, y) * 0.6);
+    }, 28, 18);
+    const tailG = p5Tube([[0, 0.07, -0.168], [0, 0.062, -0.184], [0, 0.053, -0.192]], [0.012, 0.008, 0.003], { seg: 6, n: 5, capB: true });
+    const body = p5Merge([[bodyG, null, { uv: [0, 0, 3, 2] }], [tailG, null, { col: '#8a6c50' }]]);
+    bodyG.dispose(); tailG.dispose();
+    // ---- 棘刺：三角錐，底深褐、尖端米白；往後倒一點，越靠近邊緣越短
+    const rnd = hgRnd(7), sp = [], sn = [], sc = [], dir = new THREE.Vector3(), a1 = new THREE.Vector3(), a2 = new THREE.Vector3(), q = new THREE.Vector3(), fn = new THREE.Vector3();
+    const cb = new THREE.Color('#1c130d'), cm = new THREE.Color('#553a26'), ct = new THREE.Color('#dccaa0'), tipC = new THREE.Color();
+    let made = 0;
+    while (made < 1350) {
+      const y = rnd() * 1.42 - 0.42, a = rnd() * Math.PI * 2, r = Math.sqrt(1 - y * y), x = Math.sin(a) * r, z = Math.cos(a) * r;
+      if (z > 0.55 && y < 0.42 - (z - 0.55) * 0.3) continue;        // 臉的開口
+      if (y < -0.2 && rnd() < 0.5) continue;
+      made++;
+      hgBodyPt(x, y, z, v); hgNormal(x, y, z, n);
+      dir.copy(n).add(q.set((rnd() - 0.5) * 0.5, 0.12 + (rnd() - 0.5) * 0.4, -0.5 + (rnd() - 0.5) * 0.4)).normalize();
+      const edge = sstep(-0.42, 0.05, y) * (1 - 0.35 * sstep(0.45, 0.9, z)), len = (0.022 + rnd() * 0.018) * (0.55 + 0.45 * edge), rb = 0.0042;
+      a1.set(0, 1, 0).cross(dir).normalize(); a2.crossVectors(dir, a1);
+      const tip = [v.x + dir.x * len, v.y + dir.y * len, v.z + dir.z * len], ph = rnd() * 6.28, base = [];
+      for (let i = 0; i < 3; i++) { const b = ph + i * 2.0944, cx = Math.cos(b) * rb, sx = Math.sin(b) * rb; base.push([v.x + a1.x * cx + a2.x * sx - dir.x * 0.004, v.y + a1.y * cx + a2.y * sx - dir.y * 0.004, v.z + a1.z * cx + a2.z * sx - dir.z * 0.004]); }
+      const shade = 0.75 + rnd() * 0.5, tk = rnd(); tipC.copy(ct).lerp(cm, tk < 0.55 ? 0.8 : tk * 0.3);
+      for (let i = 0; i < 3; i++) {
+        const A = base[i], B = base[(i + 1) % 3];
+        fn.set((A[0] + B[0]) / 2 - v.x, (A[1] + B[1]) / 2 - v.y, (A[2] + B[2]) / 2 - v.z).normalize().multiplyScalar(0.7).add(n).add(dir).normalize();
+        sp.push(...A, ...B, ...tip);
+        for (let k = 0; k < 3; k++) sn.push(fn.x, fn.y, fn.z);
+        const lo = made % 3 ? cb : cm;
+        sc.push(lo.r * shade, lo.g * shade, lo.b * shade, lo.r * shade, lo.g * shade, lo.b * shade, tipC.r, tipC.g, tipC.b);
+      }
     }
-    g.userData.wings = ws; g.userData.flap = 9;
-  },
-  // 06 磁石穿山甲：一片一片的鱗甲、長尾巴，尾巴尖是紅藍兩色的馬蹄形磁鐵
-  pangolin(g) {
-    const scale = lm('#8a6e4a'), skin = lm('#c8ac88'), dark = lm('#5a4630');
-    for (let i = 0; i < 9; i++) { const z = 0.22 - i * 0.06, r = 0.13 * Math.sin(0.5 + i * 0.3); const m = sph(g, r, 0, 0.14 + r * 0.25, z, i % 2 ? scale : dark, 1, 0.9, 0.55, 10); m.rotation.x = -0.3; }
-    for (let i = 0; i < 7; i++) { const r = 0.085 - i * 0.009; sph(g, r, 0, 0.07 + r * 0.3, -0.3 - i * 0.075, i % 2 ? dark : scale, 1, 0.7, 0.75, 8); }
-    sph(g, 0.06, 0, 0.12, 0.3, skin, 0.9, 0.85, 1.5, 8); cone5(g, 0.03, 0.09, 0, 0.065, 0.36, skin, 6).rotation.x = Math.PI / 2;
-    eyes5(g, 0.04, 0.14, 0.33, 0.011);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(g, 0.03, 0.035, 0.1, sx * 0.09, 0, sz * 0.13 + 0.02, skin, 6);
-    const mg = new THREE.Group(); mg.position.set(0, 0.11, -0.86); mg.rotation.x = Math.PI / 2; g.add(mg);
-    tor5(mg, 0.06, 0.02, 0, 0, 0, lm('#c8ccd0'), Math.PI).rotation.z = Math.PI;
-    box(mg, -0.08, -0.04, 0, 0.07, -0.02, 0.02, lm('#d83a34')); box(mg, 0.04, 0.08, 0, 0.07, -0.02, 0.02, lm('#3a6ad8'));
-  },
-  // 07 鏡面變色龍：像鏡子一樣反光的變色龍，捲捲的尾巴、凸出來的眼睛、頭上的盔
-  chameleon(g) {
-    const mir = patchLM(new THREE.MeshPhongMaterial({ color: 0xb8e8dc, specular: 0xffffff, shininess: 140, emissive: 0x2a4a48 })); mir.userData.own = true;
-    const pur = lm('#b070d8');
-    sph(g, 0.5, 0, 0.19, 0, mir, 0.17, 0.2, 0.42);
-    for (let i = 0; i < 7; i++) cone5(g, 0.02, 0.045, 0, 0.27, 0.14 - i * 0.05, pur, 4);
-    sph(g, 0.085, 0, 0.23, 0.24, mir, 0.9, 1, 1.2); cone5(g, 0.06, 0.12, 0, 0.26, 0.2, mir, 5).rotation.x = -0.5;
-    for (const s of [-1, 1]) { sph(g, 0.038, s * 0.07, 0.25, 0.27, pur, 1, 1, 1, 8); sph(g, 0.014, s * 0.1, 0.25, 0.285, lm('#101010'), 1, 1, 1, 6); }
-    tor5(g, 0.075, 0.025, 0, 0.14, -0.26, mir).rotation.y = Math.PI / 2;
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const l = cyl(g, 0.018, 0.018, 0.14, sx * 0.1, 0, sz * 0.12, mir, 5); l.rotation.z = sx * 0.5; }
-    g.userData.tint = mir;
-  },
-  // 08 浮空水母豚：半透明的小海豚，肚子底下垂著水母的觸手，身體裡有星光
-  jellyfin(g) {
-    const body = patchLM(new THREE.MeshPhongMaterial({ color: 0x9ad8f4, specular: 0xffffff, shininess: 90, transparent: true, opacity: 0.62, emissive: 0x284a6a })); body.userData.own = true;
-    const pink = glow5('#f4a8e0', 0.55), star = glow5('#ffffff');
-    sph(g, 0.5, 0, 0.3, 0, body, 0.26, 0.26, 0.6);
-    sph(g, 0.07, 0, 0.27, 0.32, body, 0.8, 0.6, 1.8, 8);
-    cone5(g, 0.06, 0.14, 0, 0.4, -0.02, body, 4).rotation.x = -0.5;
-    const tl = new THREE.Group(); tl.position.set(0, 0.3, -0.3); g.add(tl);
-    for (const s of [-1, 1]) { const f = sph(tl, 0.1, s * 0.08, 0, -0.07, body, 1, 0.15, 0.6, 8); f.rotation.y = s * 0.6; }
-    for (const s of [-1, 1]) { const f = sph(g, 0.09, s * 0.15, 0.22, 0.1, body, 1, 0.15, 0.5, 8); f.rotation.z = s * 0.6; }
-    eyes5(g, 0.085, 0.32, 0.22, 0.016);
-    sph(g, 0.5, 0, 0.19, 0, pink, 0.24, 0.08, 0.4).castShadow = false;
-    const ts = [];
-    for (let i = 0; i < 7; i++) { const a = i / 7 * 6.283, c = cyl(g, 0.007, 0.003, 0.22 + (i % 3) * 0.06, Math.cos(a) * 0.07, -0.08 - (i % 3) * 0.03, Math.sin(a) * 0.12, pink, 4); c.castShadow = false; ts.push(c); }
-    for (let i = 0; i < 8; i++) sph(g, 0.012, Math.sin(i * 2.4) * 0.07, 0.28 + Math.cos(i * 1.7) * 0.06, Math.cos(i * 2.4) * 0.2, star, 1, 1, 1, 5).castShadow = false;
-    g.userData.sway = ts; g.userData.tail = tl;
-  },
-  // 09 雲朵羊駝：長脖子，身上的毛像一朵蓬蓬的積雨雲
-  alpaca(g) {
-    const wool = lm('#f6f4f0'), skin = '#d8c8b0';
-    const head = quad5(g, { len: 0.55, w: 0.26, h: 0.28, leg: 0.42, legR: 0.035, col: skin, neck: 0.36, headR: 0.085, snout: 0.07 });
-    for (const [x, y, z, r] of [[0, 0.6, 0, 0.2], [0.1, 0.66, 0.12, 0.14], [-0.1, 0.66, -0.1, 0.15], [0.08, 0.62, -0.18, 0.14], [-0.09, 0.6, 0.16, 0.13], [0, 0.72, 0.02, 0.14], [0, 0.56, -0.26, 0.12], [0, 0.8, 0.24, 0.09], [0, 0.94, 0.3, 0.08]]) sph(g, r, x, y, z, wool, 1, 1, 1, 10);
-    sph(head, 0.07, 0, 0.07, -0.02, wool, 1, 0.8, 1, 8);
-    for (const s of [-1, 1]) cone5(head, 0.022, 0.08, s * 0.05, 0.06, -0.03, lm(skin), 4);
-    for (const [x, z] of [[0.12, -0.34], [-0.1, -0.5]]) { const p = sph(g, 0.09, x, 0.006, z, glow5('#a8d8f4', 0.45), 1, 0.05, 1, 10); p.castShadow = false; }   // 走過的地方留下小水窪
-  },
-  // 10 鐘錶發條兔：耳朵和背上帶著黃銅齒輪的兔子，背上插著一把發條鑰匙
-  rabbit(g) {
-    const fur = lm('#e8dcc8'), brass = patchLM(new THREE.MeshPhongMaterial({ color: 0xc89a3a, specular: 0xfff0b0, shininess: 80 })); brass.userData.own = true;
-    sph(g, 0.5, 0, 0.17, -0.02, fur, 0.24, 0.26, 0.36);
-    sph(g, 0.09, 0, 0.33, 0.14, fur, 1, 0.95, 1.05);
-    eyes5(g, 0.05, 0.35, 0.2, 0.016); sph(g, 0.014, 0, 0.32, 0.23, lm('#d87a8a'), 1, 1, 1, 6);
-    for (const s of [-1, 1]) { const e = sph(g, 0.035, s * 0.04, 0.53, 0.1, fur, 1, 3.6, 0.5, 8); e.rotation.z = -s * 0.12; tor5(g, 0.035, 0.012, s * 0.045, 0.42, 0.1, brass).rotation.y = Math.PI / 2; }
-    for (const s of [-1, 1]) { sph(g, 0.07, s * 0.1, 0.07, -0.08, fur, 0.7, 0.9, 1.5, 8); cyl(g, 0.022, 0.022, 0.1, s * 0.06, 0, 0.12, fur, 6); }
-    sph(g, 0.045, 0, 0.14, -0.2, lm('#ffffff'), 1, 1, 1, 8);
-    const gear = (x, y, z, R, ry) => { const gg = new THREE.Group(); gg.position.set(x, y, z); gg.rotation.y = ry; g.add(gg); tor5(gg, R, R * 0.28, 0, 0, 0, brass); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; box(gg, Math.cos(a) * R * 1.3 - 0.008, Math.cos(a) * R * 1.3 + 0.008, Math.sin(a) * R * 1.3 - 0.008, Math.sin(a) * R * 1.3 + 0.008, -0.008, 0.008, brass, false); } return gg; };
-    const g1 = gear(0.125, 0.2, -0.02, 0.05, Math.PI / 2), g2 = gear(-0.125, 0.16, -0.06, 0.038, Math.PI / 2);
-    const key = new THREE.Group(); key.position.set(0, 0.3, -0.1); g.add(key);
-    cyl(key, 0.008, 0.008, 0.1, 0, 0, 0, brass, 6); for (const s of [-1, 1]) tor5(key, 0.028, 0.008, s * 0.03, 0.12, 0, brass);
-    g.userData.spin = [[g1, 'z', 2], [g2, 'z', -2.6], [key, 'y', 3]];
-  },
-  // 11 摺紙千鶴鹿：用發光的白紙摺出來的小鹿，一塊一塊的摺面、摺痕是金邊，角像紙鶴的翅膀
-  crane(g) {
-    const paper = patchLM(new THREE.MeshLambertMaterial({ color: 0xf8f4ea, flatShading: true, emissive: 0x4a4638 })); paper.userData.own = true;
-    const gold = glow5('#e8c050');
-    const oc = (r, x, y, z, sx, sy, sz) => { const m = octa(g, r, x, y, z, paper); m.scale.set(sx, sy, sz); m.castShadow = true; return m; };
-    oc(0.2, 0, 0.5, 0, 0.6, 0.6, 1.5);
-    oc(0.12, 0, 0.68, 0.26, 0.5, 1.4, 0.6).rotation.x = 0.5;
-    oc(0.09, 0, 0.84, 0.36, 0.7, 0.7, 1.5);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) cone5(g, 0.03, 0.42, sx * 0.07, 0, sz * 0.2, paper, 3).rotation.z = Math.PI;
-    for (const s of [-1, 1]) {
-      const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(0.2, 0.22); sh.lineTo(0.08, 0.2); sh.lineTo(0.12, 0.34); sh.lineTo(0, 0.2); sh.closePath();
-      const m = new THREE.Mesh(geo('crane5horn', () => new THREE.ShapeGeometry(sh)), lm('#f8f4ea', { side: THREE.DoubleSide })); m.position.set(s * 0.03, 0.9, 0.32); m.scale.x = s; m.rotation.y = s * 0.5; g.add(m);
-      box(g, s * 0.03 - 0.004, s * 0.03 + 0.004, 0.9, 1.1, 0.316, 0.324, gold, false);
+    const spines = new THREE.BufferGeometry();
+    spines.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); spines.setAttribute('normal', new THREE.Float32BufferAttribute(sn, 3)); spines.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3));
+    // ---- 苔蘚、蕨芽、蕨葉、小白花
+    const WH = [0.04, 0.9, 0.1, 0.96], mp = [], up = new THREE.Vector3(0, 1, 0), qt = new THREE.Quaternion(), q2 = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+    for (let i = 0; i < HG_MOSS.length; i++) mp.push([hgMossCap(i), null, { uv: [0.2, 0, 1, 0.8] }]);
+    // 長在第 i 塊苔蘚上（k、a 是苔蘚上的位置）、繞自己轉 ry、往外歪 tilt
+    const at = (i, k, a, ry, tilt = 0) => {
+      hgMossPt(i, k, a, -0.003, v); hgMossPt(i, 0, 0, 0, n); const d = HG_MOSS[i][0]; n.set(d[0], d[1] + 0.5, d[2]).normalize();
+      qt.setFromUnitVectors(up, n).multiply(q2.setFromEuler(new THREE.Euler(tilt, ry, 0, 'YXZ')));
+      return new THREE.Matrix4().compose(v.clone(), qt.clone(), one);
+    };
+    // 蕨芽（捲起來的嫩芽）：一根細梗，頂端捲成螺旋
+    const curl = (h, R) => { const pts = [[0, 0, 0], [0, h * 0.5, -R * 0.2], [0, h, 0]]; for (let j = 1; j <= 7; j++) { const b = j * 0.95, rr = R * (1 - j / 9); pts.push([0, h - R + Math.cos(b) * rr + (R - rr) * 0.3, R + Math.sin(b) * rr]); } return p5Tube(pts, [0.0026, 0.0024, 0.0023, 0.0023, 0.0022, 0.0021, 0.002, 0.002, 0.0019, 0.0022], { seg: 5, n: 22, capB: true }); };
+    const curlA = curl(0.034, 0.011), curlB = curl(0.024, 0.008), frA = hgFrond(0.05), frB = hgFrond(0.036);
+    mp.push([curlA, at(0, 0.25, 0.6, 0.4), { col: '#9fce4e', uv: WH }], [curlB, at(0, 0.35, 1.9, 2.2, 0.2), { col: '#b4d860', uv: WH }], [curlB, at(1, 0.3, 4.0, 4.0, 0.15), { col: '#9fce4e', uv: WH }], [curlA, at(4, 0.2, 2.0, 3.3, 0.1), { col: '#a8d455', uv: WH }]);
+    for (const [i, k, a, ry, tl, gmF] of [[0, 0.3, 3.6, 2.8, 0.25, frA], [0, 0.3, 3.9, 4.3, 0.35, frB], [2, 0.2, 1.0, 1.2, 0.3, frA], [2, 0.25, 1.3, 5.6, 0.4, frB], [3, 0.2, 2, 0.2, 0.3, frB], [4, 0.4, 5, 3.0, 0.3, frA], [1, 0.5, 1.0, 5.0, 0.4, frB]]) mp.push([gmF, at(i, k, a, ry, tl), { col: '#5f9e30', uv: WH }]);
+    const petals = hgPetals(0.0125), stem = new THREE.CylinderGeometry(0.0011, 0.0013, 1, 4, 1, true).translate(0, 0.5, 0), core = new THREE.OctahedronGeometry(0.0034);
+    for (const [i, k, a, h] of [[1, 0.2, 0.5, 0.03], [1, 0.45, 2.6, 0.022], [3, 0.3, 4.4, 0.028], [5, 0.2, 1.0, 0.024], [2, 0.5, 3.6, 0.02], [0, 0.6, 5.2, 0.026], [4, 0.45, 0.4, 0.02]]) {
+      const M = at(i, k, a, a * 3, 0.12);
+      mp.push([stem, M.clone().multiply(mat4(0, 0, 0, 0, 0, 0, 1, h, 1)), { col: '#7fae48', uv: WH }], [petals, M.clone().multiply(mat4(0, h, 0)), { col: '#f6f4ea', uv: WH }], [core, M.clone().multiply(mat4(0, h + 0.002, 0)), { col: '#f0c838', uv: WH }]);
     }
-    box(g, -0.004, 0.004, 0.61, 0.62, -0.3, 0.3, gold, false);
-    for (const s of [-1, 1]) box(g, s * 0.12 - 0.003, s * 0.12 + 0.003, 0.495, 0.505, -0.02, 0.02, gold, false);
-    oc(0.05, 0, 0.52, -0.3, 0.5, 0.5, 1.6);
-    eyes5(g, 0.04, 0.86, 0.42, 0.012, '#2a2418');
-  },
-  // 12 霓虹幻影貓：優雅的黑貓，三條發光的霓虹尾巴
-  cat(g) {
-    const fur = '#16141c';
-    const head = quad5(g, { len: 0.5, w: 0.15, h: 0.17, leg: 0.24, legR: 0.022, col: fur, headR: 0.085, snout: 0.03 });
-    for (const s of [-1, 1]) { cone5(head, 0.035, 0.08, s * 0.05, 0.05, -0.01, lm(fur), 4); sph(head, 0.02, s * 0.04, 0.02, 0.07, glow5('#4af0ff'), 1, 0.7, 0.5, 8).castShadow = false; }
-    const tails = [];
-    ['#ff3ad0', '#3af0ff', '#f8f03a'].forEach((c, i) => {
-      const t = new THREE.Group(); t.position.set((i - 1) * 0.03, 0.36, -0.24); t.rotation.set(-0.7, 0, (i - 1) * 0.45); g.add(t);
-      const m = glow5(c);
-      for (let j = 0; j < 7; j++) sph(t, 0.024 - j * 0.0015, 0, j * 0.06, Math.sin(j * 0.55) * 0.05, m, 1, 1.5, 1, 6).castShadow = false;
-      tails.push(t);
-    });
-    g.userData.tails = tails;
-  },
-  // 13 琉璃沙漏龜：背甲是一座透明的沙漏，裡面的金沙會發光
-  turtle(g) {
-    const skin = lm('#6a8a5a'), rim = lm('#8a6a3a');
-    const glass = patchLM(new THREE.MeshPhongMaterial({ color: 0xcfeaf4, specular: 0xffffff, shininess: 120, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide })); glass.userData.own = true;
-    const sand = glow5('#ffd24a');
-    sph(g, 0.5, 0, 0.1, 0, skin, 0.42, 0.14, 0.52);
-    cyl(g, 0.2, 0.22, 0.03, 0, 0.15, 0, rim, 14);
-    sph(g, 0.07, 0, 0.14, 0.3, skin, 0.9, 0.85, 1.2, 8); eyes5(g, 0.04, 0.16, 0.35, 0.012);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) sph(g, 0.06, sx * 0.2, 0.04, sz * 0.17, skin, 1.2, 0.6, 0.9, 8);
-    cone5(g, 0.02, 0.08, 0, 0.07, -0.3, skin, 5).rotation.x = -Math.PI / 2;
-    const top = cone5(g, 0.15, 0.2, 0, 0.36, 0, glass, 14); top.rotation.x = Math.PI; top.castShadow = false;   // 上半（尖朝下）
-    cone5(g, 0.15, 0.2, 0, 0.18, 0, glass, 14).castShadow = false;                                              // 下半（尖朝上）
-    cyl(g, 0.16, 0.16, 0.015, 0, 0.555, 0, rim, 14);
-    for (let i = 0; i < 3; i++) cyl(g, 0.008, 0.008, 0.39, Math.cos(i * 2.094) * 0.15, 0.17, Math.sin(i * 2.094) * 0.15, rim, 5);
-    const s1 = cone5(g, 0.1, 0.09, 0, 0.43, 0, sand, 12); s1.rotation.x = Math.PI; s1.castShadow = false;
-    const s2 = cone5(g, 0.11, 0.07, 0, 0.18, 0, sand, 12); s2.castShadow = false;
-    const st = cyl(g, 0.006, 0.006, 0.2, 0, 0.22, 0, sand, 4); st.castShadow = false;
-    g.userData.glow = [s1, s2, st];
-  },
-  // 14 遺忘之鹿：白色的鹿，角上纏著發光的藤蔓，腳邊飄著淡淡的霧
-  deer(g) {
-    const fur = '#f2f0ee', vine = glow5('#7af0a0'), shard = glow5('#bfe0ff', 0.8), mist = glow5('#ffffff', 0.18);
-    const head = quad5(g, { len: 0.75, w: 0.24, h: 0.3, leg: 0.52, legR: 0.03, col: fur, neck: 0.3, headR: 0.095, snout: 0.11 });
-    for (const s of [-1, 1]) {
-      cone5(head, 0.025, 0.08, s * 0.085, 0.03, -0.03, lm(fur), 4).rotation.z = -s * 1.0;
-      const a = new THREE.Group(); a.position.set(s * 0.04, 0.08, -0.02); a.rotation.z = -s * 0.35; head.add(a);
-      cyl(a, 0.012, 0.016, 0.3, 0, 0, 0, lm('#d8d0c0'), 5);
-      for (const [y, l, r] of [[0.12, 0.14, 0.9], [0.2, 0.12, -0.8], [0.28, 0.1, 0.7]]) { const b = cyl(a, 0.008, 0.011, l, 0, y, 0, lm('#d8d0c0'), 5); b.rotation.z = r; b.position.x += Math.sin(-r) * l / 2; b.position.y += (Math.cos(r) - 1) * l / 2; }
-      for (let i = 0; i < 6; i++) sph(a, 0.016, Math.sin(i * 2.1) * 0.025, 0.04 + i * 0.05, Math.cos(i * 2.1) * 0.025, vine, 1, 1, 1, 6).castShadow = false;
-      octa(a, 0.022, s * 0.06, 0.36, 0, shard);
-    }
-    const ms = [];
-    for (let i = 0; i < 5; i++) { const m = sph(g, 0.22, Math.cos(i * 1.257) * 0.3, 0.1, Math.sin(i * 1.257) * 0.4, mist, 1, 0.4, 1, 8); m.castShadow = false; ms.push(m); }
-    g.userData.float = ms;
-  },
-  // 15 星塵織夢鯨：迷你的透明幼鯨，身體裡是黑白的星雲
-  whale(g) {
-    const body = patchLM(new THREE.MeshPhongMaterial({ color: 0xdfe8f4, specular: 0xffffff, shininess: 120, transparent: true, opacity: 0.4, depthWrite: false })); body.userData.own = true;
-    const blk = glow5('#060608'), wht = glow5('#ffffff');
-    for (let i = 0; i < 26; i++) { const a = i * 2.399, r = 0.02 + (i % 4) * 0.012; sph(g, r, Math.cos(a) * 0.1 * ((i % 5) / 5), 0.3 + Math.sin(a * 1.3) * 0.09, -0.2 + (i / 26) * 0.5, i % 2 ? blk : wht, 1, 1, 1, 6).castShadow = false; }
-    sph(g, 0.5, 0, 0.3, 0.02, body, 0.36, 0.34, 0.78).castShadow = false;
-    const tl = new THREE.Group(); tl.position.set(0, 0.3, -0.36); g.add(tl);
-    sph(tl, 0.08, 0, 0, -0.06, body, 0.8, 0.7, 1.8, 8).castShadow = false;
-    for (const s of [-1, 1]) { const f = sph(tl, 0.12, s * 0.1, 0, -0.2, body, 1, 0.12, 0.6, 8); f.rotation.y = s * 0.7; f.castShadow = false; }
-    for (const s of [-1, 1]) { const f = sph(g, 0.11, s * 0.2, 0.2, 0.14, body, 1, 0.12, 0.5, 8); f.rotation.z = s * 0.5; f.castShadow = false; }
-    eyes5(g, 0.15, 0.27, 0.27, 0.018);
-    g.userData.tail = tl; g.userData.glitch = 1;
-  },
+    const moss = p5Merge(mp);
+    for (const gm of [curlA, curlB, frA, frB, petals, stem, core]) gm.dispose();
+    for (let i = 0; i < HG_MOSS.length; i++) mp[i][0].dispose();
+    // ---- 露水：苔蘚上一顆一顆發著微光的小水珠
+    const dp = [], drop = new THREE.IcosahedronGeometry(1, 0), r2 = hgRnd(23);
+    for (let j = 0; j < 22; j++) { const i = j % HG_MOSS.length; hgMossPt(i, 0.15 + r2() * 0.7, r2() * 6.28, 0.0025, v); const s = 0.0014 + r2() * 0.0014; dp.push([drop, mat4(v.x, v.y, v.z, 0, r2() * 3, 0, s, s, s), {}]); }
+    const dew = p5Merge(dp); drop.dispose();
+    // ---- 頭和耳朵：臉是淺褐色，口鼻和眼睛周圍深一點
+    const headG = hgBlob(hgHeadPt, (x, y, z, c) => {
+      c.set('#b89c7c').lerp(c2.set('#e0cfb4'), sstep(0.1, -0.7, y) * 0.8);               // 下巴、臉頰淺
+      c.lerp(c2.set('#5e4636'), sstep(0.45, 0.98, z) * 0.85);                             // 口鼻深
+      c.lerp(c2.set('#6a5140'), (1 - sstep(0.0, 0.45, Math.hypot(Math.abs(x) - 0.6, y - 0.42, (z - 0.42) * 0.8))) * 0.7);   // 眼睛周圍
+      c.lerp(c2.set('#4a382a'), sstep(0.55, 0.95, y) * sstep(0.3, -0.5, z) * 0.6);
+    }, 22, 16);
+    const earG = hgBlob((x, y, z, o) => o.set(x * 0.017, y * 0.019 + 0.004, z * (z > 0 ? 0.003 : 0.008)), (x, y, z, c) => { c.set('#a08268').lerp(c2.set('#4e372c'), z > 0 ? sstep(0.25, 0.75, z) : 0); }, 12, 8), hp = [[headG, null, { uv: [0, 0, 2, 1.5] }]];
+    for (const s of [-1, 1]) hp.push([earG, mat4(s * 0.039, 0.03, 0.012, -0.25, s * 0.8, s * -0.35), {}]);
+    const head = p5Merge(hp); headG.dispose(); earG.dispose();
+    // ---- 腿：短短的，從髖往下，腳掌往前
+    const legG = p5Tube([[0, 0.01, -0.002], [0, -0.014, 0], [0, -0.03, 0.005], [0, -0.0345, 0.019], [0, -0.036, 0.031]], [0.015, 0.0095, [0.0082, 0.0078], [0.0095, 0.0055], [0.0065, 0.004]], { seg: 8, n: 14, capB: 0.6 });
+    const lc = new Float32Array(legG.attributes.position.count * 3), ca = new THREE.Color('#a88a6c'), cf = new THREE.Color('#5a4438');
+    for (let i = 0; i < legG.attributes.position.count; i++) { c2.copy(ca).lerp(cf, sstep(-0.012, -0.032, legG.attributes.position.getY(i))); lc[i * 3] = c2.r; lc[i * 3 + 1] = c2.g; lc[i * 3 + 2] = c2.b; }
+    legG.setAttribute('color', new THREE.BufferAttribute(lc, 3));
+    const leg = p5Merge([[legG, null, { uv: [0, 0, 1, 1] }]]); legG.dispose();
+    return { body, spines, moss, dew, head, leg, nose: new THREE.SphereGeometry(0.0072, 10, 8).scale(1, 0.85, 0.9) };
+  });
+}
+PET5_BUILD.hedgehog = function (g) {
+  const P = hgParts();
+  const furT = p5Tex('hg:fur', 256, 256, (c, w, h) => {
+    c.fillStyle = '#d9cbb6'; c.fillRect(0, 0, w, h);
+    p5Fur(c, w, h, { n: 2600, len: 13, dir: Math.PI / 2, spread: 0.5, cols: ['#fff6e4', '#b09878', '#8a7258', '#efe2cc'], alpha: 0.5, lw: 1.2, seed: 3 });
+  });
+  const mossT = p5Tex('hg:moss', 256, 256, (c, w, h) => {
+    c.fillStyle = '#cfdcae'; c.fillRect(0, 0, w, h);
+    const r = hgRnd(5), cols = ['#f4ffd2', '#93b06a', '#e2f2b0', '#6f8f4c', '#ffffff'];
+    for (let i = 0; i < 5200; i++) { c.fillStyle = cols[(r() * cols.length) | 0]; c.globalAlpha = 0.35 + r() * 0.5; c.beginPath(); c.arc(r() * w, r() * h, 0.7 + r() * 1.8, 0, 7); c.fill(); }
+    c.globalAlpha = 1; c.fillStyle = '#fff'; c.fillRect(0, 0, 44, 44);
+  });
+  const fur = p5Lit('hg:fur', { map: furT, vertexColors: true }, 0.55);
+  const root = p5Joint(g), torso = p5Joint(root, 0, 0, 0);
+  p5Mesh(torso, P.body, fur);
+  p5Mesh(torso, P.spines, p5Lit('hg:spine', { vertexColors: true }, 0.6));
+  p5Mesh(torso, P.moss, p5Lit('hg:moss', { map: mossT, vertexColors: true, side: THREE.DoubleSide }, 0.5));
+  const dewM = p5Glow('hg:dew', { color: '#d4f6ff', transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
+  p5Mesh(torso, P.dew, dewM);
+  const head = p5Joint(root, 0, 0.066, 0.062);
+  p5Mesh(head, P.head, fur);
+  const nose = p5Mesh(head, P.nose, p5Shiny('hg:nose', { color: '#120e0c', specular: 0xaaaaaa, shininess: 80 }, 0.3), 0, 0.005, 0.087);
+  for (const s of [-1, 1]) p5Eye(head, s * 0.0285, 0.017, 0.031, 0.0056, { iris: '#0c0806', white: '#070504', nx: s, ny: 0.35, nz: 0.55 });
+  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sz]) => { const j = p5Joint(root, sx * (sz > 0 ? 0.042 : 0.05), 0.04, sz > 0 ? 0.035 : -0.12); p5Mesh(j, P.leg, fur).rotation.y = -sx * 0.18; return j; });
+  g.userData.ringR = 0.3;
+  g.userData.anim = (t, s) => {
+    const w = s.walk, k = s.gait, ph = s.ph;
+    // 短腿快步：對角的腿一起動，往前擺的那隻抬起來一點
+    for (let i = 0; i < 4; i++) { const a = w + (i === 0 || i === 3 ? 0 : Math.PI); legs[i].rotation.x = Math.sin(a) * 0.75 * k; legs[i].position.y = 0.04 + Math.max(0, Math.cos(a)) * 0.007 * k; }
+    root.position.y = Math.abs(Math.sin(w)) * 0.004 * k;
+    root.rotation.z = Math.sin(w) * 0.035 * k;
+    root.rotation.y = Math.sin(w) * 0.04 * k;
+    // 呼吸
+    const br = Math.sin(t * 2.3 + ph);
+    torso.scale.set(1 + br * 0.012, 1 + br * 0.018, 1);
+    // 站著時鼻子一抽一抽地聞：頭抬起來、鼻頭快速抽動
+    const sniff = Math.pow(Math.max(0, Math.sin(t * 0.8 + ph)), 2) * (1 - k * 0.6), tw = Math.sin(t * 15 + ph);
+    head.rotation.x = -0.22 * sniff + tw * 0.045 * sniff + Math.sin(w * 2) * 0.03 * k;
+    head.rotation.y = Math.sin(t * 0.55 + ph * 2) * 0.28 * (1 - k);
+    nose.position.y = 0.005 + tw * 0.0016 * sniff; nose.scale.setScalar(1 + tw * 0.1 * sniff);
+    dewM.opacity = 0.55 + 0.4 * Math.sin(t * 2.6 + ph);
+  };
 };
+// 02 泡泡青蛙：寫實的樹蛙，蹲坐著（屁股貼地、前腳撐著、大後腿折在身體兩邊），濕亮的綠皮膚帶深色斑、肚子米白、
+// 嘴邊一條淺色的唇線、眼後一條深色的過眼線和鼓膜，凸出來的金色眼睛（橫瞳孔）。喉囊是一顆帶彩虹光澤的泡泡，一鼓一縮；
+// 身邊飄著六顆大小不同的肥皂泡，會上下飄、慢慢繞，每隔幾秒破掉再從別的地方冒出來。移動用跳的（後腿蹬直）。
+// 網格（13 個）：身體（含眼眶）、喉囊、眼睛 ×2、前腳 ×2、大腿 ×2、小腿＋腳掌 ×2、肥皂泡 ×3（每個網格兩顆）
+function fgRgb(h, o) { o[0] = 0.5 + 0.5 * Math.cos(6.2832 * h); o[1] = 0.5 + 0.5 * Math.cos(6.2832 * (h - 0.3333)); o[2] = 0.5 + 0.5 * Math.cos(6.2832 * (h - 0.6667)); return o; }
+// 泡泡的 matcap（照法線看的貼圖）：中間黑（加亮混合時是透明）、邊緣一圈彩虹、左上一塊反光；core 是中間本來的亮度（喉囊用）
+function fgBubTex(key, core, tint) {
+  return p5Tex(key, 128, 128, (c, w, h) => {
+    const im = c.createImageData(w, h), d = im.data, o = [0, 0, 0];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const dx = (x + 0.5) / w * 2 - 1, dy = (y + 0.5) / h * 2 - 1, r = Math.min(1, Math.hypot(dx, dy)), a = Math.atan2(dy, dx);
+      const rim = Math.pow(sstep(0.45, 0.98, r), 2.2), film = 0.5 + 0.5 * Math.sin(r * 9 + a * 2 + Math.sin(a * 3) * 1.2);
+      fgRgb(a / 6.2832 + r * 0.9 + film * 0.15, o);
+      let k = rim * 0.95 + (1 - rim) * film * 0.1 + core * (1 - rim);
+      const hl = Math.exp(-((dx + 0.42) ** 2 + (dy + 0.46) ** 2) * 22) * 1.3 + Math.exp(-((dx - 0.5) ** 2 + (dy - 0.42) ** 2) * 60) * 0.5 + Math.exp(-((dx + 0.2) ** 2 + (dy + 0.6) ** 2) * 90) * 0.5;
+      const i = (y * w + x) * 4, wsh = rim * 0.25 + core * (1 - rim) * 0.6;
+      for (let q = 0; q < 3; q++) d[i + q] = clamp(((o[q] * (1 - wsh) + tint[q] * wsh) * k + hl) * 255, 0, 255);
+      d[i + 3] = 255;
+    }
+    c.putImageData(im, 0, 0);
+  }, true);
+}
+// 皮膚的貼圖（512×256）：左邊 448 格是身體（橫的繞身體一圈：+x 側 → 背 → −x 側 → 肚子；直的從屁股（上）到吻端（下）），
+// 右邊 64 格是腿（上面一小段素的綠給眼眶用、中間有深色橫帶、最下面淺色給趾頭用）
+function fgSkinTex() {
+  return p5Tex('fg:skin', 512, 256, (c, w, h) => {
+    const im = c.createImageData(w, h), d = im.data, BW = 448;
+    const G1 = [104, 138, 54], G2 = [62, 98, 38], DK = [24, 46, 22], CR = [232, 226, 192], YL = [196, 204, 120];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4; let r, g, b;
+      if (x < BW) {
+        const u = x / BW, a = u * 6.2832, top = Math.sin(a), cx = Math.cos(a) * 2.2, sz = Math.sin(a) * 2.2, vy = y / h;
+        const n = fbm3(cx * 2 + 9, vy * 23, sz * 2, 3), n2 = fbm3(cx * 5, vy * 58 + 3, sz * 5, 2);
+        const k = sstep(-0.42, 0.02, top + (n - 0.5) * 0.35);                               // 0 肚子、1 背
+        const gk = n2 * 0.8 + (top > 0.8 ? 0.1 : 0);
+        r = lerp(G1[0], G2[0], gk); g = lerp(G1[1], G2[1], gk); b = lerp(G1[2], G2[2], gk);
+        const sp = sstep(0.6, 0.67, fbm3(cx * 2.6 + 4, vy * 30, sz * 2.6 + 7, 2)) * sstep(0.35, 0.7, k) * 0.85;   // 深色斑
+        r = lerp(r, DK[0], sp); g = lerp(g, DK[1], sp); b = lerp(b, DK[2], sp);
+        const m = k < 0.5 ? sstep(0, 0.5, k) : 1;                                           // 肚子 → 側面先過一段黃綠
+        const cr = lerp(CR[0], YL[0], sstep(0.3, 0.9, m)), cg = lerp(CR[1], YL[1], sstep(0.3, 0.9, m)), cb = lerp(CR[2], YL[2], sstep(0.3, 0.9, m));
+        r = lerp(cr, r, k); g = lerp(cg, g, k); b = lerp(cb, b, k);
+        const gr = 0.9 + n2 * 0.2; r *= gr; g *= gr; b *= gr;
+      } else {
+        const vy = y / h, n = fbm3(x * 0.09, y * 0.07, 3, 2), band = y > 24 && y < 216 ? sstep(0.55, 0.8, 0.5 + 0.5 * Math.sin(y * 0.16 + n * 2.5)) * 0.8 : 0;
+        r = lerp(98, 64, n); g = lerp(132, 100, n); b = lerp(52, 40, n);
+        r = lerp(r, DK[0], band); g = lerp(g, DK[1], band); b = lerp(b, DK[2], band);
+        const toe = sstep(0.86, 0.9, vy); r = lerp(r, 176, toe); g = lerp(g, 196, toe); b = lerp(b, 120, toe);
+      }
+      d[i] = clamp(r, 0, 255); d[i + 1] = clamp(g, 0, 255); d[i + 2] = clamp(b, 0, 255); d[i + 3] = 255;
+    }
+    c.putImageData(im, 0, 0);
+    // 臉上的線條：畫兩次（+x 側在 u≈0／1、−x 側在 u≈0.5）；V(v) 是直的位置（v = 0 是吻端）
+    const X = a => ((a / 6.2832 + 1) % 1) * BW, Y = v => (1 - v) * h;
+    c.lineCap = 'round';
+    for (const sd of [0, 1]) {
+      const A = a => X(sd ? Math.PI - a : a);
+      const line = (a0, v0, a1, v1, col, lw) => { let x0 = A(a0), x1 = A(a1); if (Math.abs(x0 - x1) > BW / 2) { if (x0 < x1) x0 += BW; else x1 += BW; } for (const off of [0, -BW]) { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); c.moveTo(x0 + off, Y(v0)); c.lineTo(x1 + off, Y(v1)); c.stroke(); } };
+      c.save(); c.beginPath(); c.rect(0, 0, BW, h); c.clip();
+      line(0.42, 0.1, 0.3, 0.4, 'rgba(40,30,18,.75)', 7);            // 過眼線（鼻孔 → 鼓膜後面）
+      line(-0.12, 0.02, -0.2, 0.3, 'rgba(236,236,200,.9)', 5);       // 淺色的上唇
+      line(-0.27, 0.0, -0.36, 0.3, 'rgba(20,24,12,.9)', 2.4);        // 嘴的線
+      c.fillStyle = 'rgba(96,72,40,.9)'; c.beginPath(); c.ellipse(A(0.2), Y(0.37), 9, 8, 0, 0, 7); c.fill();       // 鼓膜
+      c.strokeStyle = 'rgba(36,28,16,.9)'; c.lineWidth = 1.6; c.stroke();
+      c.fillStyle = '#0c0e08'; c.beginPath(); c.ellipse(A(1.05), Y(0.085), 3, 2.4, 0, 0, 7); c.fill();             // 鼻孔
+      c.restore();
+    }
+  });
+}
+const FG_LEG = [0.885, 0.14, 0.99, 0.88], FG_TOE = [0.9, 0.02, 0.98, 0.08], FG_LID = [0.9, 0.93, 0.98, 0.99];
+// 幾根趾頭和中間的蹼：從 H 往外張開（angs 是每根的方向，0 是 +z、正的往外側）、lens 長度、尖端有圓圓的吸盤
+function fgToes(parts, H, sx, angs, lens, r, webK) {
+  const tips = [], pos = [];
+  angs.forEach((a, i) => {
+    const dx = Math.sin(a) * sx, dz = Math.cos(a), L = lens[i];
+    parts.push([p5Tube([H, [H[0] + dx * L * 0.5, H[1] + 0.0025, H[2] + dz * L * 0.5], [H[0] + dx * L, H[1] - 0.001, H[2] + dz * L]], [r, r * 0.8, r * 1.35], { seg: 5, n: 5, capB: 0.9 }), null, { uv: FG_TOE }]);
+    tips.push([H[0] + dx * L * webK, H[1] + 0.0012, H[2] + dz * L * webK]);
+  });
+  for (let i = 0; i < tips.length - 1; i++) { const A = tips[i], B = tips[i + 1]; if (sx > 0) pos.push(...H, ...A, ...B); else pos.push(...H, ...B, ...A); }
+  const web = new THREE.BufferGeometry(); web.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); web.computeVertexNormals();
+  parts.push([web, null, { uv: FG_TOE, col: '#c8c8a0' }]);
+}
+function fgParts() {
+  return p5Once('fg:parts', () => {
+    const P = {};
+    // ---- 身體：沿著脊椎從屁股到吻端的一條管子（蹲坐：屁股低、頭抬高），肚子扁、頭是寬寬扁扁的楔形
+    const bodyG = p5Tube([[0, 0.034, -0.11], [0, 0.05, -0.075], [0, 0.069, -0.02], [0, 0.09, 0.04], [0, 0.101, 0.083], [0, 0.099, 0.112]],
+      [[0.022, 0.02], [0.047, 0.037], [0.059, 0.049], [0.053, 0.043], [0.048, 0.03], [0.031, 0.017]],
+      { seg: 22, n: 30, capA: 0.7, capB: 0.55, shape: (a, u) => { const s = Math.sin(a); return (s < 0 ? 1 - 0.16 * s * s * (1 - u * 0.5) : 1) * (1 + 0.05 * Math.pow(Math.max(0, Math.sin(a - 0.75)), 8) * sstep(0.15, 0.5, u) * (1 - sstep(0.6, 0.8, u))); } });
+    // 眼眶：頭頂兩邊鼓起來的兩團（眼球嵌在裡面）
+    const lidG = p5Blob((x, y, z, o) => o.set(x * 0.016, y * 0.0145, z * 0.02), 12, 8);
+    const bp = [[bodyG, null, { uv: [0, 0, 0.875, 1] }]];
+    for (const s of [-1, 1]) bp.push([lidG, mat4(s * 0.03, 0.119, 0.069, -0.15, s * 0.3, s * -0.35), { uv: FG_LID }]);
+    P.body = p5Merge(bp); bodyG.dispose(); lidG.dispose();
+    for (const sx of [-1, 1]) {
+      const S = sx > 0 ? 'R' : 'L';
+      // 前腳（原點在肩膀）：上臂往外往後、前臂往內往前，四根趾頭有點朝內
+      const ap = [[p5Tube([[0, 0.006, 0], [sx * 0.02, -0.028, -0.012], [sx * 0.007, -0.054, 0.018], [sx * 0.003, -0.063, 0.03]], [0.014, 0.0098, 0.0068, [0.0078, 0.0042]], { seg: 8, n: 12, capA: 0.6, capB: 0.6 }), null, { uv: FG_LEG }]];
+      fgToes(ap, [sx * 0.003, -0.0645, 0.029], sx, [-1.05, -0.45, 0.1, 0.75], [0.019, 0.025, 0.028, 0.021], 0.003, 0.45);
+      P['arm' + S] = p5Merge(ap);
+      // 大腿（原點在髖）：往前往外到膝蓋；小腿＋腳掌（原點在膝蓋）：小腿折回後面、長長的腳掌再折向前，五根長趾頭有蹼
+      P['thigh' + S] = p5Merge([[p5Tube([[0, 0, 0], [sx * 0.03, 0.013, 0.042], [sx * 0.052, 0.008, 0.08]], [[0.021, 0.02], [0.022, 0.024], [0.015, 0.014]], { seg: 10, n: 10, capA: 0.8, capB: 0.8 }), null, { uv: FG_LEG }]]);
+      const sp = [[p5Tube([[0, 0, 0], [-sx * 0.004, -0.012, -0.044], [-sx * 0.011, -0.029, -0.086]], [0.015, 0.0135, 0.0075], { seg: 8, n: 9, capA: 0.8, capB: 0.6 }), null, { uv: FG_LEG }],
+        [p5Tube([[-sx * 0.011, -0.029, -0.086], [-sx * 0.004, -0.037, -0.062], [sx * 0.004, -0.041, -0.036]], [0.0075, [0.0068, 0.0058], [0.0082, 0.0048]], { seg: 7, n: 6, capB: 0.5 }), null, { uv: FG_LEG }]];
+      fgToes(sp, [sx * 0.004, -0.0425, -0.038], sx, [-0.55, -0.15, 0.22, 0.6, 1.0], [0.022, 0.031, 0.042, 0.035, 0.024], 0.0029, 0.78);
+      P['shin' + S] = p5Merge(sp);
+    }
+    P.sac = new THREE.SphereGeometry(1, 20, 14);
+    // 肥皂泡：三個網格，每個兩顆（位置是相對那個網格的關節）
+    const sph = new THREE.SphereGeometry(1, 16, 12);
+    P.bub = [[[0.17, 0, 0.03, 0.048], [-0.13, 0.11, 0.09, 0.02]], [[-0.17, 0, -0.04, 0.034], [0.09, -0.07, 0.15, 0.015]], [[0.04, 0, -0.2, 0.026], [-0.05, 0.12, 0.16, 0.04]]]
+      .map(l => p5Merge(l.map(([x, y, z, r]) => [sph, mat4(x, y, z, 0, 0, 0, r, r, r), {}])));
+    sph.dispose();
+    return P;
+  });
+}
+PET5_BUILD.frog = function (g) {
+  const P = fgParts();
+  const skin = p5Shiny('fg:skin', { map: fgSkinTex(), specular: 0x5c6a56, shininess: 45 }, 0.5);
+  const bubM = p5Once('m:fg:bub', () => new THREE.MeshMatcapMaterial({ matcap: fgBubTex('fg:bubT', 0, [1, 1, 1]), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const sacM = p5Once('m:fg:sac', () => new THREE.MeshMatcapMaterial({ matcap: fgBubTex('fg:sacT', 0.13, [0.8, 0.95, 0.7]), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const root = p5Joint(g), body = p5Mesh(root, P.body, skin);
+  const sac = p5Mesh(root, P.sac, sacM, 0, 0.062, 0.088); sac.renderOrder = 2; sac.scale.setScalar(0.03);
+  const eyes = [-1, 1].map(s => p5Eye(root, s * 0.0375, 0.1255, 0.073, 0.0135, { iris: '#c99a2e', pupil: 'bar', white: '#3a2c10', nx: s, ny: 0.3, nz: 0.35 }));
+  const arms = [], thighs = [], shins = [];
+  for (const sx of [-1, 1]) {
+    const S = sx > 0 ? 'R' : 'L';
+    const a = p5Joint(root, sx * 0.041, 0.068, 0.05); p5Mesh(a, P['arm' + S], skin); arms.push(a);
+    const th = p5Joint(root, sx * 0.036, 0.043, -0.078); p5Mesh(th, P['thigh' + S], skin); thighs.push(th);
+    const sh = p5Joint(th, sx * 0.052, 0.008, 0.08); p5Mesh(sh, P['shin' + S], skin); shins.push(sh);
+  }
+  const bubs = P.bub.map((gm, i) => { const j = p5Joint(g, 0, 0.3 + i * 0.1, 0); const m = p5Mesh(j, gm, bubM); m.renderOrder = 3; return j; });
+  g.userData.ringR = 0.3;
+  g.userData.anim = (t, s) => {
+    const k = s.gait, ph = s.ph, hop = Math.abs(Math.sin(s.walk * 0.5)), e = Math.pow(hop, 1.3) * k, up = Math.cos(s.walk * 0.5) * Math.sign(Math.sin(s.walk * 0.5));
+    // 跳：整隻往上、起跳時頭抬高、落地時往前栽；後腿蹬直、前腳往後收
+    root.position.y = hop * 0.17 * k;
+    root.rotation.x = -0.25 * up * k - 0.08 * e;
+    for (let i = 0; i < 2; i++) {
+      thighs[i].rotation.x = 2.1 * e; shins[i].rotation.x = -2.3 * e;
+      thighs[i].rotation.y = (i ? -1 : 1) * 0.35 * e;
+      arms[i].rotation.x = 0.9 * e;
+    }
+    // 呼吸、喉囊一鼓一縮（跳的時候縮起來）
+    const br = Math.sin(t * 3.1 + ph);
+    body.scale.x = 1 + br * 0.012;
+    const croak = 0.5 + 0.5 * Math.sin(t * 2.1 + ph), puff = (0.4 + 0.6 * croak * croak * (3 - 2 * croak)) * (1 - 0.55 * k) + Math.sin(t * 23) * 0.012 * croak;
+    sac.scale.set(0.037 * puff, 0.032 * puff, 0.034 * puff);
+    sac.position.set(0, 0.07 - 0.014 * puff, 0.082 + 0.014 * puff);
+    // 眨眼：青蛙眨眼是整顆眼球縮進頭裡
+    const bc = (t * 0.23 + ph * 0.37) % 1, blink = bc > 0.95 ? Math.sin((bc - 0.95) / 0.05 * Math.PI) : 0;
+    for (let i = 0; i < 2; i++) eyes[i].position.y = 0.1255 - blink * 0.011;
+    // 肥皂泡：上下飄、慢慢繞著轉，每隔幾秒破掉、從別的地方再冒出來
+    for (let i = 0; i < 3; i++) {
+      const c = t / (6.5 + i * 1.7) + i * 0.37 + ph * 0.21, n = Math.floor(c), f = c - n, j = bubs[i];
+      const grow = sstep(0, 0.1, f), pop = f > 0.97 ? 1 + (f - 0.97) * 9 : 1, sc = f > 0.995 ? 0.001 : grow * pop;
+      j.scale.setScalar(Math.max(0.001, sc));
+      j.rotation.y = n * 2.4 + i * 2.1 + t * (0.16 + i * 0.05) * (i === 1 ? -1 : 1);
+      j.position.y = 0.26 + i * 0.09 + ((n * 0.618) % 1) * 0.08 + Math.sin(t * (0.7 + i * 0.13) + i * 2 + ph) * 0.04 + f * 0.06;
+      j.rotation.z = Math.sin(t * 0.5 + i * 1.3) * 0.12;
+    }
+  };
+};
+// 03 風鈴蒲公英雀：寫實的小雀鳥（圓胸、小頭、短喙，背和頭頂灰褐帶深色縱紋、臉頰和肚子奶白、一條深色過眼線），
+// 翅膀是一根一根的飛羽加兩層覆羽疊出來的（內翼、外翼各一個關節，往上收、往下張開），尾羽八根張成扇形，細腳收在肚子下。
+// 頭頂的羽冠是一球蒲公英的絨毛（細絲頂端一朵一朵白色的冠毛），幾顆種子脫落往後飄；尾巴下面用細線吊著三個黃銅風鈴
+// （兩個鐘形的掛著紙籤、一根長管），飛的時候往後甩著晃。
+// 網格（14 個）：身體（含尾羽、腳）、頭（含喙）、眼睛 ×2、內翼 ×2、外翼 ×2、蒲公英、飄走的種子 ×2、風鈴 ×3
+const BD_FEA = [0.004, 0.004, 0.496, 0.996], BD_PAP = [0.504, 0.504, 0.996, 0.996], BD_PLU = [0.5, 0.07, 1, 0.5], BD_WHT = [0.56, 0.012, 0.94, 0.04];
+function bdRnd(seed) { let s = seed * 9301 + 49297; return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
+// 一張貼圖（256×256）：左半是一根羽毛（去背，羽尖在上）、右上是蒲公英的冠毛（去背）、右下是身上的羽毛紋、最下面一條全白
+function bdAtlas() {
+  return p5Tex('bd:atlas', 256, 256, (c, w, h) => {
+    c.clearRect(0, 0, w, h);
+    // 羽毛
+    const path = () => { c.beginPath(); c.moveTo(64, 254); c.bezierCurveTo(30, 236, 12, 190, 12, 120); c.bezierCurveTo(12, 50, 36, 6, 64, 3); c.bezierCurveTo(92, 6, 116, 50, 116, 120); c.bezierCurveTo(116, 190, 98, 236, 64, 254); c.closePath(); };
+    c.save(); path(); c.fillStyle = '#d2d2d2'; c.fill(); c.clip();
+    c.strokeStyle = 'rgba(60,60,60,.22)'; c.lineWidth = 1.2;
+    for (let y = 250; y > -40; y -= 5) for (const s of [-1, 1]) { c.beginPath(); c.moveTo(64, y); c.quadraticCurveTo(64 + s * 28, y - 16, 64 + s * 58, y - 44); c.stroke(); }
+    path(); c.strokeStyle = 'rgba(255,255,255,.95)'; c.lineWidth = 16; c.stroke();
+    c.strokeStyle = '#7c7c7c'; c.lineWidth = 3; c.beginPath(); c.moveTo(64, 254); c.lineTo(64, 14); c.stroke();
+    c.restore();
+    // 冠毛：從中心放射出去的細絲
+    const r = bdRnd(4); c.lineCap = 'round';
+    for (let i = 0; i < 30; i++) { const a = i / 30 * 6.2832 + r() * 0.12, L = 46 + r() * 14; c.strokeStyle = '#fff'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(192 + Math.cos(a) * 4, 64 + Math.sin(a) * 4); c.lineTo(192 + Math.cos(a) * L, 64 + Math.sin(a) * L); c.stroke(); c.fillStyle = '#fff'; c.beginPath(); c.arc(192 + Math.cos(a) * L, 64 + Math.sin(a) * L, 2.6, 0, 7); c.fill(); }
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(192, 64, 7, 0, 7); c.fill();
+    // 身上的羽毛：一排一排的鱗片紋
+    c.fillStyle = '#e9e9e9'; c.fillRect(128, 128, 128, 128);
+    c.save(); c.beginPath(); c.rect(128, 128, 128, 112); c.clip();
+    for (let row = 0; row < 22; row++) for (let i = -1; i < 17; i++) {
+      const x = 128 + i * 8 + (row % 2) * 4, y = 126 + row * 5.2;
+      c.strokeStyle = 'rgba(40,34,28,.13)'; c.lineWidth = 1; c.beginPath(); c.arc(x + 4, y, 4.4, 0.2, Math.PI - 0.2); c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 0.9; c.beginPath(); c.arc(x + 4, y - 1.1, 4.4, 0.35, Math.PI - 0.35); c.stroke();
+    }
+    c.restore();
+    c.fillStyle = '#fff'; c.fillRect(128, 240, 128, 16);
+  });
+}
+// 一片平平的羽毛（或冠毛）：從 b 往 d 的方向長 L、寬 W，躺在跟 up 垂直的面上；貼圖的格子是 cell
+function bdQuad(parts, b, d, L, W, col, cell, up) {
+  const D = new THREE.Vector3(d[0], d[1], d[2]).normalize(), S = new THREE.Vector3().crossVectors(D, new THREE.Vector3(...(up || [0, 1, 0]))).normalize().multiplyScalar(W / 2);
+  const p = [b[0] - S.x, b[1] - S.y, b[2] - S.z, b[0] + S.x, b[1] + S.y, b[2] + S.z, b[0] - S.x + D.x * L, b[1] - S.y + D.y * L, b[2] - S.z + D.z * L, b[0] + S.x + D.x * L, b[1] + S.y + D.y * L, b[2] + S.z + D.z * L];
+  const gm = new THREE.BufferGeometry();
+  gm.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); gm.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
+  gm.setIndex([0, 1, 2, 1, 3, 2]); gm.computeVertexNormals();
+  parts.push([gm, null, { col, uv: cell }]);
+}
+function bdBlobCol(pt, colFn, su, sv) {
+  const cols = [], c = new THREE.Color();
+  const gm = p5Blob((x, y, z, o) => { pt(x, y, z, o); colFn(x, y, z, c); cols.push(c.r, c.g, c.b); }, su, sv);
+  gm.setAttribute('color', new THREE.BufferAttribute(new Float32Array(cols), 3));
+  return gm;
+}
+// 身體：蛋形，胸圓、往尾巴收，頭那一端抬高一點
+function bdBodyPt(x, y, z, out) {
+  const w = z < 0 ? 1 - 0.5 * z * z : 1 - 0.14 * z * z, X = x * 0.039 * w, Y = y * (y < 0 ? 0.041 : 0.034) * w - (z > 0 ? 0.004 * z : 0), Z = z * 0.077;
+  return out.set(X, 0.142 + Y * 0.974 + Z * 0.225, -0.006 + Z * 0.974 - Y * 0.225);
+}
+// 翅膀（原點在關節，往 sx 那一邊長）：outer 是外翼（初級飛羽），不然是內翼（次級飛羽）；飛羽在下、上面蓋兩層覆羽
+function bdWing(sx, outer) {
+  const parts = [], A = 0.064, dk = '#5b4d41', md = '#857460', lt = '#b3a288';
+  if (!outer) {
+    parts.push([p5Tube([[0, 0, 0.004], [sx * A * 0.5, 0.002, 0.012], [sx * A, 0, 0.012]], [[0.011, 0.007], [0.009, 0.006], [0.006, 0.004]], { seg: 6, n: 6, capA: 0.6 }), null, { col: '#8f7d69', uv: BD_PLU }]);
+    for (let i = 0; i < 7; i++) bdQuad(parts, [sx * (0.004 + i * A / 6.4), -0.001 - i * 0.0005, 0.012], [sx * (0.05 + i * 0.03), -0.03, -1], 0.07 + i * 0.0012, 0.021, i % 2 ? dk : '#544639', BD_FEA);
+    for (let i = 0; i < 7; i++) bdQuad(parts, [sx * (0.003 + i * A / 6.2), 0.0022 - i * 0.0003, 0.013], [sx * (0.05 + i * 0.03), -0.02, -1], 0.04, 0.017, i % 2 ? md : '#7a6955', BD_FEA);
+    for (let i = 0; i < 6; i++) bdQuad(parts, [sx * (0.004 + i * A / 5.2), 0.0042 - i * 0.0003, 0.014], [sx * (0.1 + i * 0.03), -0.02, -1], 0.024, 0.016, lt, BD_FEA);
+  } else {
+    parts.push([p5Tube([[0, 0, 0.012], [sx * 0.03, 0, 0.01], [sx * 0.056, 0, 0.002]], [[0.006, 0.004], [0.0045, 0.003], [0.002, 0.0015]], { seg: 6, n: 6, capB: 0.6 }), null, { col: '#8f7d69', uv: BD_PLU }]);
+    for (let i = 0; i < 9; i++) { const f = 0.1 + i * 0.145; bdQuad(parts, [sx * (0.002 + i * 0.0062), -0.001 - i * 0.0005, 0.011 - i * 0.0008], [sx * Math.sin(f), -0.03, -Math.cos(f)], 0.074 + Math.sin(i / 8 * Math.PI) * 0.012 - i * 0.0012, 0.019, i % 2 ? dk : '#544639', BD_FEA); }
+    for (let i = 0; i < 7; i++) { const f = 0.1 + i * 0.17; bdQuad(parts, [sx * (0.002 + i * 0.0075), 0.002 - i * 0.0003, 0.012 - i * 0.001], [sx * Math.sin(f), -0.02, -Math.cos(f)], 0.036, 0.015, i % 2 ? md : '#7a6955', BD_FEA); }
+    for (let i = 0; i < 5; i++) { const f = 0.15 + i * 0.2; bdQuad(parts, [sx * (0.002 + i * 0.009), 0.0038, 0.013 - i * 0.0015], [sx * Math.sin(f), -0.02, -Math.cos(f)], 0.02, 0.014, lt, BD_FEA); }
+  }
+  return p5Merge(parts);
+}
+// 一顆蒲公英的種子：細絲（兩片交叉的薄片）從 b 往 d 長 L，頂端一朵冠毛（一片攤平的加兩片直的）
+function bdSeed(parts, b, d, L, s, achene) {
+  const D = new THREE.Vector3(d[0], d[1], d[2]).normalize(), U = Math.abs(D.y) > 0.9 ? [1, 0, 0] : [0, 1, 0], A = new THREE.Vector3().crossVectors(D, new THREE.Vector3(...U)).normalize(), B = new THREE.Vector3().crossVectors(D, A);
+  const e = [b[0] + D.x * L, b[1] + D.y * L, b[2] + D.z * L];
+  bdQuad(parts, b, d, L, 0.0011, '#f4f1e6', BD_WHT, [A.x, A.y, A.z]); bdQuad(parts, b, d, L, 0.0011, '#f4f1e6', BD_WHT, [B.x, B.y, B.z]);
+  const t = [e[0] + D.x * s * 0.12, e[1] + D.y * s * 0.12, e[2] + D.z * s * 0.12];
+  bdQuad(parts, [t[0] - A.x * s / 2, t[1] - A.y * s / 2, t[2] - A.z * s / 2], [A.x, A.y, A.z], s, s, '#ffffff', BD_PAP, [D.x, D.y, D.z]);
+  bdQuad(parts, [e[0] - D.x * s * 0.3, e[1] - D.y * s * 0.3, e[2] - D.z * s * 0.3], d, s, s, '#ffffff', BD_PAP, [A.x, A.y, A.z]);
+  bdQuad(parts, [e[0] - D.x * s * 0.3, e[1] - D.y * s * 0.3, e[2] - D.z * s * 0.3], d, s, s, '#ffffff', BD_PAP, [B.x, B.y, B.z]);
+  if (achene) parts.push([new THREE.OctahedronGeometry(1), mat4(b[0], b[1], b[2], 0, 0, 0, 0.0013, 0.0034, 0.0013), { col: '#7a5a34', uv: BD_WHT }]);
+}
+function bdParts() {
+  return p5Once('bd:parts', () => {
+    const P = {}, c2 = new THREE.Color();
+    // ---- 身體：背灰褐帶深色縱紋、側面淺黃褐、胸和肚子奶白
+    const bodyG = bdBlobCol(bdBodyPt, (x, y, z, c) => {
+      const back = sstep(-0.1, 0.4, y - 0.22 * z);
+      c.set('#f3ecdd').lerp(c2.set('#d9c6a4'), sstep(-0.6, 0.0, y) * 0.55 * (1 - back));
+      c.lerp(c2.set('#8c7a65'), back);
+      c.lerp(c2.set('#463a30'), sstep(0.52, 0.62, fbm3(x * 11, y * 3, z * 1.6 + 4, 2)) * sstep(0.35, 0.7, back) * 0.8);
+    }, 30, 20);
+    const bp = [[bodyG, null, { uv: BD_PLU }]];
+    // 尾羽：八根，中間的在上面，外側兩根有白邊
+    for (let i = 0; i < 8; i++) { const k = (i - 3.5) / 3.5, a = k * 0.3; bdQuad(bp, [k * 0.006, 0.133 - Math.abs(k) * 0.003, -0.05], [Math.sin(a), -0.1, -Math.cos(a)], 0.078 - Math.abs(k) * 0.006, 0.019, Math.abs(k) > 0.8 ? '#a39480' : i % 2 ? '#574a3e' : '#4c4036', BD_FEA); }
+    // 尾上覆羽（把尾羽的根蓋起來）
+    for (let i = 0; i < 4; i++) { const k = (i - 1.5) / 1.5; bdQuad(bp, [k * 0.008, 0.139, -0.04], [k * 0.25, -0.12, -1], 0.035, 0.018, '#8c7a65', BD_FEA); }
+    // 收在肚子下的細腳和捲起來的腳趾
+    for (const s of [-1, 1]) {
+      bp.push([p5Tube([[s * 0.013, 0.112, -0.012], [s * 0.014, 0.1, -0.03], [s * 0.014, 0.097, -0.046]], [0.0038, 0.0022, 0.002], { seg: 5, n: 6 }), null, { col: '#a88470', uv: BD_WHT }]);
+      for (const a of [-0.5, 0, 0.5]) bp.push([p5Tube([[s * 0.014, 0.097, -0.046], [s * 0.014 + Math.sin(a) * 0.006, 0.094, -0.054], [s * 0.014 + Math.sin(a) * 0.007, 0.099, -0.059]], [0.0017, 0.0014, 0.0008], { seg: 4, n: 4, capB: true }), null, { col: '#8f6e5c', uv: BD_WHT }]);
+    }
+    P.body = p5Merge(bp); bodyG.dispose();
+    // ---- 頭（原點在頭的中心）：頭頂灰褐、淺色眉線、深色過眼線、白臉頰，短短的圓錐喙
+    const headG = bdBlobCol((x, y, z, o) => o.set(x * 0.0275, y * (y > 0 ? 0.027 : 0.026), z * (z > 0 ? 0.033 : 0.03)), (x, y, z, c) => {
+      const ax = Math.abs(x);
+      c.set('#f5f0e4');
+      c.lerp(c2.set('#e6d6b8'), sstep(-0.2, -0.8, y) * 0.3);
+      c.lerp(c2.set('#d8c29c'), (1 - sstep(0.25, 0.6, Math.hypot(ax - 0.75, y + 0.15, z + 0.2))) * 0.7);          // 耳羽一塊淺黃褐
+      c.lerp(c2.set('#7f6d5a'), sstep(0.36, 0.52, y + 0.3 * Math.max(0, -z)));                                    // 頭頂、後頸
+      c.lerp(c2.set('#4c3f35'), sstep(0.5, 0.6, fbm3(x * 9, y * 3, z * 2.5, 2)) * sstep(0.5, 0.75, y) * 0.6);
+      c.lerp(c2.set('#2e241e'), (1 - sstep(0.1, 0.2, Math.abs(y - 0.17 - 0.12 * (0.4 - z)))) * sstep(0.25, 0.45, ax) * 0.95);   // 過眼線
+      c.lerp(c2.set('#2e241e'), (1 - sstep(0.12, 0.3, Math.hypot(ax, (y + 0.42) * 0.8, z - 0.85))) * 0.9);          // 喉嚨一小塊深色
+      c.lerp(c2.set('#6c5b4b'), sstep(-0.35, -0.8, z) * sstep(-0.5, 0.0, y) * 0.8);
+    }, 32, 24);
+    const beak = new THREE.ConeGeometry(0.0092, 0.03, 7).rotateX(Math.PI / 2);
+    const hp = [[headG, null, { uv: BD_PLU }], [beak, mat4(0, -0.003, 0.04, 0.12, 0, 0, 0.92, 0.78, 0.95), { col: '#4a4038', uv: BD_WHT }], [beak, mat4(0, -0.0056, 0.038, 0.14, 0, 0, 0.8, 0.4, 0.76), { col: '#8a7462', uv: BD_WHT }]];
+    P.head = p5Merge(hp); headG.dispose(); beak.dispose();
+    for (const sx of [-1, 1]) { const S = sx > 0 ? 'R' : 'L'; P['wi' + S] = bdWing(sx, false); P['wo' + S] = bdWing(sx, true); }
+    // ---- 蒲公英：一球細絲，從中心的花托放射出去
+    const dp = [], r = bdRnd(11);
+    dp.push([new THREE.SphereGeometry(0.0065, 8, 6), mat4(0, 0.012, 0), { col: '#b8ae86', uv: BD_WHT }]);
+    for (let i = 0; i < 46; i++) {
+      const y = 1 - (i + 0.5) / 46 * 1.36, rr = Math.sqrt(1 - y * y), a = i * 2.39996;
+      bdSeed(dp, [Math.cos(a) * rr * 0.005, 0.012 + y * 0.005, Math.sin(a) * rr * 0.005], [Math.cos(a) * rr, y, Math.sin(a) * rr], 0.027 + r() * 0.008, 0.013 + r() * 0.004, false);
+    }
+    P.puff = p5Merge(dp);
+    // ---- 脫落的種子：兩個網格，每個兩顆
+    P.seeds = [[[0, 0, 0, 0.3, 1, -0.4], [0.035, 0.018, -0.06, -0.5, 1, 0.2]], [[0, 0, 0, -0.2, 1, 0.5], [-0.03, -0.012, -0.075, 0.6, 1, -0.3]]].map(l => { const sp = []; for (const [x, y, z, dx, dy, dz] of l) bdSeed(sp, [x, y, z], [dx, dy, dz], 0.022, 0.017, true); return p5Merge(sp); });
+    // ---- 風鈴（原點在綁線的地方，往下掛）：鐘形的下面有鈴舌和一張紙籤；管狀的是一根長銅管
+    const brass = '#d2a640', cord = '#4a3c2e', string = L => [new THREE.CylinderGeometry(0.0006, 0.0006, L, 3).translate(0, -L / 2, 0), null, { col: cord }];
+    const bell = L => {
+      const pts = [[0.0008, 0.003], [0.0018, 0.0012], [0.004, 0], [0.0072, -0.0035], [0.009, -0.009], [0.0097, -0.0155], [0.0112, -0.0185], [0.0118, -0.019]].map(([x, y]) => new THREE.Vector2(x, y));
+      return p5Merge([string(L), [new THREE.LatheGeometry(pts, 12), mat4(0, -L, 0), { col: brass }],
+        [new THREE.CylinderGeometry(0.0005, 0.0005, 0.03, 3), mat4(0, -L - 0.016, 0), { col: cord }], [new THREE.SphereGeometry(0.0026, 6, 5), mat4(0, -L - 0.02, 0), { col: '#b08a30' }],
+        [new THREE.PlaneGeometry(0.009, 0.03), mat4(0, -L - 0.046, 0, 0, 0.5, 0), { col: '#f3ead0' }]]);
+    };
+    const tube = (L, H) => p5Merge([string(L), [new THREE.SphereGeometry(0.0022, 6, 5), mat4(0, -L, 0), { col: brass }], [new THREE.CylinderGeometry(0.0042, 0.0042, H, 9, 1, true), mat4(0, -L - H / 2, 0), { col: brass }], [new THREE.TorusGeometry(0.0042, 0.0007, 4, 9), mat4(0, -L - H, 0, Math.PI / 2, 0, 0), { col: '#e6c060' }], [new THREE.TorusGeometry(0.0042, 0.0007, 4, 9), mat4(0, -L - 0.001, 0, Math.PI / 2, 0, 0), { col: '#e6c060' }]]);
+    P.chimes = [bell(0.024), tube(0.016, 0.046), bell(0.031)];
+    return P;
+  });
+}
+PET5_BUILD.bird = function (g) {
+  const P = bdParts();
+  const fea = p5Lit('bd:fea', { map: bdAtlas(), vertexColors: true, alphaTest: 0.22, side: THREE.DoubleSide }, 0.5);
+  const brassM = p5Shiny('bd:brass', { vertexColors: true, specular: 0xffe6a0, shininess: 70, side: THREE.DoubleSide }, 0.35);
+  const root = p5Joint(g);
+  p5Mesh(root, P.body, fea);
+  const head = p5Joint(root, 0, 0.167, 0.064);
+  p5Mesh(head, P.head, fea);
+  for (const s of [-1, 1]) p5Eye(head, s * 0.0233, 0.0048, 0.0145, 0.0042, { iris: '#1a120c', white: '#0a0806', nx: s, ny: 0.1, nz: 0.35 });
+  const puff = p5Joint(head, 0, 0.024, -0.003); p5Mesh(puff, P.puff, fea);
+  const wings = [-1, 1].map(sx => { const S = sx > 0 ? 'R' : 'L', a = p5Joint(root, sx * 0.027, 0.158, 0.012); p5Mesh(a, P['wi' + S], fea); const b = p5Joint(a, sx * 0.064, 0, 0); p5Mesh(b, P['wo' + S], fea); return [a, b, sx]; });
+  const seeds = P.seeds.map(gm => { const j = p5Joint(g, 0, 0.22, 0); p5Mesh(j, gm, fea); j.scale.setScalar(0.001); return j; });
+  const chimes = P.chimes.map((gm, i) => { const j = p5Joint(root, (i - 1) * 0.026, 0.128 - Math.abs(i - 1) * 0.002, -0.076 - (i === 1 ? 0.026 : 0)); p5Mesh(j, gm, brassM).scale.setScalar(1.35); return j; });
+  g.userData.ringR = 0.3;
+  g.userData.anim = (t, s) => {
+    const ph = s.ph, k = s.gait, ft = t * (15 + 4 * k) + ph, fs = Math.sin(ft), fc = Math.cos(ft);
+    // 拍翅膀：內翼上下、外翼慢半拍跟著；往上收的時候外翼往後折（收），往下拍的時候張開（放）
+    for (const [a, b, sx] of wings) {
+      a.rotation.z = sx * (fs * 0.8 + 0.12);
+      a.rotation.y = sx * (-0.1 - 0.12 * fc);
+      b.rotation.z = sx * (Math.sin(ft - 1.0) * 0.6 - 0.1);
+      b.rotation.y = sx * (-0.25 - 0.45 * Math.max(0, fc));
+      a.rotation.x = -0.12 * fc;
+    }
+    root.position.y = -fs * 0.007;
+    root.rotation.x = 0.06 * k + fc * 0.02;
+    // 頭：小鳥的頭是一頓一頓地轉
+    const hc = t * 0.45 + ph, hn = Math.floor(hc), hf = sstep(0, 0.12, hc - hn), ya = Math.sin(hn * 2.7) * 0.5, yb = Math.sin((hn + 1) * 2.7) * 0.5;
+    head.rotation.y = (ya + (yb - ya) * hf) * (1 - 0.6 * k);
+    head.rotation.z = Math.sin(hn * 1.3 + 1) * 0.12 * (1 - k);
+    head.rotation.x = -0.05 - fc * 0.015;
+    // 蒲公英的絨毛輕輕飄
+    puff.rotation.x = -0.12 - 0.1 * k + Math.sin(t * 2.3 + ph) * 0.07;
+    puff.rotation.z = Math.sin(t * 1.7 + ph * 2) * 0.07;
+    const pf = 1 + Math.sin(t * 3.1 + ph) * 0.025; puff.scale.set(pf * 0.9, (2 - pf) * 0.9, pf * 0.9);
+    // 脫落的種子：從頭頂冒出來，往後往上飄走、慢慢轉
+    for (let i = 0; i < 2; i++) {
+      const c = t * 0.19 + i * 0.5 + ph * 0.3, f = c - Math.floor(c), j = seeds[i];
+      j.position.set(Math.sin(f * 5 + i * 2) * 0.03, 0.215 + f * 0.09 + Math.sin(f * 7 + i) * 0.015, 0.04 - f * (0.34 + 0.2 * k));
+      j.rotation.set(Math.sin(t * 0.9 + i) * 0.5, t * 0.6 + i * 2, Math.cos(t * 0.7 + i) * 0.4);
+      j.scale.setScalar(Math.max(0.001, sstep(0.02, 0.2, f) * (1 - sstep(0.75, 1, f))));
+    }
+    // 風鈴：往後甩著、各晃各的
+    for (let i = 0; i < 3; i++) {
+      chimes[i].rotation.x = 0.22 + 0.3 * k + Math.sin(t * (3.1 + i * 0.6) + i * 2.1 + ph) * 0.28 + fs * 0.05;
+      chimes[i].rotation.z = Math.sin(t * (2.3 + i * 0.5) + i * 1.3 + ph) * 0.2;
+    }
+  };
+};
+// 04 燈籠尾狐（稀有級）：寫實的赤狐——修長的身體、細長的黑襪子腿、尖口鼻、白色的下巴和胸口、
+// 大而尖的三角耳（耳背黑）、琥珀色的眼睛（直瞳孔）、蓬鬆的大尾巴往上舉、尾尖是白的；
+// 尾巴尖捲成一個鉤，提著一盞六角的黃銅小燈籠（紙燈罩、裡面暖橘色的火光一閃一閃、外面一圈淡淡的光暈），燈籠跟著尾巴晃。
+// 網格（14 個）：身體＋脖子 1、頭 1、耳朵 2、眼睛 2、腿 4、尾巴 1、燈籠的黃銅框 1、燈罩 1、光暈 1
+// 毛皮整隻共用一張可以重複貼的毛的貼圖，顏色（橘、白、黑的漸層）寫在頂點顏色裡。
+
+// 照位置幫一個幾何塗頂點顏色：fn(c, x, y, z, nx, ny, nz, v) 把顏色寫進 c（v 是貼圖座標的 v）
+function foxPaint(gm, fn) {
+  const P = gm.attributes.position, N = gm.attributes.normal, U = gm.attributes.uv, col = new Float32Array(P.count * 3), c = new THREE.Color();
+  for (let i = 0; i < P.count; i++) {
+    fn(c, P.getX(i), P.getY(i), P.getZ(i), N.getX(i), N.getY(i), N.getZ(i), U ? U.getY(i) : 0);
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  }
+  gm.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return gm;
+}
+// 一面一面平的（六角的燈籠才有稜角）
+function foxFlat(gm) { const n = gm.toNonIndexed(); n.computeVertexNormals(); return n; }
+function foxParts() {
+  return p5Once('foxParts', () => {
+    const C = h => new THREE.Color(h);
+    const ORANGE = C('#d9702a'), RUST = C('#a8481a'), WHITE = C('#f6efe4'), CREAM = C('#e0c8a4'), BLACK = C('#1c1512'), DARK = C('#4a2a1a'), GREY = C('#b8a898'), PINK = C('#6a4438');
+    const mix = (c, a, b, k) => c.copy(a).lerp(b, clamp(k, 0, 1));
+    const nz3 = (x, y, z, f) => fbm3(x * f + 7, y * f + 3, z * f + 11, 3);
+    // ---- 身體＋脖子：從臀部到脖子一條管子，胸口最深、腰收進去 ----
+    const torso = foxPaint(p5Tube(
+      [[0, 0.372, -0.355], [0, 0.378, -0.27], [0, 0.372, -0.12], [0, 0.36, 0.03], [0, 0.372, 0.125], [0, 0.432, 0.2], [0, 0.492, 0.255]],
+      [[0.042, 0.047], [0.074, 0.086], [0.068, 0.078], [0.08, 0.1], [0.075, 0.097], [0.058, 0.068], [0.047, 0.05]],
+      { seg: 14, n: 26, capA: 0.9, capB: 0.5, shape: (a, u) => 1 + (Math.sin(a) > 0 ? -0.06 * Math.sin(a) * Math.abs(Math.cos(a)) : 0.03 * Math.sin(a) * Math.sin(a)) }),
+    (c, x, y, z, nx, ny, nz) => {
+      const n = nz3(x, y, z, 14);
+      mix(c, ORANGE, RUST, sstep(0.55, 1, ny) * 0.75 + (n - 0.5) * 0.5);          // 背脊比較深
+      // 肚子灰白、胸口和喉嚨白（圍兜）
+      const under = sstep(-0.25, -0.75, ny) * 0.8 + sstep(0.06, 0.15, z) * sstep(0.1, 0.7, nz - ny * 0.6 - Math.abs(nx) * 0.35);
+      if (under > 0) c.lerp(z > 0.05 ? WHITE : GREY, clamp(under, 0, 1));
+    });
+    const body = p5Merge([[torso, null, {}]]);
+    // ---- 頭：頭骨到口鼻一條管子（關節在脖子頂），臉頰兩邊鼓出一撮毛 ----
+    const head = foxPaint(p5Tube(
+      [[0, 0.02, -0.046], [0, 0.034, -0.004], [0, 0.036, 0.04], [0, 0.024, 0.078], [0, 0.005, 0.106], [0, -0.001, 0.145], [0, -0.005, 0.181]],
+      [[0.034, 0.032], [0.059, 0.051], [0.062, 0.051], [0.047, 0.041], [0.028, 0.026], [0.0205, 0.019], [0.015, 0.0145]],
+      { seg: 20, n: 28, capA: 0.8, capB: 0.7, shape: (a, u) => {
+        const s = Math.sin(a), co = Math.abs(Math.cos(a));
+        const cheek = Math.exp(-(((u - 0.4) / 0.13) ** 2)) * co * co * (s < 0.25 ? 1 : 0.3) * 0.3;   // 臉頰的毛
+        const flat = s > 0 ? -0.1 * s * sstep(0.45, 0.75, u) : 0;                                  // 口鼻上面平
+        return 1 + cheek + flat;
+      } }),
+    (c, x, y, z, nx, ny, nz) => {
+      const n = nz3(x, y, z, 30);
+      mix(c, ORANGE, RUST, (n - 0.5) * 0.6 + sstep(0.09, 0.19, z) * 0.25);
+      // 下巴、嘴唇兩邊、臉頰下面白
+      const w = Math.max(sstep(0.1, -0.5, ny) * (z > 0.1 ? 1 : 0.9), sstep(0.085, 0.12, z) * sstep(0.55, -0.1, ny), sstep(0.03, 0.055, Math.abs(x)) * sstep(0.03, 0.0, y) * sstep(0.1, 0.04, z));
+      if (w > 0) c.lerp(WHITE, clamp(w, 0, 1));
+      // 眼角到口鼻的深色淚痕、眼眶
+      const dx = Math.abs(x) - 0.024, dy = y - 0.03, dz = z - 0.1, tear = Math.exp(-(dx * dx + dy * dy * 2 + dz * dz) / 0.00016);
+      const ex = Math.abs(x) - 0.034, ey = y - 0.047, ez = z - 0.082, rim = Math.exp(-(ex * ex + ey * ey * 1.6 + ez * ez * 0.6) / 0.00026);
+      c.lerp(DARK, clamp(tear * 0.7, 0, 1)); c.lerp(BLACK, clamp(rim * 1.3, 0, 0.92));
+    });
+    const nose = new THREE.SphereGeometry(0.0095, 10, 8);
+    const headGeo = p5Merge([[head, null, {}], [nose, mat4(0, -0.002, 0.189, 0, 0, 0, 1.15, 0.9, 0.9), { col: '#0c0908' }]]);
+    // ---- 耳朵：扁扁的三角、前面凹進去（裡面奶油色的毛）、背面上半是黑的 ----
+    const ear = foxPaint(p5Blob((x, y, z, o) => {
+      const h = (y + 1) / 2, rr = Math.hypot(x, z), cx = rr < 1e-4 ? 0 : x / rr, cz = rr < 1e-4 ? 0 : z / rr;
+      const W = 0.038 * Math.pow(1 - h, 0.78) * Math.min(1, 0.6 + h * 3);
+      o.set(cx * W, h * 0.115, (cz > 0 ? -(1 - cx * cx) * W * 0.42 : cz * W * 0.62) - h * h * 0.012);
+    }, 14, 10),
+    (c, x, y, z, nx, ny, nz) => {
+      const h = y / 0.115;
+      if (nz > 0.15) { mix(c, CREAM, PINK, sstep(0.9, 0.35, Math.abs(x) / (0.038 * Math.pow(1 - h, 0.78) + 1e-4)) * sstep(0.95, 0.3, h)); c.lerp(BLACK, sstep(0.8, 1, h) * 0.8); }
+      else mix(c, ORANGE, BLACK, sstep(0.18, 0.42, h));
+    });
+    // ---- 腿：細長，手腕／飛節以下是黑襪子 ----
+    const paw = (z0) => p5Blob((x, y, z, o) => o.set(x * 0.0185, y * 0.013 * (z > 0 ? 1 - z * 0.3 : 1), z * 0.027 + z0), 10, 6);
+    const sock = (y0, y1) => (c, x, y, z) => mix(c, ORANGE, BLACK, sstep(y0, y1, y) + (nz3(x, y, z, 40) - 0.5) * 0.3);
+    const legF = p5Merge([
+      [foxPaint(p5Tube([[0, 0.02, 0], [0, -0.08, -0.014], [0, -0.19, 0], [0, -0.27, 0.003], [0, -0.314, 0.012]], [[0.03, 0.044], [0.024, 0.03], [0.0155, 0.017], [0.0135, 0.0145], [0.0155, 0.017]], { seg: 10, n: 16, capA: 0.6 }), sock(-0.1, -0.2)), null, {}],
+      [paw(0.012), mat4(0, -0.317, 0.012), { col: '#191310' }]]);
+    const legH = p5Merge([
+      [foxPaint(p5Tube([[0, 0.03, -0.012], [0, -0.055, 0.022], [0, -0.13, 0.042], [0, -0.205, -0.036], [0, -0.275, -0.03], [0, -0.318, -0.014]], [[0.03, 0.052], [0.033, 0.052], [0.022, 0.027], [0.0135, 0.016], [0.012, 0.0135], [0.015, 0.016]], { seg: 10, n: 20, capA: 0.6 }), sock(-0.14, -0.23)), null, {}],
+      [paw(0.012), mat4(0, -0.322, -0.014), { col: '#191310' }]]);
+    // ---- 尾巴：蓬鬆的大刷子往上舉，尾尖白、捲成鉤 ----
+    const tail = foxPaint(p5Tube(
+      [[0, 0, 0.01], [0, 0.022, -0.075], [0, 0.105, -0.15], [0, 0.215, -0.178], [0, 0.305, -0.215], [0, 0.338, -0.285], [0, 0.31, -0.328], [0, 0.285, -0.318]],
+      [0.026, 0.044, 0.062, 0.067, 0.054, 0.034, 0.02, 0.011],
+      { seg: 14, n: 36, capB: 1, shape: (a, u) => 1 + 0.07 * Math.sin(a * 5 + u * 31) + 0.05 * Math.sin(a * 9 - u * 23) }),
+    (c, x, y, z, nx, ny, nz, v) => {
+      const u = 1 - v, n = nz3(x, y, z, 22);
+      mix(c, ORANGE, RUST, (n - 0.4) * 0.8);
+      c.lerp(BLACK, clamp(sstep(0.3, 0.6, u) * sstep(0.74, 0.6, u) * (0.25 + n * 0.5), 0, 1));   // 白尾尖前面有一段黑毛尖
+      c.lerp(WHITE, sstep(0.62 + (n - 0.5) * 0.12, 0.72, u));
+    });
+    // ---- 燈籠（原點是掛的地方，往下長）----
+    const B1 = '#a8843a', B2 = '#7a5c22', B3 = '#c8a24c', brass = [];
+    brass.push([new THREE.TorusGeometry(0.011, 0.0022, 6, 14), mat4(0, -0.009, 0, 0, Math.PI / 2, 0), { col: B3 }]);                     // 提環
+    brass.push([new THREE.CylinderGeometry(0.0022, 0.0022, 0.014, 5), mat4(0, -0.026, 0), { col: B2 }]);
+    brass.push([new THREE.SphereGeometry(0.0055, 8, 6), mat4(0, -0.034, 0), { col: B3 }]);                                               // 頂珠
+    brass.push([foxFlat(new THREE.ConeGeometry(0.044, 0.024, 6)), mat4(0, -0.048, 0), { col: B1 }]);                                     // 六角的屋頂
+    brass.push([foxFlat(new THREE.CylinderGeometry(0.047, 0.045, 0.003, 6)), mat4(0, -0.0605, 0), { col: B2 }]);                         // 屋簷
+    brass.push([foxFlat(new THREE.CylinderGeometry(0.0325, 0.0325, 0.005, 6)), mat4(0, -0.0645, 0), { col: B1 }]);
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * Math.PI * 2, sx = Math.sin(a), cz = Math.cos(a);
+      brass.push([new THREE.BoxGeometry(0.0042, 0.074, 0.0042), mat4(sx * 0.0305, -0.102, cz * 0.0305, 0, a, 0), { col: B1 }]);          // 六根柱子
+      brass.push([new THREE.SphereGeometry(0.0034, 6, 4), mat4(sx * 0.046, -0.063, cz * 0.046), { col: B3 }]);                           // 屋簷角上的小珠
+      // 每一面中間一條細橫檔
+      const a2 = a + Math.PI / 6;
+      brass.push([new THREE.BoxGeometry(0.031, 0.0022, 0.002), mat4(Math.sin(a2) * 0.0272, -0.086, Math.cos(a2) * 0.0272, 0, a2, 0), { col: B2 }]);
+    }
+    brass.push([foxFlat(new THREE.CylinderGeometry(0.0335, 0.0335, 0.005, 6)), mat4(0, -0.1395, 0), { col: B1 }]);
+    brass.push([foxFlat(new THREE.CylinderGeometry(0.031, 0.02, 0.009, 6)), mat4(0, -0.1465, 0), { col: B2 }]);                          // 底座
+    brass.push([new THREE.SphereGeometry(0.005, 8, 6), mat4(0, -0.154, 0), { col: B3 }]);
+    brass.push([new THREE.ConeGeometry(0.0075, 0.04, 7), mat4(0, -0.178, 0, Math.PI, 0, 0), { col: '#8a1f18' }]);                        // 紅流蘇
+    brass.push([new THREE.CylinderGeometry(0.0085, 0.008, 0.004, 7), mat4(0, -0.1975, 0), { col: '#5a120e' }]);
+    const frame = p5Merge(brass);
+    const shade = new THREE.CylinderGeometry(0.0285, 0.0285, 0.072, 6, 1, true).translate(0, -0.102, 0);
+    const halo = p5Merge([0.045, 0.058, 0.071, 0.084, 0.097, 0.11, 0.124, 0.14].map(r => [new THREE.SphereGeometry(r, 12, 8), mat4(0, -0.1, 0), {}]));
+    // ---- 貼圖和材質 ----
+    const furTex = p5Tex('foxFur', 256, 256, (c, w, h) => {
+      c.fillStyle = '#d8d0c6'; c.fillRect(0, 0, w, h);
+      p5Fur(c, w, h, { n: 2600, len: 22, spread: 0.3, cols: ['#8f867a', '#a59c90', '#6e665c'], alpha: 0.55, lw: 2.2, seed: 3 });
+      p5Fur(c, w, h, { n: 5200, len: 16, spread: 0.38, cols: ['#ffffff', '#f2ebe0', '#c9c0b4', '#9c9488'], alpha: 0.6, lw: 1.1, seed: 8 });
+    });
+    furTex.repeat.set(2, 2);
+    const paperTex = p5Tex('foxPaper', 256, 128, (c, w, h) => {
+      // 六面紙：每一面中間亮（火光透出來）、邊上暗，橫的竹骨和紙的纖維
+      const pw = w / 6;
+      for (let i = 0; i < 6; i++) {
+        const gr = c.createRadialGradient(pw * (i + 0.5), h * 0.56, 2, pw * (i + 0.5), h * 0.56, pw * 1.15);
+        gr.addColorStop(0, '#fffbe0'); gr.addColorStop(0.22, '#ffd878'); gr.addColorStop(0.55, '#f59a30'); gr.addColorStop(1, '#b8501a');
+        c.fillStyle = gr; c.fillRect(pw * i, 0, pw + 1, h);
+      }
+      c.strokeStyle = 'rgba(120,50,14,.38)'; c.lineWidth = 1.2;
+      for (let y = 10; y < h; y += 13) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
+      p5Fur(c, w, h, { n: 500, len: 9, dir: 0.4, spread: 1.6, cols: ['#fff6d8', '#a04818'], alpha: 0.22, lw: 0.8, seed: 5 });
+      const sh = c.createLinearGradient(0, 0, 0, h); sh.addColorStop(0, 'rgba(90,30,8,.5)'); sh.addColorStop(0.2, 'rgba(90,30,8,0)'); sh.addColorStop(0.85, 'rgba(90,30,8,0)'); sh.addColorStop(1, 'rgba(90,30,8,.45)');
+      c.fillStyle = sh; c.fillRect(0, 0, w, h);
+    });
+    return {
+      body, headGeo, ear, legF, legH, tail, frame, shade, halo,
+      fur: p5Lit('foxFur', { map: furTex, vertexColors: true }, 0.6),
+      brass: p5Shiny('foxBrass', { vertexColors: true, specular: 0xd8b060, shininess: 55 }, 0.35),
+      paper: p5Glow('foxPaper', { map: paperTex, side: THREE.DoubleSide }),
+      glow: p5Glow('foxHalo', { color: '#ff9a3a', transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false }),
+    };
+  });
+}
+PET5_BUILD.fox = function (g) {
+  const P = foxParts();
+  const up = p5Joint(g, 0, 0, 0);                               // 身體、頭、尾巴（走路時一起起伏）
+  const torso = p5Mesh(up, P.body, P.fur);
+  const head = p5Joint(up, 0, 0.495, 0.262); head.rotation.x = 0.14;
+  p5Mesh(head, P.headGeo, P.fur);
+  const ears = [-1, 1].map(s => { const j = p5Joint(head, s * 0.034, 0.07, 0.004); j.rotation.set(-0.12, s * 0.2, -s * 0.26); p5Mesh(j, P.ear, P.fur); return j; });
+  for (const s of [-1, 1]) p5Eye(head, s * 0.0335, 0.047, 0.0845, 0.0106, { iris: '#c9882a', pupil: 'slit', nx: s * 0.78, ny: 0.16, nz: 0.6 }).scale.y = 0.0092;
+  const fl = p5Joint(g, 0.05, 0.33, 0.13), fr = p5Joint(g, -0.05, 0.33, 0.13), hl = p5Joint(g, 0.056, 0.335, -0.25), hr = p5Joint(g, -0.056, 0.335, -0.25);
+  for (const j of [fl, fr]) p5Mesh(j, P.legF, P.fur);
+  for (const j of [hl, hr]) p5Mesh(j, P.legH, P.fur);
+  const tail = p5Joint(up, 0, 0.385, -0.35);
+  p5Mesh(tail, P.tail, P.fur);
+  const lan = p5Joint(tail, 0, 0.297, -0.322);                  // 燈籠掛在尾尖的鉤上
+  p5Mesh(lan, P.frame, P.brass);
+  p5Mesh(lan, P.shade, P.paper);
+  const halo = p5Mesh(lan, P.halo, P.glow); halo.renderOrder = 4;
+  g.userData.ringR = 0.5;
+  g.userData.anim = (t, s) => {
+    const w = s.walk, k = s.gait, idle = 1 - k, ph = s.ph;
+    up.position.y = Math.abs(Math.sin(w)) * 0.012 * k;
+    up.rotation.x = Math.sin(w * 2) * 0.015 * k;
+    torso.scale.x = 1 + Math.sin(t * 2.3 + ph) * 0.014;         // 呼吸
+    // 小跑步：對角的腿一起動，往前擺的時候腳抬起來
+    const leg = (j, y0, a, amp) => { j.rotation.x = Math.sin(a) * amp * k; j.position.y = y0 + Math.max(0, -Math.cos(a)) * 0.028 * k; };
+    leg(fl, 0.33, w, 0.55); leg(fr, 0.33, w + Math.PI, 0.55); leg(hl, 0.335, w + Math.PI, 0.5); leg(hr, 0.335, w, 0.5);
+    head.rotation.y = Math.sin(t * 0.45 + ph) * 0.38 * idle;
+    head.rotation.x = 0.14 + Math.sin(t * 0.62 + ph * 2) * 0.06 * idle + 0.06 * k;
+    head.rotation.z = Math.sin(t * 0.31 + ph * 3) * 0.08 * idle;
+    // 耳朵偶爾抖一下、轉一下
+    ears.forEach((e, i) => { const s2 = i ? 1 : -1, tw = Math.pow(Math.max(0, Math.sin(t * 0.83 + ph * 2 + i * 1.7)), 24); e.rotation.y = s2 * (0.2 + tw * 0.55 + Math.sin(t * 0.5 + ph + i) * 0.08); e.rotation.x = -0.12 - tw * 0.12; });
+    // 尾巴慢慢擺；燈籠一直往下垂，晚一拍跟著晃
+    const sw = Math.sin(t * 1.5 + ph) * 0.2 + Math.sin(w) * 0.1 * k, tx = Math.sin(t * 1.05 + ph) * 0.05 - 0.16 * k;
+    tail.rotation.y = sw; tail.rotation.x = tx; tail.rotation.z = sw * 0.3;
+    lan.rotation.x = -tx + Math.sin(t * 2.1 + ph) * 0.07 + Math.sin(w * 2 - 0.6) * 0.1 * k;
+    lan.rotation.z = -sw * 0.3 + Math.sin(t * 1.5 + ph - 1.1) * 0.24 + Math.sin(w - 1) * 0.12 * k;
+    // 火光一閃一閃
+    const f = 0.86 + 0.09 * Math.sin(t * 11 + ph) + 0.06 * Math.sin(t * 23.7 + ph * 2.3) + 0.04 * Math.sin(t * 4.1 + ph);
+    P.paper.color.setScalar(f); P.glow.opacity = 0.05 * f; halo.scale.setScalar(0.92 + 0.12 * f);
+  };
+};
+// 05 回音蝙蝠（稀有級，會飛）：寫實的大耳蝙蝠——毛茸茸的小身體、幾乎跟身體一樣長的大耳朵（耳內一道一道的皺褶、耳珠）、
+// 小豬鼻上面一片小鼻葉、小黑眼、微微張開的嘴和兩顆小尖牙；翅膀是臂骨和手指骨撐開的翼膜（上臂、前臂、拇指的小爪、
+// 第 2～5 指，膜是半透明的暗紅褐色、看得到血管），後腳和尾巴之間有尾膜。
+// 奇幻的部分：嘴前面一圈一圈往前擴散、越遠越淡的回音聲波環，耳朵邊緣一圈微光。
+// 網格（14 個）：身體＋頭＋腳＋尾膜 1、耳朵 2、耳朵邊緣的光 2、每邊翅膀 4（內側的膜、內側的骨頭、外側手掌的膜、手指骨）、聲波 1
+// 翅膀每邊兩節：肩膀的關節（內側）和手腕的關節（外側，沿著第 5 指那條線折），往下拍時張開、往上時手掌垂下來微收。
+
+function batPaint(gm, fn) {
+  const P = gm.attributes.position, N = gm.attributes.normal, col = new Float32Array(P.count * 3), c = new THREE.Color();
+  for (let i = 0; i < P.count; i++) { fn(c, P.getX(i), P.getY(i), P.getZ(i), N.getX(i), N.getY(i), N.getZ(i)); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+  gm.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return gm;
+}
+// 一片膜：f(u, v, out) 給位置（翅膀自己的座標），貼圖座標照 x、z 平面投影（ox、oz 是這一片的原點在整隻翅膀的哪裡）
+function batPatch(f, nu, nv, ox = 0, oz = 0) {
+  const C1 = nv + 1, pos = new Float32Array((nu + 1) * C1 * 3), uv = new Float32Array((nu + 1) * C1 * 2), v = new THREE.Vector3(), idx = [];
+  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
+    const k = i * C1 + j; f(i / nu, j / nv, v);
+    pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z;
+    uv[k * 2] = (v.x + ox + 0.01) / 0.41; uv[k * 2 + 1] = (v.z + oz + 0.19) / 0.27;
+  }
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * C1 + j, b = a + 1, c = a + C1, d = c + 1; idx.push(a, b, c, b, d, c); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+// 耳朵的輪廓：高度 h（0～1）那裡的半寬
+const BAT_EAR_H = 0.094;
+function batEarW(h) { return 0.027 * Math.pow(Math.sin(Math.PI * Math.pow(0.07 + 0.93 * h, 0.62)), 0.75); }
+function batParts() {
+  return p5Once('batParts', () => {
+    const C = h => new THREE.Color(h), L = (a, b, t) => a + (b - a) * t;
+    const FUR = C('#5a4a40'), FURD = C('#3a2e28'), BELLY = C('#b0a08e'), SKIN = C('#8a5c52'), SKIND = C('#3e2622'), PINK = C('#b07464');
+    const mix = (c, a, b, k) => c.copy(a).lerp(b, clamp(k, 0, 1));
+    // ---- 身體（原點是軀幹的中心，頭朝 +z）----
+    const torso = batPaint(p5Blob((x, y, z, o) => { const k = 1 + 0.17 * z + (fbm3(x * 5 + 3, y * 5, z * 5, 2) - 0.5) * 0.14; o.set(x * 0.041 * k, y * 0.036 * k, z * 0.078); }, 18, 12),
+      (c, x, y, z, nx, ny) => mix(c, FUR, BELLY, sstep(0.1, -0.6, ny) * 0.9 + (fbm3(x * 60, y * 60, z * 60, 2) - 0.5) * 0.3));
+    const headG = batPaint(p5Blob((x, y, z, o) => {
+      const m = sstep(0.3, 1, z), k = 1 + (fbm3(x * 4, y * 4 + 9, z * 4, 2) - 0.5) * 0.1 * (1 - m);
+      o.set(x * 0.032 * (1 - 0.42 * m) * k, y * 0.029 * (1 - 0.36 * m) * k - 0.005 * m, z * 0.034 + 0.012 * m);
+    }, 20, 14),
+    (c, x, y, z, nx, ny) => { mix(c, FUR, BELLY, sstep(0, -0.7, ny) * 0.8); c.lerp(SKIN, sstep(0.022, 0.04, z) * sstep(-0.5, 0.2, ny) * 0.85); });
+    const HC = [0, 0.02, 0.086];
+    const at = (x, y, z, ...r) => mat4(HC[0] + x, HC[1] + y, HC[2] + z, ...r);
+    const leaf = p5Blob((x, y, z, o) => { const h = (y + 1) / 2; o.set(x * 0.0065 * Math.sin(Math.PI * Math.pow(h, 0.7)) + 0, h * 0.017, z * 0.0018 - h * h * 0.004); }, 8, 6);
+    const parts = [
+      [torso, null, {}], [headG, at(0, 0, 0), {}],
+      [new THREE.CylinderGeometry(0.0078, 0.0066, 0.006, 10).rotateX(Math.PI / 2), at(0, -0.0035, 0.046, -0.25), { col: '#96645a' }],   // 豬鼻
+      [leaf, at(0, 0.0005, 0.0455, -0.3), { col: '#a06a5e' }],                                                                        // 鼻葉
+      [new THREE.SphereGeometry(1, 8, 6), at(0, -0.0165, 0.032, 0.25, 0, 0, 0.0105, 0.0055, 0.011), { col: '#8c7c6e' }],                // 下巴
+      [new THREE.SphereGeometry(1, 8, 6), at(0, -0.0105, 0.0385, 0.2, 0, 0, 0.009, 0.0042, 0.008), { col: '#260a0c' }],                 // 張開的嘴
+    ];
+    for (const s of [-1, 1]) {
+      parts.push([new THREE.SphereGeometry(0.0019, 6, 4), at(s * 0.003, -0.0035, 0.0492), { col: '#1a0a0a' }]);                         // 鼻孔
+      parts.push([new THREE.SphereGeometry(0.0036, 10, 8), at(s * 0.0138, 0.0078, 0.0296), { col: '#050404' }]);                        // 眼睛
+      parts.push([new THREE.ConeGeometry(0.0013, 0.0058, 5), at(s * 0.0048, -0.0098, 0.0435, Math.PI), { col: '#f4ecd8' }]);            // 小尖牙
+      // 後腳（往後伸）、腳趾的小爪
+      parts.push([p5Tube([[s * 0.018, -0.012, -0.05], [s * 0.035, -0.004, -0.085], [s * 0.037, -0.008, -0.124]], [0.0075, 0.0045, 0.0028], { seg: 6, n: 8 }), null, { col: '#6a4a40' }]);
+      for (let i = -1; i <= 1; i++) parts.push([new THREE.ConeGeometry(0.0013, 0.011, 4), mat4(s * 0.037 + i * 0.0028, -0.0115, -0.1305, -1.95, 0, i * 0.25), { col: '#2a1c18' }]);
+    }
+    parts.push([p5Tube([[0, -0.008, -0.068], [0, -0.01, -0.11], [0, -0.014, -0.152]], [0.0045, 0.0026, 0.0012], { seg: 5, n: 6 }), null, { col: '#5a3c34' }]);   // 尾巴
+    // 尾膜：兩隻腳和尾巴尖之間（兩面都做）
+    const uro = (() => {
+      const P = [[0.016, -0.01, -0.058], [0.037, -0.008, -0.124], [0.018, -0.0125, -0.132], [0, -0.014, -0.152], [-0.018, -0.0125, -0.132], [-0.037, -0.008, -0.124], [-0.016, -0.01, -0.058], [0, -0.0105, -0.1]];
+      const pos = [], tri = (a, b, c) => { for (const q of [a, b, c, a, c, b]) pos.push(...P[q]); };
+      for (let i = 0; i < 6; i++) tri(7, i, i + 1); tri(7, 6, 0);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.computeVertexNormals();
+      return g;
+    })();
+    parts.push([uro, null, { col: '#4a2c26' }]);
+    const body = p5Merge(parts);
+    // ---- 耳朵：薄薄一片、往前凹，耳內一道一道橫的皺褶；耳珠是耳朵裡面那一小片 ----
+    const earMain = batPaint(p5Blob((x, y, z, o) => {
+      const h = (y + 1) / 2, rr = Math.hypot(x, z), cx = rr < 1e-4 ? 0 : x / rr, cz = rr < 1e-4 ? 0 : z / rr, W = batEarW(h), in1 = 1 - cx * cx;
+      o.set(cx * W, h * BAT_EAR_H, -in1 * W * 0.55 + (cz > 0 ? 0.0012 : -0.0012) * in1 + 0.0022 * Math.sin(h * 52) * in1 - h * h * 0.016);
+    }, 16, 22),
+    (c, x, y, z, nx, ny, nz) => {
+      const h = y / BAT_EAR_H, e = Math.abs(x) / (batEarW(h) + 1e-4);
+      if (nz > 0) { mix(c, PINK, SKIN, e * 0.9); c.lerp(SKIND, clamp(sstep(0.1, -0.8, Math.sin(h * 52)) * 0.75 * (1 - e * 0.7) + sstep(0.82, 1, e) * 0.8, 0, 1)); }
+      else mix(c, SKIN, FURD, 0.55 + sstep(0.4, 0, h) * 0.4);
+    });
+    const tragus = p5Blob((x, y, z, o) => { const h = (y + 1) / 2; o.set(x * 0.0058 * Math.sin(Math.PI * Math.pow(h, 0.55)), h * 0.034, z * 0.0016 + 0.003 - h * 0.006); }, 8, 6);
+    const ear = p5Merge([[earMain, null, {}], [tragus, mat4(-0.003, 0.004, -0.004, 0, 0, 0.12), { col: '#b98676' }]]);
+    // 耳朵邊緣那一圈（發微光）
+    const rimPts = [], RN = 12;
+    for (let i = 1; i <= RN; i++) { const h = i / RN * 0.985; rimPts.push([batEarW(h), h * BAT_EAR_H, -h * h * 0.016]); }
+    for (let i = RN; i >= 1; i--) { const h = i / RN * 0.985; rimPts.push([-batEarW(h), h * BAT_EAR_H, -h * h * 0.016]); }
+    const earRim = p5Tube(rimPts, rimPts.map(() => 0.0016), { seg: 5, n: 46, up: [0, 0, 1] });
+    // ---- 翅膀（右邊 +x；原點是肩膀，x 往外、z 往前；左邊整個鏡射）----
+    const S = [0, 0, 0], E = [0.085, 0.004, -0.022], W = [0.185, 0.002, 0.05], A = [0.006, -0.022, -0.152], F5 = [0.185, -0.004, -0.165];
+    const H2 = [0.118, 0, -0.012], H3 = [0.2, -0.004, -0.1], H4 = [0.108, -0.006, -0.2], H5 = [0, -0.006, -0.215];        // 手指尖（原點是手腕）
+    const lp = (a, b, t, o) => o.set(L(a[0], b[0], t), L(a[1], b[1], t), L(a[2], b[2], t));
+    const t1 = new THREE.Vector3(), t2 = new THREE.Vector3();
+    // 內側的膜：前緣是肩膀到手腕（前膜），後緣從腳踝到第 5 指尖（往前凹的弧）
+    const memIn = batPatch((u, v, o) => {
+      lp(S, W, v, t1); t1.z -= Math.sin(Math.PI * v) * 0.012;
+      lp(A, F5, v, t2); t2.z += Math.sin(Math.PI * v) * 0.04;
+      o.copy(t1).lerp(t2, u); o.y -= Math.sin(Math.PI * v) * Math.sin(Math.PI * Math.min(1, u * 1.15)) * 0.012;
+    }, 8, 9);
+    // 手掌的膜：手腕往兩根手指尖之間張開的扇形，邊緣往裡凹
+    const fan = (Fa, Fb, sc, sag) => batPatch((u, v, o) => {
+      lp(Fa, Fb, v, o); const k = 1 - sc * 4 * v * (1 - v); o.multiplyScalar(k * u); o.y -= Math.sin(Math.PI * v) * u * sag;
+    }, 6, 6, W[0], W[2]);
+    const memOut = p5Merge([[fan(H2, H3, 0.07, 0.004), null, {}], [fan(H3, H4, 0.2, 0.012), null, {}], [fan(H4, H5, 0.2, 0.012), null, {}]]);
+    const bone = (a, b, r0, r1, bow = 0) => p5Tube([a, [L(a[0], b[0], 0.5) + bow, L(a[1], b[1], 0.5) + 0.0015, L(a[2], b[2], 0.5) + bow * 0.4], b], [r0, (r0 + r1) / 2, r1], { seg: 5, n: 6, up: [0, 1, 0] });
+    const knob = (p, r) => [new THREE.SphereGeometry(r, 6, 5), mat4(p[0], p[1], p[2]), { col: '#6e4a42' }];
+    const BC3 = '#8e6052', BC2 = '#7a5046';
+    const bonesIn = p5Merge([
+      [p5Tube([S, [0.04, 0.005, -0.012], E], [[0.012, 0.011], 0.0078, 0.0058], { seg: 6, n: 6, up: [0, 1, 0] }), null, { col: '#5a4a40' }],   // 上臂（靠肩膀有毛）
+      [bone(E, W, 0.0052, 0.004, -0.004), null, { col: BC2 }], knob(E, 0.0066), knob(W, 0.0056),
+      [bone(W, F5, 0.0034, 0.0015, 0.006), null, { col: BC3 }],                                                                               // 第 5 指
+      [bone(W, [0.193, 0.008, 0.07], 0.0026, 0.0016), null, { col: BC2 }],                                                                   // 拇指
+      [new THREE.ConeGeometry(0.0017, 0.01, 5), mat4(0.1945, 0.0075, 0.0745, 1.9, 0, -0.2), { col: '#1c1210' }],                             // 拇指的爪
+    ]);
+    const mid = (F, t) => [F[0] * t, F[1] * t, F[2] * t];
+    const bonesOut = p5Merge([
+      [bone([0, 0, 0], H2, 0.003, 0.0014, 0), null, { col: BC3 }],
+      [bone([0, 0, 0], H3, 0.0036, 0.0015, 0.008), null, { col: BC3 }], knob(mid(H3, 0.5), 0.003).map((v, i) => i === 1 ? mat4(H3[0] * 0.5 + 0.008, 0.001, H3[2] * 0.5 + 0.003) : v),
+      [bone([0, 0, 0], H4, 0.0034, 0.0015, 0.007), null, { col: BC3 }], knob(mid(H4, 0.5), 0.0029).map((v, i) => i === 1 ? mat4(H4[0] * 0.5 + 0.007, 0.001, H4[2] * 0.5 + 0.003) : v),
+    ]);
+    // ---- 聲波：往前張開的喇叭面，上面一圈一圈亮的環往前流，越遠越淡 ----
+    const sonar = (() => {
+      const N = 26, SG = 30, C1 = SG + 1, pos = new Float32Array((N + 1) * C1 * 3), uv = new Float32Array((N + 1) * C1 * 2), col = new Float32Array((N + 1) * C1 * 3), idx = [];
+      for (let i = 0; i <= N; i++) for (let j = 0; j <= SG; j++) {
+        const q = i / N, z = q * 0.36, r = 0.012 + 0.33 * Math.pow(z, 1.12), a = j / SG * Math.PI * 2, k = i * C1 + j, f = sstep(0, 0.1, q) * Math.pow(1 - q, 1.6);
+        pos[k * 3] = Math.cos(a) * r; pos[k * 3 + 1] = Math.sin(a) * r; pos[k * 3 + 2] = z;
+        uv[k * 2] = j / SG; uv[k * 2 + 1] = q * 3.5; col[k * 3] = col[k * 3 + 1] = col[k * 3 + 2] = f;
+      }
+      for (let i = 0; i < N; i++) for (let j = 0; j < SG; j++) { const a = i * C1 + j, b = a + 1, c = a + C1, d = c + 1; idx.push(a, b, c, b, d, c); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.setIndex(idx);
+      return g;
+    })();
+    // ---- 貼圖和材質 ----
+    const furTex = p5Tex('batFur', 128, 128, (c, w, h) => {
+      c.fillStyle = '#cfc8c0'; c.fillRect(0, 0, w, h);
+      p5Fur(c, w, h, { n: 1500, len: 12, spread: 0.6, cols: ['#8c847a', '#6c645c', '#a8a096'], alpha: 0.6, lw: 1.6, seed: 4 });
+      p5Fur(c, w, h, { n: 2600, len: 9, spread: 0.7, cols: ['#ffffff', '#e8e0d4', '#b0a89c'], alpha: 0.55, lw: 0.9, seed: 9 });
+    });
+    furTex.repeat.set(2, 2);
+    const memTex = p5Tex('batMem', 256, 256, (c, w, h) => {
+      // 薄薄的皮膜：暗紅褐色、透光的地方比較紅，沿著手指方向的細皺紋，還有分岔的血管
+      const gr = c.createRadialGradient(w * 0.48, h * 0.86, 4, w * 0.48, h * 0.8, w * 0.9);
+      gr.addColorStop(0, '#522a22'); gr.addColorStop(0.5, '#643226'); gr.addColorStop(1, '#3a1c18');
+      c.fillStyle = gr; c.fillRect(0, 0, w, h);
+      let sd = 11; const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
+      for (let i = 0; i < 26; i++) { const x = rnd() * w, y = rnd() * h, r = 14 + rnd() * 34, g2 = c.createRadialGradient(x, y, 1, x, y, r); g2.addColorStop(0, rnd() < 0.5 ? 'rgba(150,70,48,.28)' : 'rgba(40,14,12,.3)'); g2.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g2; c.fillRect(x - r, y - r, r * 2, r * 2); }
+      const ox = w * 0.47, oy = h * (1 - 0.89);      // 手腕在貼圖上的位置（畫布的 y 是反的）
+      c.lineCap = 'round';
+      for (let i = 0; i < 420; i++) { const a = rnd() * Math.PI * 2, r0 = 10 + rnd() * 120, r1 = r0 + 8 + rnd() * 30; c.strokeStyle = rnd() < 0.5 ? 'rgba(30,10,8,.2)' : 'rgba(190,110,84,.14)'; c.lineWidth = 0.7; c.beginPath(); c.moveTo(ox + Math.cos(a) * r0, oy + Math.sin(a) * r0); c.lineTo(ox + Math.cos(a + 0.03) * r1, oy + Math.sin(a + 0.03) * r1); c.stroke(); }
+      const vein = (x, y, a, len, lw, d) => {
+        if (d > 5 || lw < 0.35) return;
+        const n = 5; c.strokeStyle = `rgba(48,8,10,${0.4 + lw * 0.18})`; c.lineWidth = lw; c.beginPath(); c.moveTo(x, y);
+        for (let i = 0; i < n; i++) { a += (rnd() - 0.5) * 0.5; x += Math.cos(a) * len / n; y += Math.sin(a) * len / n; c.lineTo(x, y); }
+        c.stroke();
+        vein(x, y, a + 0.35 + rnd() * 0.4, len * 0.72, lw * 0.68, d + 1); vein(x, y, a - 0.35 - rnd() * 0.4, len * 0.72, lw * 0.68, d + 1);
+      };
+      for (const [a, l] of [[0.5, 60], [1.2, 70], [1.75, 66], [2.4, 60], [3.0, 52], [-0.2, 46]]) vein(ox, oy, a, l, 2.1, 0);
+      for (const [x, y, a] of [[w * 0.05, h * 0.3, 0.4], [w * 0.04, h * 0.5, 0.2], [w * 0.2, h * 0.35, 1.3]]) vein(x, y, a, 44, 1.8, 0);
+    }, true);
+    const bandTex = p5Tex('batBand', 8, 128, (c, w, h) => {
+      c.fillStyle = '#000'; c.fillRect(0, 0, w, h);
+      const band = (y0, hw, a) => { for (const o of [0, -h, h]) { const g2 = c.createLinearGradient(0, y0 + o - hw, 0, y0 + o + hw); g2.addColorStop(0, 'rgba(255,255,255,0)'); g2.addColorStop(0.5, `rgba(255,255,255,${a})`); g2.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g2; c.fillRect(0, y0 + o - hw, w, hw * 2); } };
+      band(h * 0.5, 9, 1); band(h * 0.5, 26, 0.16);
+    });
+    return {
+      body, ear, earRim, memIn, memOut, bonesIn, bonesOut, sonar, W, bandTex,
+      fur: p5Lit('batFur', { map: furTex, vertexColors: true }, 0.6),
+      skin: p5Lit('batSkin', { vertexColors: true, side: THREE.DoubleSide }, 0.5),
+      mem: p5Lit('batMem', { map: memTex, side: THREE.DoubleSide, transparent: true, opacity: 0.86 }, 0.3),
+      rim: p5Glow('batRim', { color: '#8fdcff', transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }),
+      wave: p5Glow('batWave', { map: bandTex, color: '#9fdcff', vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    };
+  });
+}
+PET5_BUILD.bat = function (g) {
+  const P = batParts();
+  const root = p5Joint(g, 0, 0.24, 0);
+  p5Mesh(root, P.body, P.fur);
+  const ears = [-1, 1].map(s => {
+    const j = p5Joint(root, s * 0.017, 0.04, 0.08); j.rotation.set(-0.2, s * 0.25, -s * 0.42);
+    p5Mesh(j, P.ear, P.skin).scale.x = s; p5Mesh(j, P.earRim, P.rim);
+    return j;
+  });
+  const wings = [-1, 1].map(s => {
+    const side = p5Joint(root, s * 0.03, 0.012, 0.028); side.scale.x = s;
+    const arm = p5Joint(side, 0, 0, 0), hand = p5Joint(arm, P.W[0], P.W[1], P.W[2]);
+    p5Mesh(arm, P.bonesIn, P.skin); p5Mesh(arm, P.memIn, P.mem);
+    p5Mesh(hand, P.bonesOut, P.skin); p5Mesh(hand, P.memOut, P.mem);
+    return [arm, hand];
+  });
+  const wave = p5Mesh(root, P.sonar, P.wave, 0, 0.008, 0.128); wave.renderOrder = 4;
+  g.userData.anim = (t, s) => {
+    const ph = s.ph, f = t * 10.5 + ph * 3, a = Math.sin(f), up = Math.max(0, Math.cos(f));
+    root.position.y = 0.24 - a * 0.014;
+    root.rotation.x = -0.16 + 0.2 * s.gait + Math.cos(f) * 0.03;
+    // 拍翅膀：手掌晚一拍，往上時垂下來、往後收一點，往下拍時整片張開
+    for (const [arm, hand] of wings) {
+      arm.rotation.z = a * 0.62 + 0.08; arm.rotation.y = up * 0.12;
+      hand.rotation.z = Math.sin(f - 1.05) * 0.6 - 0.1; hand.rotation.y = up * 0.3;
+    }
+    // 耳朵像雷達一樣各自慢慢轉
+    ears.forEach((e, i) => { const sg = i ? 1 : -1; e.rotation.y = sg * 0.25 + Math.sin(t * 1.7 + ph + i * 2.1) * 0.3; e.rotation.x = -0.2 + Math.sin(t * 1.1 + ph * 2 + i) * 0.1; });
+    // 聲波環往前流；耳朵邊緣的光跟著一明一暗
+    P.bandTex.offset.y = (t * 0.85) % 1;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 6 + ph);
+    P.wave.opacity = 0.55 + 0.25 * pulse; P.rim.opacity = 0.22 + 0.3 * pulse;
+  };
+};
+// 06 磁石穿山甲（稀有級）：寫實的穿山甲——拱起來的背、細長的口鼻、小黑眼、粗短的腿（前腳三根往內彎的長爪，用指節走路）、
+// 又粗又長、底下扁平的尾巴；從額頭到尾巴尖是一片一片重疊的大鱗片（像松果，每一片真的做出來、中間有一條稜線）。
+// 奇幻的部分：鱗片是帶金屬光澤的深色磁鐵礦，幾片鱗片的邊緣吸著鐵屑（一根一根豎起來）、螺絲、釘子和兩枚硬幣；
+// 背上和尾巴尖上方各有幾顆懸浮繞圈的小磁石碎片（一頭暗紅、一頭鋼藍），碎片之間偶爾閃一下細細的磁力線。
+// 網格（12 個）：身體（皮＋鱗片＋吸著的鐵件）1、頭 1、尾巴 1、腿 4、背上的碎片 2 圈、尾巴的碎片 1 圈、磁力線 2
+// 皮、鱗片、鐵件共用一個會反光的材質和一張貼圖（左半是鱗片的紋路、右半是皮），顏色寫在頂點顏色裡。
+
+// 脊椎從鼻尖到尾巴尖：[z, 中心高度, 左右半徑, 上下半徑]
+const PG_SPINE = [[0.428, 0.098, 0.009, 0.008], [0.39, 0.106, 0.019, 0.017], [0.34, 0.122, 0.031, 0.028], [0.29, 0.14, 0.042, 0.04], [0.24, 0.158, 0.056, 0.055], [0.15, 0.183, 0.082, 0.088],
+  [0.03, 0.197, 0.096, 0.103], [-0.08, 0.185, 0.094, 0.097], [-0.17, 0.15, 0.078, 0.07], [-0.28, 0.1, 0.066, 0.048], [-0.4, 0.062, 0.05, 0.032], [-0.5, 0.04, 0.03, 0.02], [-0.538, 0.032, 0.011, 0.009]];
+function pgCR(a, b, c, d, t) { return 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t); }
+// z 那裡的斷面：out = [中心高度, 左右半徑, 上下半徑]
+function pgAt(z, out) {
+  const S = PG_SPINE, n = S.length; let i = 0;
+  while (i < n - 2 && z < S[i + 1][0]) i++;
+  const t = clamp((z - S[i][0]) / (S[i + 1][0] - S[i][0]), 0, 1), A = S[Math.max(0, i - 1)], B = S[i], C = S[i + 1], D = S[Math.min(n - 1, i + 2)];
+  for (let k = 1; k < 4; k++) out[k - 1] = Math.max(0.002, pgCR(A[k], B[k], C[k], D[k], t));
+  return out;
+}
+const _pgS = [0, 0, 0];
+// 身體表面的一點：f 是繞一圈的角度（0 是背脊正上方、±π 是肚子），下半邊比較扁（尾巴底下是平的）
+function pgSurf(z, f, o) {
+  pgAt(z, _pgS); const c = Math.cos(f), fl = c < 0 ? 0.85 - 0.3 * sstep(-0.08, -0.25, z) : 1;
+  return o.set(Math.sin(f) * _pgS[1], _pgS[0] + c * _pgS[2] * fl, z);
+}
+function pgRnd(seed) { let s = seed * 9301 + 49297; return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
+// 一片鱗片（寬 1、長 1；+y 是外面、尖端朝 -z）：盾牌形，中間一條稜線，一面一面平的
+function pgScaleGeo() {
+  const V = { R0: [-0.3, 0, 0.5], R1: [0.3, 0, 0.5], L: [-0.5, 0, 0.14], R: [0.5, 0, 0.14], L2: [-0.34, 0.015, -0.27], R2: [0.34, 0.015, -0.27], T: [0, 0.03, -0.52], K0: [0, 0.06, 0.45], K1: [0, 0.11, 0.02] };
+  const K = { R0: 0.5, R1: 0.5, L: 0.86, R: 0.86, L2: 1.08, R2: 1.08, T: 1.2, K0: 0.72, K1: 1 };
+  const F = ['K0', 'L', 'R0', 'K0', 'K1', 'L', 'K1', 'L2', 'L', 'K1', 'T', 'L2', 'K0', 'R1', 'R', 'K0', 'R', 'K1', 'K1', 'R', 'R2', 'K1', 'R2', 'T'];
+  const pos = [], uv = [], col = [];
+  for (const k of F) { const p = V[k]; pos.push(...p); uv.push(0.02 + (p[0] + 0.5) * 0.46, 0.02 + (p[2] + 0.52) * 0.94); col.push(K[k], K[k], K[k] * 1.03); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3)); g.computeVertexNormals();
+  return g;
+}
+// 把一片鱗片擺到 P：n 是表面往外的方向、tip 是尖端朝哪、w 寬、l 長、tilt 尖端翹起來多少
+function pgFrame(P, n, tip, w, l, tilt) {
+  const Y = n.clone().normalize(), Z = tip.clone().multiplyScalar(-1); Z.addScaledVector(Y, -Z.dot(Y)).normalize();
+  const X = new THREE.Vector3().crossVectors(Y, Z);
+  const m = new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(P);
+  return m.multiply(new THREE.Matrix4().makeRotationX(tilt)).multiply(new THREE.Matrix4().makeScale(w, l * 0.85, l));
+}
+const PG_SKIN_UV = [0.56, 0.06, 0.94, 0.94];
+function pgParts() {
+  return p5Once('pgParts', () => {
+    const rnd = pgRnd(7), sc = pgScaleGeo(), V = () => new THREE.Vector3();
+    const SC_COLS = ['#2b2e36', '#343843', '#25272d', '#3b3a3a', '#2f3540', '#41382f'];
+    // ---- 皮（鱗片底下的身體）：照脊椎的斷面一圈一圈蓋 ----
+    const core = (z0, z1, nz, seg, tipEnd) => {
+      const C1 = seg + 1, R = nz + 1 + (tipEnd ? 1 : 0), pos = new Float32Array(R * C1 * 3), uv = new Float32Array(R * C1 * 2), col = new Float32Array(R * C1 * 3), v = V(), c = new THREE.Color(), c2 = new THREE.Color(), idx = [];
+      for (let i = 0; i < R; i++) for (let j = 0; j <= seg; j++) {
+        const q = Math.min(1, i / nz), z = z0 + (z1 - z0) * q, f = -Math.PI + (j % seg) / seg * Math.PI * 2, k = i * C1 + j;
+        pgSurf(z, f, v);
+        if (i > nz) { pgAt(z, _pgS); v.set(0, _pgS[0], z + Math.sign(z1 - z0) * 0.006); }
+        pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z; uv[k * 2] = j / seg; uv[k * 2 + 1] = q;
+        // 肚子和臉是比較淺的皮，背上（鱗片底下）很深
+        const belly = sstep(1.9, 2.6, Math.abs(f)), face = sstep(0.33, 0.37, z), nose = sstep(0.405, 0.425, z);
+        c.set('#26231f').lerp(c2.set('#8c7a68'), belly * 0.9).lerp(c2.set('#75685a'), face * (1 - belly * 0.5)).lerp(c2.set('#3c2c28'), nose);
+        col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+      }
+      for (let i = 0; i < R - 1; i++) for (let j = 0; j < seg; j++) { const a = i * C1 + j, b = a + 1, cc = a + C1, d = cc + 1; if (z1 > z0) idx.push(a, cc, b, b, cc, d); else idx.push(a, b, cc, b, d, cc); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.setIndex(idx); g.computeVertexNormals(); fixSeam(g, seg, R);
+      return g;
+    };
+    // ---- 鱗片：沿著脊椎一排一排、每排錯開半片，蓋到身體兩側（肚子沒有）----
+    const head = [], body = [], tail = [], tips = [];
+    const p0 = V(), p1 = V(), p2 = V(), n = V(), tp = V();
+    let z = 0.352, row = 0;
+    while (z > -0.535) {
+      const w = z > 0.262 ? 0.014 + (0.352 - z) * 0.17 : z > 0.1 ? 0.03 + (0.262 - z) * 0.136 : z > -0.15 ? 0.052 : 0.052 - (-0.15 - z) * 0.058, l = w * (z < -0.15 ? 1.45 : 1.3);
+      const fmax = z > 0.3 ? 1.25 + (0.352 - z) * 9 : z < -0.2 ? 1.9 : 2.05;
+      pgAt(z, _pgS); const perim = (_pgS[1] + _pgS[2]) * 0.5 * fmax * 2, cnt = Math.max(2, Math.round(perim / (w * 0.9))) + (row % 2), list = z > 0.262 ? head : z < -0.15 ? tail : body;
+      for (let i = 0; i < cnt; i++) {
+        const f = (cnt === 1 ? 0 : -fmax + (i + (row % 2 ? 0 : 0.5)) / (cnt - (row % 2 ? 1 : 0)) * fmax * 2);
+        if (Math.abs(f) > fmax + 0.01) continue;
+        pgSurf(z, f, p0); pgSurf(z, f + 0.02, p1); pgSurf(z - 0.004, f, p2);
+        tp.copy(p2).sub(p0).normalize(); n.copy(p1).sub(p0).cross(tp).normalize(); if (n.x * Math.sin(f) + n.y * Math.cos(f) < 0) n.multiplyScalar(-1);
+        const k = 0.9 + rnd() * 0.2, m = pgFrame(p0.clone().addScaledVector(n, w * 0.05), n, tp, w * 1.12 * k, l * k, 0.2 + rnd() * 0.08);
+        list.push([sc, m, { col: SC_COLS[(rnd() * SC_COLS.length) | 0] }]);
+        if (list === body && Math.abs(f) < 1.5) tips.push({ P: p0.clone().addScaledVector(tp, l * 0.42).addScaledVector(n, l * 0.13), n: n.clone(), t: tp.clone(), l });
+      }
+      z -= l * 0.47; row++;
+    }
+    // ---- 吸在鱗片邊緣的鐵件 ----
+    const STEEL = '#8a9098', DSTEEL = '#4c5058';
+    const stick = (o, rx, ry, rz, d = 0) => {            // 那一片鱗片尖端的座標（+y 往外、-z 是尖端）
+      const Y = o.n, Z = o.t.clone().multiplyScalar(-1); Z.addScaledVector(Y, -Z.dot(Y)).normalize();
+      return new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(Y, Z), Y, Z).setPosition(o.P).multiply(mat4(0, d, 0, rx, ry, rz));
+    };
+    const iron = [], add = (gm, m, col, local) => iron.push([gm, local ? m.clone().multiply(local) : m, { col, uv: PG_SKIN_UV }]);
+    const pick = i => tips[Math.floor(i * tips.length) % tips.length];
+    // 鐵屑：一撮一撮順著磁力線豎起來
+    for (const q of [0.05, 0.13, 0.22, 0.31, 0.4, 0.48, 0.57, 0.66, 0.74, 0.83, 0.92, 0.97]) {
+      const m = stick(pick(q), 0, 0, 0);
+      for (let i = 0; i < 9; i++) { const a = rnd() * 6.28, sp = 0.25 + rnd() * 0.75, h = 0.009 + rnd() * 0.011; add(new THREE.ConeGeometry(0.0011, h, 4).translate(0, h / 2, 0), m, rnd() < 0.3 ? STEEL : DSTEEL, mat4((rnd() - 0.5) * 0.012, 0, (rnd() - 0.5) * 0.012, Math.cos(a) * sp, 0, Math.sin(a) * sp)); }
+    }
+    // 螺絲（十字槽的圓頭）
+    for (const [q, rz] of [[0.09, 1.2], [0.36, -1.35], [0.62, 1.5], [0.88, -1.1]]) {
+      const m = stick(pick(q), 0.3, rnd() * 3, rz, 0.004);
+      add(new THREE.CylinderGeometry(0.003, 0.0022, 0.024, 6).translate(0, -0.012, 0), m, STEEL);
+      for (let i = 0; i < 4; i++) add(new THREE.TorusGeometry(0.0031, 0.0006, 3, 6).rotateX(Math.PI / 2), m, DSTEEL, mat4(0, -0.006 - i * 0.005, 0));      // 螺紋
+      add(new THREE.SphereGeometry(0.0062, 8, 4, 0, 6.2832, 0, Math.PI / 2).scale(1, 0.6, 1), m, '#9ea4ac');
+      add(new THREE.BoxGeometry(0.008, 0.0012, 0.0014), m, '#22242a', mat4(0, 0.0034, 0)); add(new THREE.BoxGeometry(0.0014, 0.0012, 0.008), m, '#22242a', mat4(0, 0.0034, 0));
+    }
+    // 釘子
+    for (const [q, rx] of [[0.18, -1.15], [0.45, -1.4], [0.7, -0.9], [0.79, -1.3], [0.27, -1.0]]) {
+      const m = stick(pick(q), rx, 0, (rnd() - 0.5) * 1.2, 0.002);
+      add(new THREE.CylinderGeometry(0.0006, 0.0019, 0.046, 5).translate(0, 0.023, 0), m, STEEL);
+      add(new THREE.CylinderGeometry(0.005, 0.005, 0.0014, 8), m, '#70767e');
+    }
+    // 兩枚硬幣（一枚黃銅、一枚白鐵），斜斜貼著
+    for (const [q, cc, cr] of [[0.535, '#b09248', '#8e7434'], [0.235, '#9a9ea6', '#7c8088']]) {
+      const m = stick(pick(q), 0.35, 0, 0.5, 0.006);
+      add(new THREE.CylinderGeometry(0.013, 0.013, 0.0022, 16), m, cc);
+      for (const sy of [-1, 1]) { add(new THREE.TorusGeometry(0.0119, 0.0011, 3, 16).rotateX(Math.PI / 2), m, cr, mat4(0, sy * 0.0011, 0)); add(new THREE.CylinderGeometry(0.0062, 0.0068, 0.001, 10), m, cr, mat4(0, sy * 0.0013, 0)); }
+    }
+    // ---- 頭（關節在脖子）、身體、尾巴 ----
+    const HJ = [0, 0.15, 0.262], TJ = [0, 0.158, -0.15];
+    const eyeP = V(), headParts = [[core(0.24, 0.428, 12, 14, true), null, { uv: PG_SKIN_UV }], ...head];
+    for (const s of [-1, 1]) {
+      pgSurf(0.338, s * 1.02, eyeP); headParts.push([new THREE.SphereGeometry(0.0062, 10, 8), mat4(eyeP.x - s * 0.002, eyeP.y, eyeP.z), { col: '#050506', uv: PG_SKIN_UV }]);
+      pgSurf(0.424, s * 1.2, eyeP); headParts.push([new THREE.SphereGeometry(0.0022, 6, 4), mat4(eyeP.x, eyeP.y, eyeP.z + 0.002), { col: '#0c0808', uv: PG_SKIN_UV }]);     // 鼻孔
+      pgSurf(0.3, s * 1.25, eyeP); headParts.push([new THREE.SphereGeometry(1, 8, 6), mat4(eyeP.x, eyeP.y - 0.002, eyeP.z, 0, 0, 0, 0.004, 0.011, 0.008), { col: '#5a4c42', uv: PG_SKIN_UV }]);   // 小小的耳朵
+    }
+    const headGeo = p5Merge(headParts).translate(-HJ[0], -HJ[1], -HJ[2]);
+    const bodyGeo = p5Merge([[core(0.3, -0.2, 16, 16, false), null, { uv: PG_SKIN_UV }], ...body, ...iron]);
+    const tailGeo = p5Merge([[core(-0.11, -0.538, 14, 12, true), null, { uv: PG_SKIN_UV }], ...tail]).translate(-TJ[0], -TJ[1], -TJ[2]);
+    // ---- 腿（右邊 +x 那一側；左邊鏡射）：粗短，外側有小鱗片 ----
+    const legScales = (list, pts, rs, y0, y1, w) => {
+      let r2 = 0;
+      for (let y = y0; y > y1; y -= w * 0.62, r2++) {
+        const q = (y0 - y) / (y0 - y1), i = Math.min(pts.length - 2, Math.floor((pts[0][1] - y) / (pts[0][1] - pts[pts.length - 1][1]) * (pts.length - 1))), A = pts[i], B = pts[i + 1], t = clamp((y - A[1]) / (B[1] - A[1]), 0, 1);
+        const cx = A[0] + (B[0] - A[0]) * t, cz = A[2] + (B[2] - A[2]) * t, ra = rs[i], rb = rs[i + 1], rx = ra[0] + (rb[0] - ra[0]) * t, rz = ra[1] + (rb[1] - ra[1]) * t, cnt = 5 - (r2 % 2);
+        for (let k = 0; k < cnt; k++) {
+          const a = -1.75 + (k + (r2 % 2 ? 0.5 : 0)) / 4 * 3.5, nn = new THREE.Vector3(Math.cos(a) / rx, 0, Math.sin(a) / rz).normalize();
+          list.push([sc, pgFrame(new THREE.Vector3(cx + Math.cos(a) * rx * 0.97, y, cz + Math.sin(a) * rz * 0.97), nn, new THREE.Vector3(0, -1, 0), w * 1.1 * (1 - q * 0.25), w * 1.3, 0.1), { col: SC_COLS[(rnd() * SC_COLS.length) | 0] }]);
+        }
+      }
+    };
+    const CLAW = '#8c7e66';
+    const fPts = [[0, 0.03, 0], [0, -0.06, -0.012], [0, -0.108, 0.006], [0, -0.126, 0.02]], fR = [[0.04, 0.05], [0.034, 0.04], [0.028, 0.03], [0.026, 0.026]];
+    const fl = [[p5Tube(fPts, fR, { seg: 8, n: 9, capA: 0.6, capB: 0.35 }), null, { col: '#3a332d', uv: PG_SKIN_UV }]];
+    legScales(fl, fPts, fR, 0.028, -0.105, 0.027);
+    // 前腳三根長爪：往前伸再往內彎回來，走路時用指節著地
+    for (const [x, k] of [[-0.016, 0.85], [0, 1.1], [0.016, 0.95]]) fl.push([p5Tube([[x, -0.118, 0.03], [x * 1.1, -0.122, 0.03 + 0.03 * k], [x * 1.05, -0.137, 0.032 + 0.034 * k], [x * 0.8, -0.1415, 0.03 + 0.008 * k]], [0.0075, 0.0066, 0.0042, 0.0012], { seg: 6, n: 10 }), null, { col: CLAW, uv: PG_SKIN_UV }]);
+    const hPts = [[0, 0.035, -0.005], [0, -0.055, 0.018], [0, -0.1, -0.004], [0, -0.117, 0.004]], hR = [[0.046, 0.06], [0.04, 0.046], [0.031, 0.034], [0.03, 0.034]];
+    const hl = [[p5Tube(hPts, hR, { seg: 8, n: 9, capA: 0.6, capB: 0.3 }), null, { col: '#3a332d', uv: PG_SKIN_UV }]];
+    legScales(hl, hPts, hR, 0.033, -0.1, 0.029);
+    hl.push([p5Blob((x, y, zz, o) => o.set(x * 0.031, y * 0.014 * (zz > 0 ? 1 - zz * 0.35 : 1), zz * 0.044), 10, 6), mat4(0, -0.126, 0.014), { col: '#4e443c', uv: PG_SKIN_UV }]);      // 後腳掌平貼著地
+    for (let i = -2; i <= 2; i++) hl.push([new THREE.ConeGeometry(0.0042, 0.016, 5), mat4(i * 0.0105, -0.132, 0.057 - Math.abs(i) * 0.004, 1.75, 0, -i * 0.12), { col: CLAW, uv: PG_SKIN_UV }]);
+    // ---- 懸浮的磁石碎片：不規則的小石塊，一頭暗紅、一頭鋼藍 ----
+    const shard = (seed, size) => {
+      const g0 = new THREE.IcosahedronGeometry(1, 0), g1 = g0.index ? g0.toNonIndexed() : g0, P = g1.attributes.position, col = new Float32Array(P.count * 3), c = new THREE.Color(), c2 = new THREE.Color();
+      for (let i = 0; i < P.count; i++) {
+        const x = P.getX(i), y = P.getY(i), zz = P.getZ(i), k = 0.7 + fbm3(x * 1.7 + seed * 3.1, y * 1.7 + seed, zz * 1.7, 2) * 0.7;
+        P.setXYZ(i, x * k * 1.9 * size, y * k * 0.8 * size, zz * k * 1.0 * size);
+        c.set('#3a3c44').lerp(c2.set('#6e2220'), sstep(0.15, 0.5, x)).lerp(c2.set('#34567e'), sstep(-0.15, -0.5, x));
+        col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+      }
+      g1.setAttribute('color', new THREE.BufferAttribute(col, 3)); g1.computeVertexNormals();
+      return g1;
+    };
+    const ring = (cnt, R, size, seed) => {
+      const r2 = pgRnd(seed), list = [], pts = [];
+      for (let i = 0; i < cnt; i++) {
+        const a = i / cnt * 6.2832 + r2() * 0.5, y = (r2() - 0.5) * R * 0.3, p = [Math.cos(a) * R, y, Math.sin(a) * R];
+        pts.push([a, y]);
+        list.push([shard(seed + i, size * (0.7 + r2() * 0.6)), mat4(p[0], p[1], p[2], r2() * 6, -a + 1.57 + (r2() - 0.5), r2() * 6), { uv: PG_SKIN_UV }]);
+      }
+      // 相鄰兩顆之間的磁力線：兩三條往外鼓的細弧
+      const arcs = [];
+      for (let i = 0; i < cnt; i++) {
+        const [a0, y0] = pts[i], [a1r, y1] = pts[(i + 1) % cnt], a1 = a1r < a0 ? a1r + 6.2832 : a1r;
+        for (const [bo, bu] of [[0.06, 0.3], [-0.12, -0.2]]) {
+          const cp = [];
+          for (let s = 0; s <= 6; s++) { const t = s / 6, a = a0 + (a1 - a0) * t, b = Math.sin(Math.PI * t), rr = R * (1 + bo * b); cp.push([Math.cos(a) * rr, y0 + (y1 - y0) * t + bu * R * b, Math.sin(a) * rr]); }
+          arcs.push([p5Tube(cp, cp.map(() => 0.0011), { seg: 3, n: 9, up: [0, 1, 0] }), null, {}]);
+        }
+      }
+      return [p5Merge(list), p5Merge(arcs)];
+    };
+    const [ringA, arcA] = ring(5, 0.15, 0.0125, 3), [ringB] = ring(3, 0.095, 0.01, 11), [ringT, arcT] = ring(4, 0.07, 0.0095, 23);
+    // ---- 貼圖：左半是鱗片（順著長的細溝、邊緣磨亮），右半是皮（細細的皺紋和斑點）----
+    const tex = p5Tex('pgTex', 256, 256, (c, w, h) => {
+      c.fillStyle = '#c6c8cc'; c.fillRect(0, 0, w, h);
+      const hw = w / 2, r = pgRnd(5);
+      for (let i = 0; i < 90; i++) { const x = r() * hw, lw = 0.6 + r() * 1.6; c.strokeStyle = r() < 0.6 ? `rgba(20,22,28,${0.18 + r() * 0.3})` : `rgba(255,255,255,${0.15 + r() * 0.3})`; c.lineWidth = lw; c.beginPath(); c.moveTo(x, 0); c.bezierCurveTo(x + (hw / 2 - x) * 0.1, h * 0.4, x + (hw / 2 - x) * 0.35, h * 0.75, x + (hw / 2 - x) * 0.7, h); c.stroke(); }
+      for (let i = 0; i < 7; i++) { c.strokeStyle = `rgba(16,18,24,${0.12 + r() * 0.14})`; c.lineWidth = 1 + r() * 2; const y = h * (0.2 + i * 0.11); c.beginPath(); c.moveTo(0, y - 18); c.quadraticCurveTo(hw / 2, y + 22, hw, y - 18); c.stroke(); }     // 一圈一圈的生長紋
+      for (let i = 0; i < 260; i++) { c.fillStyle = r() < 0.5 ? 'rgba(255,255,255,.2)' : 'rgba(30,26,22,.22)'; c.fillRect(r() * hw, r() * h, 1 + r() * 2, 1 + r() * 2); }
+      const eg = c.createLinearGradient(0, 0, 0, h); eg.addColorStop(0, 'rgba(0,0,0,.25)'); eg.addColorStop(0.35, 'rgba(0,0,0,0)'); eg.addColorStop(0.8, 'rgba(255,255,255,0)'); eg.addColorStop(1, 'rgba(255,255,255,.3)');
+      c.fillStyle = eg; c.fillRect(0, 0, hw, h);
+      c.save(); c.beginPath(); c.rect(hw, 0, hw, h); c.clip(); c.translate(hw, 0);
+      c.fillStyle = '#d4d0ca'; c.fillRect(0, 0, hw, h);
+      for (let i = 0; i < 500; i++) { const x = r() * hw, y = r() * h, l = 4 + r() * 10, a = r() * 6.28; c.strokeStyle = r() < 0.55 ? 'rgba(40,32,26,.2)' : 'rgba(255,250,240,.2)'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l * 0.4); c.stroke(); }
+      c.restore();
+    }, true);
+    return {
+      headGeo, bodyGeo, tailGeo, legF: p5Merge(fl), legH: p5Merge(hl), ringA, ringB, ringT, arcA, arcT, HJ, TJ,
+      mat: p5Shiny('pgScale', { map: tex, vertexColors: true, side: THREE.DoubleSide, specular: 0x4c5668, shininess: 26 }, 0.4),
+      arc: p5Glow('pgArc', { color: '#86b8ff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }),
+    };
+  });
+}
+PET5_BUILD.pangolin = function (g) {
+  const P = pgParts();
+  const up = p5Joint(g, 0, 0, 0);
+  const body = p5Mesh(up, P.bodyGeo, P.mat);
+  const head = p5Joint(up, ...P.HJ); p5Mesh(head, P.headGeo, P.mat);
+  const tail = p5Joint(up, ...P.TJ); p5Mesh(tail, P.tailGeo, P.mat);
+  const legs = [[0.07, 0.149, 0.15, 1, P.legF, 0], [-0.07, 0.149, 0.15, -1, P.legF, Math.PI], [0.074, 0.141, -0.075, 1, P.legH, Math.PI], [-0.074, 0.141, -0.075, -1, P.legH, 0]].map(([x, y, z, sx, gm, ph]) => {
+    const j = p5Joint(g, x, y, z); p5Mesh(j, gm, P.mat).scale.x = sx; j.userData.y = y; j.userData.ph = ph; return j;
+  });
+  // 懸浮的碎片：背上兩圈（反方向轉）、尾巴尖上面一圈
+  const tiltA = p5Joint(up, 0, 0.41, 0.02); tiltA.rotation.set(0.14, 0, 0.1);
+  const orbA = p5Joint(tiltA); p5Mesh(orbA, P.ringA, P.mat); p5Mesh(orbA, P.arcA, P.arc).renderOrder = 4;
+  const tiltB = p5Joint(up, 0, 0.37, 0.03); tiltB.rotation.set(-0.2, 0, -0.16);
+  const orbB = p5Joint(tiltB); p5Mesh(orbB, P.ringB, P.mat);
+  const tiltT = p5Joint(tail, 0, 0.11 - P.TJ[1], -0.5 - P.TJ[2]); tiltT.rotation.set(0.22, 0, 0);
+  const orbT = p5Joint(tiltT); p5Mesh(orbT, P.ringT, P.mat); p5Mesh(orbT, P.arcT, P.arc).renderOrder = 4;
+  g.userData.ringR = 0.6;
+  g.userData.anim = (t, s) => {
+    const w = s.walk * 0.6, k = s.gait, idle = 1 - k, ph = s.ph;
+    up.position.y = Math.abs(Math.sin(w)) * 0.006 * k;
+    up.rotation.z = Math.sin(w) * 0.025 * k; up.rotation.y = Math.sin(w) * 0.03 * k;
+    body.scale.x = 1 + Math.sin(t * 1.6 + ph) * 0.012;                                           // 呼吸
+    // 四隻腳慢慢走：對角的一起，往前擺時抬起來
+    for (const j of legs) { const a = w + j.userData.ph; j.rotation.x = Math.sin(a) * 0.4 * k; j.position.y = j.userData.y + Math.max(0, -Math.cos(a)) * 0.016 * k; }
+    // 頭低低的左右聞
+    head.rotation.y = Math.sin(t * 0.55 + ph) * 0.3 * idle + Math.sin(w) * 0.06 * k;
+    head.rotation.x = 0.04 + Math.sin(t * 1.9 + ph * 2) * 0.035 + Math.sin(t * 0.4 + ph) * 0.07 * idle;
+    tail.rotation.y = Math.sin(t * 0.8 + ph) * 0.1 - Math.sin(w - 0.6) * 0.1 * k;
+    tail.rotation.x = Math.sin(t * 0.6 + ph * 2) * 0.015;
+    // 碎片繞圈、微微上下
+    orbA.rotation.y = t * 0.75 + ph; orbA.position.y = Math.sin(t * 1.3 + ph) * 0.012;
+    orbB.rotation.y = -t * 1.15 + ph; orbB.position.y = Math.sin(t * 1.7 + ph * 2) * 0.01;
+    orbT.rotation.y = t * 1.5 + ph; orbT.position.y = Math.sin(t * 1.9 + ph) * 0.008;
+    // 磁力線偶爾閃一下
+    const fk = Math.pow(Math.max(0, Math.sin(t * 1.4 + ph)), 5);
+    P.arc.opacity = fk * (0.5 + 0.3 * Math.sin(t * 31 + ph * 5));
+  };
+};
+// 07 鏡面變色龍（史詩級）：側扁的身體、拱起來的背上一排鋸齒、頭上的盔、兩顆各轉各的圓錐眼塔（瞳孔在錐頂的小孔）、
+// 捲成螺旋的尾巴、鉗子一樣對握的腳趾。全身是一小片一小片像碎鏡子的鱗：matcap（上面粉藍的天、下面草地的綠、中間一條亮的地平線）
+// 加上一張「每一片鱗朝不同方向歪一點」的法線貼圖，所以每片鱗反射到的東西不一樣；整隻的色調慢慢流動。
+// 網格：身體（軀幹＋頭＋盔＋鋸齒＋嘴縫，1 個）、尾巴 1、眼塔 2、腿 4；逃跑時身後的 3 個幻影（平常藏起來）。共 11 個。
+const CM_SPINE = [[0, 0.118, -0.14], [0, 0.142, -0.09], [0, 0.156, -0.02], [0, 0.148, 0.05], [0, 0.138, 0.105]];
+const CM_RAD = [[0.012, 0.02], [0.03, 0.05], [0.039, 0.066], [0.035, 0.056], [0.025, 0.037]];
+const CM_HEAD = [0, 0.15, 0.158];
+// 馬賽克的鱗片：兩張貼圖（顏色、法線）用同一套亂數，位置才會對起來
+function cmCells(c, w, h, bg, fill) {
+  let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  c.fillStyle = bg; c.fillRect(0, 0, w, h);
+  const NX = 12, NY = 14, dx = w / NX, dy = h / NY;
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const cx = (i + (j % 2) * 0.5 + (rnd() - 0.5) * 0.3) * dx, cy = (j + 0.5 + (rnd() - 0.5) * 0.3) * dy, a0 = rnd() * 6.283, n = 5 + (rnd() * 3 | 0), rr = [];
+    for (let k = 0; k < n; k++) rr.push(dx * (0.44 + rnd() * 0.12));
+    c.fillStyle = fill(rnd);
+    for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) {
+      c.beginPath();
+      for (let k = 0; k < n; k++) c.lineTo(cx + ox + Math.cos(a0 + k / n * 6.283) * rr[k], cy + oy + Math.sin(a0 + k / n * 6.283) * rr[k] * 0.95);
+      c.closePath(); c.fill();
+    }
+  }
+}
+function cmMat() {
+  return p5Once('cm:mat', () => {
+    // matcap：球面上「法線朝哪」就拿哪裡的顏色——上半是天、下半是草地、中間一條地平線的亮帶，再加太陽和幾個亮點
+    const cap = p5Tex('cm:cap', 256, 256, (c, w, h) => {
+      const g = c.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#f4fbff'); g.addColorStop(0.2, '#b9dcf8'); g.addColorStop(0.44, '#8fc0ee'); g.addColorStop(0.5, '#ffffff'); g.addColorStop(0.55, '#a8d088'); g.addColorStop(0.75, '#4f8a52'); g.addColorStop(1, '#1f4030');
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+      for (const [x, y, r, a] of [[0.66, 0.2, 0.2, 1], [0.3, 0.3, 0.08, 0.8], [0.22, 0.62, 0.05, 0.5], [0.8, 0.6, 0.04, 0.45]]) {
+        const q = c.createRadialGradient(x * w, y * h, 0, x * w, y * h, r * w); q.addColorStop(0, `rgba(255,255,255,${a})`); q.addColorStop(0.3, `rgba(255,255,255,${a * 0.5})`); q.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = q; c.fillRect(0, 0, w, h);
+      }
+      const e = c.createRadialGradient(w / 2, h / 2, w * 0.3, w / 2, h / 2, w * 0.52); e.addColorStop(0, 'rgba(10,20,40,0)'); e.addColorStop(1, 'rgba(10,20,40,.55)');
+      c.fillStyle = e; c.fillRect(0, 0, w, h);
+    }, true);
+    const map = p5Tex('cm:map', 256, 256, (c, w, h) => cmCells(c, w, h, '#56666e', r => `hsl(${r() * 360 | 0},${12 + r() * 26 | 0}%,${80 + r() * 20 | 0}%)`));
+    const nor = p5Tex('cm:nor', 256, 256, (c, w, h) => cmCells(c, w, h, 'rgb(128,128,255)', r => { r(); const a = r() * 6.283, k = 0.15 + r() * 0.65; return `rgb(${128 + Math.cos(a) * k * 100 | 0},${128 + Math.sin(a) * k * 100 | 0},235)`; }));
+    nor.colorSpace = THREE.NoColorSpace;
+    return new THREE.MeshMatcapMaterial({ matcap: cap, map, normalMap: nor, normalScale: new THREE.Vector2(1.5, 1.5), vertexColors: true });
+  });
+}
+// 頭：窄窄的口鼻往前收尖，後腦往上往後長成一頂尖尖的盔
+function cmHeadPt(x, y, z, o) {
+  const fr = sstep(0, 1, z), bk = sstep(0.3, -0.8, z), up = Math.max(0, y);
+  o.x = x * 0.031 * (1 - 0.5 * fr) * (1 - 0.55 * up * bk);
+  o.y = y * (y > 0 ? 0.034 * (1 - 0.55 * fr) + 0.082 * bk : 0.03 * (1 - 0.35 * fr) + 0.006 * sstep(0.2, -0.6, z));
+  o.z = z * 0.064 - up * up * 0.042 * bk + 0.006 * fr;
+  // 眉脊：眼睛上面一道稜線一路連到盔的邊緣
+  o.x *= 1 + 0.12 * sstep(0.25, 0.5, y) * sstep(0.75, 0.45, y);
+}
+function cmParts() {
+  return p5Once('cm:parts', () => {
+    const P = {}, v = new THREE.Vector3(), D = '#0c1014';
+    const bodyShape = (a, u) => 1 + 0.2 * Math.pow(Math.max(0, Math.sin(a)), 8) + 0.08 * Math.pow(Math.max(0, -Math.sin(a)), 6);
+    const body = p5Tube(CM_SPINE, CM_RAD, { seg: 16, n: 26, capA: 0.6, capB: 0.5, shape: bodyShape });
+    const head = p5Blob(cmHeadPt, 22, 14);
+    const parts = [[body, null, { uv: [0, 0, 3, 3] }], [head, mat4(...CM_HEAD), { uv: [0, 0, 3, 1.5] }]];
+    // 背上的鋸齒：沿著脊椎一排小三角錐，往尾巴越來越小
+    const curve = new THREE.CatmullRomCurve3(CM_SPINE.map(p => new THREE.Vector3(...p)), false, 'centripetal');
+    const spike = new THREE.ConeGeometry(1, 1, 4).translate(0, 0.5, 0);
+    for (let i = 0; i < 17; i++) {
+      const u = 0.04 + i / 16 * 0.9, c = curve.getPoint(u), x = u * 4, k = Math.min(3, Math.floor(x)), t = x - k, ry = p5CR(CM_RAD[Math.max(0, k - 1)][1], CM_RAD[k][1], CM_RAD[k + 1][1], CM_RAD[Math.min(4, k + 2)][1], t);
+      const hgt = 0.01 + 0.012 * Math.sin(u * Math.PI);
+      parts.push([spike, mat4(0, c.y + ry * 1.16, c.z, -0.25, 0, 0, 0.0035, hgt, 0.0075), { col: '#c9b8ff', uv: [0, 0, 0.3, 0.2] }]);
+    }
+    // 盔的後緣和下巴底下（喉囊）也有一排小的
+    for (let i = 0; i < 6; i++) { cmHeadPt(0, Math.sin(0.5 + i * 0.19), -Math.cos(0.5 + i * 0.19), v); parts.push([spike, mat4(CM_HEAD[0], CM_HEAD[1] + v.y - 0.001, CM_HEAD[2] + v.z, -1.5 + i * 0.22, 0, 0, 0.003, 0.008, 0.006), { col: '#c9b8ff', uv: [0, 0, 0.3, 0.2] }]); }
+    for (let i = 0; i < 7; i++) { cmHeadPt(0, -Math.cos(0.9 - i * 0.2) , Math.sin(0.9 - i * 0.2), v); parts.push([spike, mat4(CM_HEAD[0], CM_HEAD[1] + v.y + 0.001, CM_HEAD[2] + v.z, Math.PI, 0, 0, 0.0025, 0.006, 0.005), { col: '#d8ccff', uv: [0, 0, 0.3, 0.2] }]); }
+    // 嘴縫：沿著頭的表面繞口鼻一圈的細黑線；鼻孔兩個小點
+    const mouth = [];
+    for (let i = 0; i <= 12; i++) { const a = -1.5 + i / 12 * 3, y = -0.12 + 0.08 * Math.abs(Math.sin(a)) - 0.06 * Math.cos(a), st = Math.sqrt(1 - y * y); cmHeadPt(Math.sin(a) * st, y, Math.cos(a) * st, v); mouth.push([CM_HEAD[0] + v.x, CM_HEAD[1] + v.y, CM_HEAD[2] + v.z]); }
+    parts.push([p5Tube(mouth, mouth.map(() => 0.0014), { seg: 4, n: 24 }), null, { col: D, uv: [0, 0, 0.05, 0.05] }]);
+    for (const s of [-1, 1]) { cmHeadPt(s * 0.3, 0.3, 0.9, v); parts.push([new THREE.SphereGeometry(0.0016, 5, 4), mat4(CM_HEAD[0] + v.x, CM_HEAD[1] + v.y, CM_HEAD[2] + v.z), { col: D, uv: [0, 0, 0.05, 0.05] }]); }
+    P.body = p5Merge(parts);
+    // 尾巴：從屁股往後伸，再往下往前捲成兩圈多的螺旋（關節在屁股）
+    const tp = [[0, 0, 0.012], [0, 0.004, -0.03]], tr = [0.02, 0.018], cy = -0.03, cz = -0.11, TURN = 2.2;
+    for (let i = 0; i <= 22; i++) { const s = i / 22, ps = s * TURN * 6.283, r = 0.066 * Math.pow(1 - s, 0.9) + 0.006; tp.push([0, cy + Math.cos(ps) * r, cz - Math.sin(ps) * r]); tr.push(0.0165 * (1 - s * 0.82)); }
+    P.tail = p5Merge([[p5Tube(tp, tr, { seg: 8, n: 64, capB: 1, up: [1, 0, 0] }), null, { uv: [0, 0, 2, 7] }]]);
+    P.tailPts = tp;
+    // 腿：上臂往外往後（後腿往前）折，前臂往下；腳是兩束對握的腳趾，像鉗子夾著樹枝
+    P.legs = {};
+    for (const fr of [1, -1]) for (const sx of [-1, 1]) {
+      const k = fr * 0.034;
+      const lg = p5Tube([[0, 0, 0], [sx * 0.022, 0.006, -k * 0.6], [sx * 0.036, 0.002, -k], [sx * 0.036, -0.04, -k * 0.45], [sx * 0.03, -0.078, 0.004 * fr]], [0.0125, 0.011, 0.0095, 0.008, 0.0075], { seg: 8, n: 16, capA: 0.5 });
+      const ps = [[lg, null, { uv: [0, 0, 1, 2] }]];
+      for (const d of [-1, 1]) {
+        const toe = p5Tube([[sx * 0.03, -0.074, 0.004 * fr], [sx * 0.03 + d * 0.014, -0.078, 0.006 * fr], [sx * 0.03 + d * 0.02, -0.09, 0.008 * fr], [sx * 0.03 + d * 0.014, -0.101, 0.009 * fr]], [[0.007, 0.0075], [0.0065, 0.0085], [0.0055, 0.008], [0.002, 0.003]], { seg: 6, n: 8, capB: 0.6, up: [0, 0, 1] });
+        ps.push([toe, null, { uv: [0, 0, 1, 0.6] }]);
+        ps.push([new THREE.ConeGeometry(0.0022, 0.008, 4), mat4(sx * 0.03 + d * 0.012, -0.1025, 0.009 * fr, 0, 0, d * 1.9), { col: '#3a3440', uv: [0, 0, 0.1, 0.1] }]);
+      }
+      P.legs[fr + ',' + sx] = p5Merge(ps);
+    }
+    // 眼塔：圓錐形一圈一圈的鱗，瞳孔在錐頂的小孔（軸朝 +z，掛在關節上轉）
+    const prof = [[0.0215, -0.004], [0.021, 0.002], [0.0185, 0.008], [0.014, 0.0135], [0.009, 0.0175], [0.0055, 0.0195], [0.004, 0.0198]].map(p => new THREE.Vector2(p[0], p[1]));
+    P.eye = p5Merge([[new THREE.LatheGeometry(prof, 12).rotateX(Math.PI / 2), mat4(0, 0, 0, 0, 0, 0, 1.2), { uv: [0, 0, 2, 0.6] }],
+      [new THREE.SphereGeometry(0.0046, 8, 6), mat4(0, 0, 0.0223, 0, 0, 0, 1.2, 1.2, 0.6), { col: '#050505', uv: [0, 0, 0.02, 0.02] }],
+      [new THREE.TorusGeometry(0.0052, 0.0011, 4, 10), mat4(0, 0, 0.0236, 0, 0, 0, 1.2), { col: '#ffd9a0', uv: [0, 0, 0.02, 0.02] }]]);
+    // 幻影用的簡單輪廓（身體＋頭＋尾巴，三角形少）
+    P.ghost = p5Merge([[p5Tube(CM_SPINE, CM_RAD, { seg: 8, n: 12, capA: 0.6, capB: 0.5, shape: bodyShape }), null, { uv: [0, 0, 3, 3] }], [p5Blob(cmHeadPt, 10, 8), mat4(...CM_HEAD), { uv: [0, 0, 3, 1.5] }],
+      [p5Tube(tp, tr, { seg: 5, n: 30, up: [1, 0, 0] }), mat4(CM_SPINE[0][0], CM_SPINE[0][1], CM_SPINE[0][2]), { uv: [0, 0, 2, 7] }]]);
+    return P;
+  });
+}
+// 眼睛一下一下地轉：每隔一小段時間換一個方向看，中間停住
+function cmLook(t, seed) {
+  const i = Math.floor(t), f = sstep(0, 0.22, t - i), a = Math.sin((i - 1) * 12.9898 + seed) * 43758.5453, b = Math.sin(i * 12.9898 + seed) * 43758.5453;
+  return lerp(a - Math.floor(a), b - Math.floor(b), f) * 2 - 1;
+}
+PET5_BUILD.chameleon = function (g) {
+  const P = cmParts(), mat = cmMat();
+  // 幻影：同一張鏡面，越後面的越淡
+  const ghostMats = [0, 1, 2].map(i => p5Once('cm:ghost' + i, () => new THREE.MeshMatcapMaterial({ matcap: mat.matcap, map: mat.map, color: 0xbfeaff, transparent: true, opacity: 0.4, depthWrite: false })));
+  const root = p5Joint(g, 0, 0, 0);
+  p5Mesh(root, P.body, mat);
+  const tail = p5Joint(root, ...CM_SPINE[0]); p5Mesh(tail, P.tail, mat);
+  const eyes = [-1, 1].map(s => { const j = p5Joint(root, CM_HEAD[0] + s * 0.019, CM_HEAD[1] + 0.008, CM_HEAD[2] + 0.014); p5Mesh(j, P.eye, mat); return j; });
+  const legs = [];
+  for (const fr of [1, -1]) for (const sx of [-1, 1]) { const j = p5Joint(root, sx * 0.022, 0.105, fr > 0 ? 0.072 : -0.085); p5Mesh(j, P.legs[fr + ',' + sx], mat); legs.push([j, fr, sx]); }
+  const ghosts = [0, 1, 2].map(i => { const m = p5Mesh(g, P.ghost, ghostMats[i]); m.visible = false; m.renderOrder = 4; return m; });
+  g.userData.anim = (t, s) => {
+    const w = s.walk * 0.5, gt = s.gait, tt = t + s.ph;
+    // 變色龍走路的前後搖：每一步身體往前送、又縮回來一點；站著時也輕輕晃
+    const rock = Math.sin(w * 2 + 0.6) * 0.012 * gt + Math.sin(tt * 1.3) * 0.004 * (1 - gt);
+    root.position.z = rock; root.position.y = Math.abs(Math.sin(w)) * 0.004 * gt + Math.sin(tt * 1.9) * 0.0015;
+    root.rotation.z = Math.sin(w) * 0.05 * gt; root.rotation.x = Math.sin(tt * 1.3) * 0.015;
+    for (const [j, fr, sx] of legs) {
+      const ph = w + (fr * sx > 0 ? 0 : Math.PI), sw = Math.sin(ph);
+      j.rotation.x = sw * 0.42 * gt - rock * 6;
+      j.rotation.z = sx * Math.max(0, Math.cos(ph)) * 0.22 * gt;      // 往前伸的那隻腳抬起來一點
+    }
+    tail.rotation.x = Math.sin(tt * 0.8) * 0.06 + Math.sin(w * 2) * 0.05 * gt; tail.rotation.y = Math.sin(tt * 0.6) * 0.1 + Math.sin(w) * 0.12 * gt;
+    tail.scale.z = tail.scale.y = 1 + Math.sin(tt * 0.5) * 0.04;      // 尾巴的捲鬆一點、緊一點
+    eyes.forEach((e, i) => { const sd = s.ph * 3.7 + i * 51.3, sp = i ? 0.43 : 0.61; e.rotation.set(cmLook(tt * sp + i * 0.37, sd + 9.1) * 0.55, (i ? 1 : -1) * 1.18 + cmLook(tt * sp + i * 0.37, sd) * 0.75, 0); });
+    // 鏡面的色調慢慢流動
+    mat.color.setHSL((t * 0.035 + 0.5) % 1, 0.45, 0.8);
+    // 受驚逃跑：身後錯開幾個淡淡的幻影
+    const fl = s.flee ? 1 : 0;
+    ghosts.forEach((m, i) => {
+      m.visible = !!fl; if (!fl) return;
+      const k = i + 1, wob = Math.sin(t * 9 + i * 2.1 + s.ph);
+      m.position.set((i === 1 ? -1 : 1) * (0.05 + 0.03 * i) + wob * 0.02, Math.abs(Math.sin(w + k)) * 0.01, -0.2 * k + rock);
+      m.rotation.y = wob * 0.12; m.scale.setScalar(1 + 0.05 * k);
+    });
+    if (fl) for (let i = 0; i < 3; i++) ghostMats[i].opacity = (0.42 - i * 0.12) * (0.75 + 0.25 * Math.sin(t * 23 + i * 2));
+  };
+};
+// 08 浮空水母豚（史詩級，會飄）：一隻小海豚的形狀（流線的身體、喙、額隆、鐮刀形的背鰭、兩片胸鰭、水平的尾鰭），
+// 但整隻是半透明的膠質，像水母：邊緣亮、中間透（matcap 做出菲涅耳的感覺），背比較藍、肚子偏粉白；
+// 身體裡有一條淡淡發光的脊和海月水母那種四瓣的環，星光粒子從頭流到尾、一閃一閃；
+// 肚子底下是水母的裙邊，垂著四條有皺邊的口腕和十條細觸手，慢慢飄。
+// 網格：膠質外殼（身體＋背鰭＋嘴縫，1）、尾鰭 1、胸鰭 2、發光的脊和環 1、星光粒子 1（Points）、裙邊和口腕 2、細觸手 2、眼睛 2。共 12 個。
+const JF_PTS = [[0, 0.56, -0.36], [0, 0.55, -0.25], [0, 0.55, -0.1], [0, 0.555, 0.05], [0, 0.56, 0.18], [0, 0.555, 0.265], [0, 0.528, 0.325], [0, 0.521, 0.4]];
+const JF_RAD = [[0.013, 0.03], [0.04, 0.064], [0.088, 0.097], [0.112, 0.117], [0.1, 0.106], [0.072, 0.08], [0.036, 0.031], [0.019, 0.014]];
+// 脊椎的查表（星光粒子、嘴縫、眼睛的位置都照它算）：每一格是 [y, z, 左右半徑, 上下半徑]
+function jfSpine() {
+  return p5Once('jf:spine', () => {
+    const N = 48, T = new Float32Array((N + 1) * 4), curve = new THREE.CatmullRomCurve3(JF_PTS.map(p => new THREE.Vector3(...p)), false, 'centripetal'), M = JF_RAD.length - 1;
+    for (let i = 0; i <= N; i++) {
+      const u = i / N, p = curve.getPoint(u), x = u * M, k = Math.min(M - 1, Math.floor(x)), t = x - k, A = JF_RAD[Math.max(0, k - 1)], B = JF_RAD[k], C = JF_RAD[k + 1], D = JF_RAD[Math.min(M, k + 2)];
+      T[i * 4] = p.y; T[i * 4 + 1] = p.z; T[i * 4 + 2] = Math.max(0, p5CR(A[0], B[0], C[0], D[0], t)); T[i * 4 + 3] = Math.max(0, p5CR(A[1], B[1], C[1], D[1], t));
+    }
+    return { N, T, at(u, q) { const x = clamp(u, 0, 1) * N, i = Math.min(N - 1, Math.floor(x)), f = x - i; return lerp(T[i * 4 + q], T[i * 4 + 4 + q], f); } };
+  });
+}
+// 身體斷面：額隆往上鼓、肚子有一點氣球的鼓、喙的上下扁一點
+const jfShape = (a, u) => 1 + 0.2 * Math.max(0, Math.sin(a)) * sstep(0.56, 0.7, u) * sstep(0.83, 0.72, u) + 0.05 * Math.max(0, -Math.sin(a)) * sstep(0.15, 0.4, u) * sstep(0.7, 0.5, u);
+function jfMats() {
+  return p5Once('jf:mats', () => {
+    // 膠質的 matcap：中間深一點的藍紫、越到邊緣越亮（像水母的邊），上面偏青、下面偏粉
+    const cap = p5Tex('jf:cap', 128, 128, (c, w, h) => {
+      const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w * 0.5);
+      g.addColorStop(0, '#3f58b0'); g.addColorStop(0.5, '#5c7cd6'); g.addColorStop(0.78, '#9dbcff'); g.addColorStop(0.93, '#f2f8ff'); g.addColorStop(1, '#ffffff');
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+      const v = c.createLinearGradient(0, 0, 0, h); v.addColorStop(0, 'rgba(160,240,255,.35)'); v.addColorStop(0.5, 'rgba(160,200,255,0)'); v.addColorStop(1, 'rgba(255,150,230,.4)');
+      c.fillStyle = v; c.fillRect(0, 0, w, h);
+      const q = c.createRadialGradient(w * 0.36, h * 0.28, 0, w * 0.36, h * 0.28, w * 0.2); q.addColorStop(0, 'rgba(255,255,255,.95)'); q.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = q; c.fillRect(0, 0, w, h);
+    }, true);
+    const star = p5Tex('jf:star', 32, 32, (c, w, h) => {
+      const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, '#fff'); g.addColorStop(0.18, 'rgba(255,255,255,.9)'); g.addColorStop(0.45, 'rgba(190,220,255,.25)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+      c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 1; c.beginPath(); c.moveTo(w / 2, 2); c.lineTo(w / 2, h - 2); c.moveTo(2, h / 2); c.lineTo(w - 2, h / 2); c.stroke();
+    }, true);
+    return {
+      shell: new THREE.MeshMatcapMaterial({ matcap: cap, vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false }),
+      frill: new THREE.MeshMatcapMaterial({ matcap: cap, color: 0xffd0f2, vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }),
+      core: new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }),
+      stars: new THREE.PointsMaterial({ map: star, size: 0.04, sizeAttenuation: true, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+    };
+  });
+}
+// 有皺邊的口腕：一條往下垂、慢慢扭轉的帶子，兩邊的邊緣一皺一皺
+function jfRibbon(L, w0, ph) {
+  const NS = 28, NA = 4, pos = [], uv = [], idx = [];
+  for (let i = 0; i <= NS; i++) {
+    const s = i / NS, tw = ph + s * 4.5, w = w0 * (0.3 + 0.7 * Math.sin(Math.PI * Math.min(1, s * 0.9 + 0.14))) * (1 - s * 0.35);
+    const cx = Math.sin(s * 4 + ph) * 0.02 * s, cz = Math.cos(s * 3.3 + ph * 1.7) * 0.02 * s - s * s * 0.05;
+    for (let j = 0; j <= NA; j++) {
+      const e = j / NA * 2 - 1, ruf = Math.sin(s * 40 + ph * 3 + e * 1.5) * 0.45 * w * Math.abs(e);
+      pos.push(cx + Math.cos(tw) * e * w - Math.sin(tw) * ruf, -s * L + Math.cos(s * 40 + ph) * 0.005 * Math.abs(e), cz + Math.sin(tw) * e * w + Math.cos(tw) * ruf); uv.push(j / NA, 1 - s);
+    }
+  }
+  for (let i = 0; i < NS; i++) for (let j = 0; j < NA; j++) { const a = i * (NA + 1) + j, b = a + 1, c = a + NA + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+const JF_BELLY = [0, 0.462, 0.03], JF_TAIL = [0, 0.56, -0.355], JF_NS = 72;
+function jfParts() {
+  return p5Once('jf:parts', () => {
+    const P = {}, S = jfSpine();
+    // 外殼：身體一條管子（尾柄 → 肚子 → 額隆 → 喙）、鐮刀形的背鰭、嘴縫
+    const body = p5Tube(JF_PTS, JF_RAD, { seg: 22, n: 44, capA: 0.5, capB: 0.8, shape: jfShape });
+    const dorsal = p5Tube([[0, 0.635, 0.0], [0, 0.69, -0.02], [0, 0.745, -0.065], [0, 0.775, -0.125]], [[0.012, 0.075], [0.009, 0.055], [0.006, 0.034], [0.002, 0.008]], { seg: 10, n: 12, up: [0, 0, 1], capB: 0.6 });
+    const parts = [[body, null, {}], [dorsal, null, {}]];
+    for (const sx of [-1, 1]) {
+      const mp = [];
+      for (let i = 0; i <= 8; i++) { const u = 0.985 - i / 8 * 0.3, dy = -0.2 - 0.22 * Math.sin(i / 8 * 1.7) + 0.2 * (i / 8) * (i / 8), rx = S.at(u, 2), ry = S.at(u, 3); mp.push([sx * rx * Math.sqrt(1 - dy * dy) * 1.01, S.at(u, 0) + dy * ry, S.at(u, 1)]); }
+      parts.push([p5Tube(mp, mp.map(() => 0.0022), { seg: 4, n: 20 }), null, { col: '#27357a' }]);
+    }
+    P.shell = p5Merge(parts);
+    // 背是藍的、肚子粉白（照高度改頂點顏色；嘴縫那種深色的不動）
+    const jfTint = gm => { const p = gm.attributes.position, c = gm.attributes.color, a = new THREE.Color('#8fb0ff'), b = new THREE.Color('#fff0fa'); for (let i = 0; i < p.count; i++) { if (c.getX(i) < 0.5) continue; const k = sstep(0.62, 0.46, p.getY(i)); c.setXYZ(i, lerp(a.r, b.r, k), lerp(a.g, b.g, k), lerp(a.b, b.b, k)); } return gm; };
+    jfTint(P.shell);
+    // 尾鰭：水平的兩片，後緣中間有缺刻（關節在尾柄）
+    const fl = [];
+    for (const sx of [-1, 1]) fl.push([p5Tube([[0, 0, 0.015], [sx * 0.05, 0, -0.012], [sx * 0.105, 0, -0.05], [sx * 0.15, 0.004, -0.105]], [[0.034, 0.009], [0.042, 0.008], [0.03, 0.005], [0.004, 0.002]], { seg: 10, n: 12, capB: 0.6 }), null, { col: '#a8c0ff' }]);
+    P.fluke = p5Merge(fl);
+    // 胸鰭：往外往後下方的槳（關節在胸口兩側）
+    P.pec = {};
+    for (const sx of [-1, 1]) P.pec[sx] = p5Merge([[p5Tube([[0, 0, 0], [sx * 0.045, -0.025, -0.02], [sx * 0.095, -0.06, -0.065], [sx * 0.125, -0.085, -0.12]], [[0.028, 0.011], [0.04, 0.008], [0.03, 0.006], [0.005, 0.002]], { seg: 10, n: 12, capB: 0.6 }), null, { col: '#b8ccff' }]]);
+    // 身體裡發光的東西：一條脊，加上海月水母那種四瓣的環
+    const core = [[p5Tube(JF_PTS.slice(0, 7).map(p => [p[0], p[1] + 0.012, p[2]]), [0.004, 0.008, 0.012, 0.013, 0.011, 0.008, 0.003], { seg: 6, n: 24, capA: 1, capB: 1 }), null, { col: '#7fd8ff' }]];
+    for (let i = 0; i < 4; i++) core.push([new THREE.TorusGeometry(0.024, 0.006, 5, 14), mat4(Math.cos(i * 1.571 + 0.785) * 0.036, 0.6, 0.02 + Math.sin(i * 1.571 + 0.785) * 0.036, Math.PI / 2, 0, 0), { col: '#ff9ae0' }]);
+    P.core = p5Merge(core);
+    // 肚子底下：水母的裙邊（波浪邊）和四條口腕，分成前後兩個網格各自飄
+    const skirt = p5Tube([[0, 0.02, 0], [0, -0.008, 0], [0, -0.035, 0], [0, -0.058, 0]], [[0.04, 0.07], [0.066, 0.1], [0.078, 0.116], [0.074, 0.112]], { seg: 36, n: 10, up: [0, 0, 1], shape: (a, u) => 1 + 0.09 * u * u * Math.sin(a * 9) });
+    P.armA = p5Merge([[skirt, null, { col: '#e8dcff' }], [jfRibbon(0.33, 0.03, 0.4), mat4(0.03, -0.02, 0.04), {}], [jfRibbon(0.3, 0.028, 2.3), mat4(-0.032, -0.02, 0.03), {}]]);
+    P.armB = p5Merge([[jfRibbon(0.36, 0.03, 4.1), mat4(0.026, -0.02, -0.04), {}], [jfRibbon(0.28, 0.026, 5.6), mat4(-0.028, -0.02, -0.05), {}]]);
+    // 細觸手：從裙邊的邊緣垂下來，長短不一，最長的尖端剛好碰到 y = 0
+    const tent = k0 => { const ps = []; for (let i = k0; i < 10; i += 2) { const a = i / 10 * 6.283 + 0.3, L = 0.26 + ((i * 37) % 10) / 10 * 0.14, x = Math.cos(a) * 0.085, z = Math.sin(a) * 0.12, pts = [];
+      for (let j = 0; j <= 5; j++) { const s = j / 5; pts.push([x * (1 + 0.15 * s) + Math.sin(s * 5 + i) * 0.012 * s, -0.055 - s * L, z * (1 + 0.1 * s) + Math.cos(s * 4 + i * 2) * 0.012 * s - s * s * 0.04]); }
+      ps.push([p5Tube(pts, [0.0045, 0.0035, 0.003, 0.0025, 0.002, 0.0012], { seg: 4, n: 16 }), null, { col: i % 4 < 2 ? '#ffffff' : '#ffc0ec' }]); } return p5Merge(ps); };
+    P.tentA = tent(0); P.tentB = tent(1);
+    // 星光粒子：位置和亮度每一幀照時間算（整種共用一份）
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(JF_NS * 3), 3)); sg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(JF_NS * 3), 3));
+    P.stars = sg;
+    let sd = 11; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    P.sv = Array.from({ length: JF_NS }, () => ({ u: rnd(), sp: 0.05 + rnd() * 0.09, a: rnd() * 6.283, f: Math.sqrt(rnd()) * 0.78, tw: 2 + rnd() * 5, hue: rnd() }));
+    return P;
+  });
+}
+// 星光從頭流到尾：沿著脊椎的查表走，繞著脊慢慢轉，一閃一閃，到頭尾淡掉
+function jfFlow(P, t) {
+  if (P.lastT === t) return; P.lastT = t;
+  const S = jfSpine(), pos = P.stars.attributes.position, col = P.stars.attributes.color;
+  for (let i = 0; i < JF_NS; i++) {
+    const v = P.sv[i], q = v.u - t * v.sp, u = q - Math.floor(q), uu = 0.04 + u * 0.73, a = v.a + t * v.sp * 6, rx = S.at(uu, 2) * v.f, ry = S.at(uu, 3) * v.f;
+    pos.setXYZ(i, Math.cos(a) * rx, S.at(uu, 0) + Math.sin(a) * ry, S.at(uu, 1));
+    const tw = Math.sin(t * v.tw + i * 1.7), b = (0.25 + 0.75 * tw * tw) * sstep(0, 0.1, u) * sstep(1, 0.88, u);
+    col.setXYZ(i, b * (v.hue < 0.25 ? 1 : 0.8), b * (v.hue > 0.8 ? 0.8 : 0.95), b * (v.hue < 0.25 ? 0.7 : 1));
+  }
+  pos.needsUpdate = col.needsUpdate = true;
+}
+PET5_BUILD.jellyfin = function (g) {
+  const P = jfParts(), M = jfMats(), S = jfSpine();
+  const root = p5Joint(g, 0, 0, 0), body = p5Joint(root, 0, 0.55, 0), B = (x, y, z) => [x, y - 0.55, z];
+  const core = p5Mesh(body, P.core, M.core, 0, -0.55, 0); core.renderOrder = 1;
+  const stars = new THREE.Points(P.stars, M.stars); stars.position.y = -0.55; stars.frustumCulled = false; stars.renderOrder = 3; body.add(stars);
+  for (const sx of [-1, 1]) { const u = 0.655, rx = S.at(u, 2); p5Eye(body, sx * rx * 0.93, S.at(u, 0) - 0.55 - 0.012, S.at(u, 1), 0.0095, { iris: '#101830', nz: 0.25 }); }
+  p5Mesh(body, P.shell, M.shell, 0, -0.55, 0).renderOrder = 2;
+  const tail = p5Joint(body, ...B(...JF_TAIL)); p5Mesh(tail, P.fluke, M.shell).renderOrder = 2;
+  const pecs = [-1, 1].map(sx => { const j = p5Joint(body, ...B(sx * 0.082, 0.5, 0.13)); p5Mesh(j, P.pec[sx], M.shell).renderOrder = 2; return j; });
+  const hang = [P.armA, P.armB, P.tentA, P.tentB].map((gm, i) => { const j = p5Joint(body, ...B(...JF_BELLY)); p5Mesh(j, gm, M.frill).renderOrder = 2; return j; });
+  g.userData.anim = (t, s) => {
+    const tt = t + s.ph, gt = s.gait, sw = tt * 2.2 + s.walk * 0.35, k = 0.45 + 0.55 * gt;
+    jfFlow(P, t);
+    // 尾鰭上下擺，身體跟著反方向點頭；像氣球一樣慢慢鼓起來、縮回去
+    tail.rotation.x = Math.sin(sw) * 0.5 * k;
+    body.rotation.x = -Math.sin(sw - 0.9) * 0.05 * k - 0.05 * gt + Math.sin(tt * 0.7) * 0.03;
+    body.rotation.y = Math.sin(tt * 0.5) * 0.06;
+    const br = Math.sin(tt * 1.4) * 0.02; body.scale.set(1 + br, 1 + br, 1 - br * 0.5);
+    pecs.forEach((j, i) => { const sx = i ? 1 : -1; j.rotation.z = sx * (0.1 + Math.sin(tt * 1.6 + i * 0.6) * 0.22 * (1 - 0.5 * gt)); j.rotation.y = sx * (Math.sin(tt * 1.6 + 1.2 + i * 0.6) * 0.2 - 0.25 * gt); });
+    // 裙邊一縮一放，口腕和觸手各自慢慢飄，游的時候往後拖
+    hang.forEach((j, i) => {
+      j.rotation.x = Math.sin(tt * 1.1 + i * 1.7) * 0.1 + gt * (0.3 + 0.08 * i) + Math.sin(sw) * 0.05 * k;
+      j.rotation.z = Math.cos(tt * 0.9 + i * 2.3) * 0.08;
+      const pu = 1 + Math.sin(tt * 2 - i * 0.7) * (i < 2 ? 0.07 : 0.1); j.scale.set(pu, 1 - (pu - 1) * 0.6, pu);
+    });
+    M.core.opacity = 0.34 + 0.14 * Math.sin(t * 1.8);
+  };
+};
+// 09 雲朵羊駝（史詩級）：寫實的羊駝——長脖子、小頭、裂開的上唇、大而溫和的眼睛（橫瞳孔、長睫毛）、矛尖形的耳朵、
+// 細長的腿（前腿有腕、後腿的飛節往後折）和兩趾的蹄。臉、脖子和腿是奶油色的短毛；
+// 身上的毛是一團一團的積雨雲（很多半球形的凸起擠在一起，上面白、底下和縫裡是灰藍色），頭頂也有一撮雲；
+// 雲底下飄著細細的雨絲、偶爾有一下很淡的閃電微光，身後的地上有三個反光的小水窪。
+// 網格：身上的雲 1、脖子和頭（＋耳朵、睫毛）1、頭頂和脖子上的雲 1、眼睛 2、腿 4、雨絲 1、閃電微光 1、水窪 1。共 12 個。
+const AP_NECK = [0, 0.86, 0.24], AP_HEAD = [0, 0.53, 0.13];      // 脖子的關節；頭的中心（相對於脖子關節）
+// 頭：圓圓的額頭、短而鈍的口鼻往前往下收
+function apHeadPt(x, y, z, o) {
+  const fr = sstep(0, 1.25, z), st = sstep(0.05, 0.5, z);      // st：額頭到口鼻中間那一階
+  o.x = x * 0.088 * (1 - 0.4 * fr) * (1 + 0.12 * sstep(0.6, 0.95, z));
+  o.y = y * (y > 0 ? 0.09 * (1 - 0.5 * st) : 0.072 * (1 - 0.25 * fr)) - 0.024 * fr * fr;
+  o.z = z > 0 ? Math.pow(z, 0.8) * 0.18 : z * 0.1;
+}
+// 一團雲：橢圓球上擠滿半球形的凸起（像花椰菜）；頂點顏色上面白、朝下的面和凸起之間的縫是灰藍色
+function apPuff(R, nb, rb, amp, seed, segU, segV) {
+  let s = seed * 7919 + 13; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, B = [], hs = [];
+  for (let i = 0; i < nb; i++) { const y = rnd() * 2 - 1, a = rnd() * 6.283, q = Math.sqrt(1 - y * y); B.push([q * Math.cos(a) * R[0], y * R[1], q * Math.sin(a) * R[2], rb * (0.7 + rnd() * 0.6), 0.55 + rnd() * 0.45]); }
+  const gm = p5Blob((x, y, z, o) => {
+    const px = x * R[0], py = y * R[1], pz = z * R[2]; let h = 0;
+    for (const b of B) { const d2 = ((px - b[0]) ** 2 + (py - b[1]) ** 2 + (pz - b[2]) ** 2) / (b[3] * b[3]); if (d2 < 1) h = Math.max(h, b[4] * Math.sqrt(1 - d2)); }
+    hs.push(h);
+    const k = 1 + h * amp / (Math.hypot(px, py, pz) || 1);
+    o.set(px * k, py * k, pz * k);
+  }, segU, segV);
+  const N = gm.attributes.normal, col = new Float32Array(N.count * 3), top = new THREE.Color('#e9ebf0'), und = new THREE.Color('#3f4c72');
+  for (let i = 0; i < N.count; i++) { const u = sstep(-0.55, 0.5, N.getY(i)), cr = 0.42 + 0.58 * sstep(0.02, 0.55, hs[i]); col[i * 3] = lerp(und.r, top.r, u) * cr; col[i * 3 + 1] = lerp(und.g, top.g, u) * cr; col[i * 3 + 2] = lerp(und.b, top.b, u) * (cr * 0.9 + 0.1); }
+  gm.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return gm;
+}
+function apMats() {
+  return p5Once('ap:mats', () => {
+    // 短毛的貼圖：左半邊是一般的毛（脖子、腿），右半邊是臉（鼻孔、裂開的上唇、嘴縫、眼眶）
+    const fur = p5Tex('ap:fur', 512, 512, (c, w, h) => {
+      c.fillStyle = '#eadfc6'; c.fillRect(0, 0, w, h);
+      p5Fur(c, w, h, { n: 5200, len: 9, dir: Math.PI / 2, spread: 0.55, cols: ['#fff8e6', '#cdbc98', '#f4ead0', '#b9a884', '#e0d2b0'], alpha: 0.55, lw: 1.2, seed: 3 });
+      const cx = 384, cy = 256;
+      let g = c.createRadialGradient(cx, cy + 6, 4, cx, cy + 6, 64); g.addColorStop(0, 'rgba(120,98,84,.75)'); g.addColorStop(0.55, 'rgba(150,128,108,.4)'); g.addColorStop(1, 'rgba(150,128,108,0)');
+      c.fillStyle = g; c.fillRect(256, 150, 256, 220);
+      c.fillStyle = '#1c1410';
+      for (const sx of [-1, 1]) { c.beginPath(); c.ellipse(cx + sx * 12, cy - 22, 4.5, 9, sx * 0.55, 0, 7); c.fill(); }
+      c.strokeStyle = '#2a1d16'; c.lineWidth = 3; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(cx, cy - 12); c.lineTo(cx, cy + 12); c.stroke();                                           // 上唇中間的裂縫
+      for (const sx of [-1, 1]) { c.beginPath(); c.moveTo(cx, cy + 12); c.quadraticCurveTo(cx + sx * 16, cy + 22, cx + sx * 50, cy + 12); c.stroke(); }   // 嘴縫
+      for (const sx of [-1, 1]) { g = c.createRadialGradient(cx + sx * 52, 212, 6, cx + sx * 52, 212, 26); g.addColorStop(0, 'rgba(90,70,52,.45)'); g.addColorStop(1, 'rgba(70,52,38,0)'); c.fillStyle = g; c.fillRect(cx + sx * 52 - 28, 184, 56, 56); }
+    }, true);
+    const rain = p5Tex('ap:rain', 64, 128, (c, w, h) => {
+      c.clearRect(0, 0, w, h); c.lineCap = 'round';
+      let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+      for (let i = 0; i < 9; i++) { const x = 3 + rnd() * (w - 6), y = rnd() * h, l = 12 + rnd() * 16; for (const oy of [-h, 0, h]) { const g = c.createLinearGradient(0, y + oy, 0, y + oy + l); g.addColorStop(0, 'rgba(220,235,255,0)'); g.addColorStop(1, 'rgba(235,245,255,.95)'); c.strokeStyle = g; c.lineWidth = 1.3; c.beginPath(); c.moveTo(x, y + oy); c.lineTo(x, y + oy + l); c.stroke(); } }
+    });
+    const pud = p5Tex('ap:pud', 128, 128, (c, w, h) => {
+      c.clearRect(0, 0, w, h);
+      // 不規則的一灘：幾個圓疊在一起，裡面是天空的倒影和一道亮光
+      c.save(); c.beginPath();
+      for (const [x, y, r] of [[0.5, 0.5, 0.36], [0.33, 0.42, 0.2], [0.68, 0.6, 0.22], [0.6, 0.34, 0.2], [0.38, 0.66, 0.2]]) { c.moveTo(x * w + r * w, y * h); c.arc(x * w, y * h, r * w, 0, 7); }
+      c.clip();
+      const g = c.createLinearGradient(0, 0, w, h); g.addColorStop(0, 'rgba(210,232,255,.9)'); g.addColorStop(0.5, 'rgba(120,160,215,.7)'); g.addColorStop(1, 'rgba(70,100,160,.75)');
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+      c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 3; c.beginPath(); c.ellipse(w * 0.44, h * 0.42, w * 0.2, h * 0.09, -0.5, 3.4, 5.6); c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,.4)'; c.lineWidth = 1.5; for (const r of [0.1, 0.17]) { c.beginPath(); c.ellipse(w * 0.6, h * 0.6, w * r, h * r, 0, 0, 7); c.stroke(); }
+      c.restore();
+    }, true);
+    return {
+      skin: p5Lit('ap:skin', { map: fur, vertexColors: true }, 0.5),
+      cloud: p5Lit('ap:cloud', { vertexColors: true }, 0.25),
+      rain: p5Glow('ap:rain', { map: rain, color: 0xdcecff, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }),
+      // 閃電的微光：中間亮、越到輪廓越淡的一團光（matcap 是一張放射狀的漸層，所以沒有硬邊）
+      flash: p5Once('ap:flash', () => new THREE.MeshMatcapMaterial({ matcap: p5Tex('ap:flashcap', 64, 64, (c, w, h) => { const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w * 0.48); g.addColorStop(0, '#f4f2ff'); g.addColorStop(0.35, '#8f96e0'); g.addColorStop(0.75, '#22244a'); g.addColorStop(1, '#000'); c.fillStyle = '#000'; c.fillRect(0, 0, w, h); c.fillStyle = g; c.fillRect(0, 0, w, h); }, true), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })),
+      pud: p5Glow('ap:pud', { map: pud, transparent: true, opacity: 0.8, depthWrite: false }),
+    };
+  });
+}
+function apParts() {
+  return p5Once('ap:parts', () => {
+    const P = {}, v = new THREE.Vector3(), FUR = [0.02, 0.02, 0.48, 0.98], DARK = '#3a3028';
+    // 身上的雲：一大團橢圓的，加上胸口、肩、背、臀、尾巴幾團小的，輪廓才會一坨一坨
+    const cl = [[apPuff([0.2, 0.2, 0.4], 70, 0.11, 0.075, 1, 40, 24), mat4(0, 0.78, -0.08), {}]];
+    for (const [x, y, z, r, sd] of [[0, 0.9, 0.27, 0.13, 2], [0, 1.0, -0.22, 0.13, 3], [0, 0.99, 0.06, 0.12, 4], [0, 0.88, -0.47, 0.13, 5], [0, 0.84, -0.6, 0.065, 6],
+      [0.15, 0.64, 0.2, 0.105, 7], [-0.15, 0.64, 0.2, 0.105, 8], [0.16, 0.66, -0.36, 0.12, 9], [-0.16, 0.66, -0.36, 0.12, 10], [0, 0.58, -0.08, 0.12, 11]])
+      cl.push([apPuff([r, r * 0.9, r * 1.1], 14, r * 0.6, r * 0.34, sd, 16, 12), mat4(x, y, z), {}]);
+    P.cloud = p5Merge(cl);
+    // 頭頂的一撮雲，加上脖子後面兩小團（跟著脖子動）
+    P.knot = p5Merge([[apPuff([0.062, 0.05, 0.066], 12, 0.04, 0.026, 21, 16, 10), mat4(AP_HEAD[0], AP_HEAD[1] + 0.082, AP_HEAD[2] - 0.025), {}],
+      [apPuff([0.075, 0.08, 0.07], 10, 0.05, 0.028, 22, 12, 8), mat4(0, 0.1, 0.0), {}], [apPuff([0.06, 0.07, 0.055], 9, 0.04, 0.022, 23, 12, 8), mat4(0, 0.25, 0.045), {}]]);
+    // 脖子和頭：長脖子微微往前，小小的頭、鈍鈍的口鼻；矛尖形的耳朵；眼睛上面一道深色的睫毛
+    const neck = p5Tube([[0, -0.07, -0.03], [0, 0.1, 0.05], [0, 0.28, 0.085], [0, 0.44, 0.1], [0, 0.535, 0.11]], [[0.11, 0.12], [0.094, 0.1], [0.078, 0.082], [0.068, 0.072], [0.062, 0.066]], { seg: 12, n: 14, up: [0, 0, 1], capB: 0.6 });
+    const hp = [[neck, null, { uv: FUR }], [p5Blob(apHeadPt, 24, 16), mat4(...AP_HEAD), { uv: [0.5, 0, 1, 1] }]];
+    P.eyes = [];
+    for (const sx of [-1, 1]) {
+      hp.push([p5Tube([[sx * 0.04, 0.055, -0.04], [sx * 0.054, 0.11, -0.05], [sx * 0.064, 0.17, -0.045], [sx * 0.066, 0.205, -0.036]], [[0.014, 0.01], [0.026, 0.009], [0.02, 0.007], [0.004, 0.003]], { seg: 8, n: 10, up: [0, 0, 1], capB: 0.5 }), mat4(...AP_HEAD), { uv: FUR, col: '#f0e2c8' }]);
+      v.set(sx * 0.8, 0.3, 0.42).normalize(); apHeadPt(v.x, v.y, v.z, v);
+      const e = [AP_HEAD[0] + v.x * 0.86, AP_HEAD[1] + v.y, AP_HEAD[2] + v.z]; P.eyes.push(e);
+      hp.push([p5Tube([[e[0] + sx * 0.012, e[1] + 0.012, e[2] + 0.026], [e[0] + sx * 0.026, e[1] + 0.02, e[2] + 0.004], [e[0] + sx * 0.016, e[1] + 0.013, e[2] - 0.024]], [[0.003, 0.003], [0.006, 0.004], [0.003, 0.003]], { seg: 6, n: 8, capA: 0.5, capB: 0.5 }), null, { uv: FUR, col: '#2a2018' }]);
+    }
+    P.head = p5Merge(hp);
+    // 腿：關節在肩和髖，往下長。前腿直直的、中間是腕；後腿膝蓋往前、飛節往後折。腳是兩趾的蹄
+    const leg = (pts, rs, fy, fz) => {
+      const ps = [[p5Tube(pts, rs, { seg: 9, n: 14, up: [0, 0, 1], capA: 0.5, capB: 0.4 }), null, { uv: FUR }]];
+      for (const d of [-1, 1]) ps.push([new THREE.SphereGeometry(1, 8, 6), mat4(d * 0.019, fy + 0.022, fz + 0.022, 0.15, d * 0.14, 0, 0.021, 0.022, 0.04), { uv: FUR, col: DARK }]);
+      return p5Merge(ps);
+    };
+    P.legF = leg([[0, 0.02, 0], [0, -0.17, 0.012], [0, -0.325, 0.02], [0, -0.48, 0.004], [0, -0.585, 0.008]], [[0.075, 0.08], [0.052, 0.056], [0.042, 0.044], [0.03, 0.032], [0.033, 0.034]], -0.62, 0.008);
+    P.legH = leg([[0, 0.02, 0], [0, -0.16, 0.045], [0, -0.35, -0.055], [0, -0.52, -0.03], [0, -0.625, -0.012]], [[0.085, 0.105], [0.06, 0.078], [0.042, 0.046], [0.03, 0.032], [0.033, 0.034]], -0.66, -0.012);
+    // 雨絲：肚子底下幾片直立的透明卡，貼圖往下捲
+    const card = (w, h) => new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0);
+    P.rain = p5Merge([[card(0.72, 0.56), mat4(0.02, 0.02, -0.08, 0, Math.PI / 2, 0), { uv: [0, 0, 4, 2] }], [card(0.42, 0.56), mat4(0, 0.02, 0.1, 0, 0.2, 0), { uv: [0.3, 0.2, 2.7, 2.2] }], [card(0.42, 0.56), mat4(0, 0.02, -0.26, 0, -0.25, 0), { uv: [0.6, 0.5, 3, 2.5] }]]);
+    P.flash = new THREE.SphereGeometry(1, 14, 8);
+    // 小水窪：三片貼著地的薄片，在身後
+    const disc = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
+    P.pud = p5Merge([[disc, mat4(0.13, 0.005, -0.46, 0, 0.4, 0, 0.13, 1, 0.11), {}], [disc, mat4(-0.12, 0.006, -0.66, 0, 2.1, 0, 0.1, 1, 0.085), {}], [disc, mat4(0.04, 0.007, -0.84, 0, 4, 0, 0.07, 1, 0.06), {}]]);
+    return P;
+  });
+}
+PET5_BUILD.alpaca = function (g) {
+  const P = apParts(), M = apMats();
+  g.userData.ringR = 0.6;
+  const root = p5Joint(g, 0, 0, 0);
+  const cloud = p5Joint(root, 0, 0.8, -0.08); p5Mesh(cloud, P.cloud, M.cloud, 0, -0.8, 0.08);
+  const neck = p5Joint(root, ...AP_NECK); p5Mesh(neck, P.head, M.skin);
+  const knot = p5Mesh(neck, P.knot, M.cloud);
+  P.eyes.forEach((e, i) => p5Eye(neck, e[0], e[1], e[2], 0.024, { iris: '#3a2616', pupil: 'bar', nx: i ? 1 : -1, ny: 0.05, nz: 0.42 }));
+  const legs = [];
+  for (const [sx, y, z, gm, ph] of [[-1, 0.62, 0.2, P.legF, 0], [1, 0.62, 0.2, P.legF, Math.PI], [-1, 0.66, -0.36, P.legH, Math.PI], [1, 0.66, -0.36, P.legH, 0]]) { const j = p5Joint(root, sx * 0.105, y, z); p5Mesh(j, gm, M.skin); legs.push([j, ph]); }
+  const rain = p5Mesh(root, P.rain, M.rain); rain.renderOrder = 2;
+  const flash = p5Mesh(root, P.flash, M.flash, 0, 0.54, -0.08); flash.scale.set(0.3, 0.15, 0.5); flash.renderOrder = 2;
+  const pud = p5Mesh(g, P.pud, M.pud); pud.renderOrder = 1;
+  g.userData.anim = (t, s) => {
+    const w = s.walk, gt = s.gait, tt = t + s.ph;
+    // 四條長腿對角一起動，身體小小起伏；脖子走路時前後點，站著時慢慢轉頭看
+    for (const [j, ph] of legs) j.rotation.x = Math.sin(w + ph) * 0.42 * gt;
+    root.position.y = (Math.abs(Math.sin(w)) - 0.5) * 0.014 * gt;
+    neck.rotation.x = Math.sin(w * 2 + 0.5) * 0.045 * gt + 0.06 * gt + Math.sin(tt * 0.6) * 0.03;
+    neck.rotation.y = Math.sin(tt * 0.37) * 0.3 * (1 - gt); neck.rotation.z = Math.sin(tt * 0.9) * 0.02;
+    // 雲毛微微鼓動
+    const br = Math.sin(tt * 1.5) * 0.018; cloud.scale.set(1 + br, 1 + br * 1.3, 1 + br * 0.5); cloud.rotation.z = Math.sin(w) * 0.02 * gt;
+    knot.scale.setScalar(1 + Math.sin(tt * 1.9 + 1) * 0.02);
+    // 雨絲一直往下落（一陣大一陣小）；偶爾肚子底下閃一下
+    M.rain.map.offset.y = t * 1.15; M.rain.opacity = 0.4 + 0.35 * Math.sin(t * 0.5) * Math.sin(t * 0.5);
+    const fx = (tt / 5.3) % 1; flash.visible = fx < 0.05 && Math.sin(fx * 700) > -0.2;
+    pud.scale.setScalar(1 + Math.sin(t * 2.4) * 0.03);
+  };
+};
+// 10 鐘錶發條兔（傳說級）：寫實的灰褐色野兔，蹲坐弓背、大後腿、長耳朵（耳廓凹面是粉色的）。
+// 背上嵌著一塊掀開蓋子的黃銅機芯：三個互相咬合的齒輪（12、8、6 齒，轉速照齒數比、方向相反）、來回擺的擺輪、
+// 小小的琺瑯錶面（羅馬數字、會走的指針）；屁股上插著一支蝴蝶形的發條鑰匙慢慢轉；兩隻耳朵根部一根軸上各一個小齒輪，耳朵上有黃銅箍和鉚釘。
+// 整隻共用一張 512 的貼圖（毛、耳朵、黃銅、錶面、眼睛各佔一格）和一張反光貼圖（只有金屬、眼睛會反光）。
+// 網格（14 個）：身體（含機芯的底座、蓋子）、頭（含眼睛、鬍鬚）、鼻子、左耳、右耳、耳根齒輪、前腿一對、後腿一對、
+//   齒輪 ×3、擺輪、指針、發條鑰匙
+const RB_CELL = { tube: [0, 0, 512, 176], head: [0, 176, 288, 176], ear: [288, 176, 128, 176], leg: [416, 176, 96, 176], brass: [0, 352, 160, 160], dial: [160, 352, 128, 128], eye: [288, 352, 64, 64], white: [352, 352, 64, 64], lid: [416, 352, 96, 96], pink: [288, 416, 32, 32], dark: [320, 416, 32, 32], red: [352, 416, 32, 32] };
+const rbUV = k => { const [x, y, w, h] = RB_CELL[k]; return [(x + 2) / 512, 1 - (y + h - 2) / 512, (x + w - 2) / 512, 1 - (y + 2) / 512]; };
+const RB_EYE = [0.9, 0.34, 0.27];
+// 舊黃銅：刷過的紋路、氧化的暗斑、一點銅綠；回傳 [r, g, b, 反光]
+function rbBrassPx(x, y, dark) {
+  const n = fbm3(x / 26, y / 26, 1.5, 4), ox = sstep(0.56, 0.8, fbm3(x / 19 + 9, y / 19, 3.1, 4)), br = fbm3(x / 3, y / 70, 7, 3), vg = sstep(0.66, 0.8, fbm3(x / 11, y / 11 + 5, 9.3, 3)) * ox;
+  let r = 176 + n * 60 + br * 26, g = 132 + n * 52 + br * 22, b = 48 + n * 26 + br * 8;
+  r = r * (1 - ox * 0.45) + vg * 8; g = g * (1 - ox * 0.44) + vg * 36; b = b * (1 - ox * 0.32) + vg * 28;
+  const k = dark ? 0.72 : 1;
+  return [r * k, g * k, b * k, (0.5 + br * 0.5) * (1 - ox * 0.8)];
+}
+function rbPaint(c, spec) {
+  const cell = (k, f) => { const [x, y, w, h] = RB_CELL[k]; c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.translate(x, y); f(w, h, x, y); c.restore(); };
+  const grad = (x0, y0, x1, y1, st) => { const g = c.createLinearGradient(x0, y0, x1, y1); st.forEach(([t, col]) => g.addColorStop(t, col)); return g; };
+  if (spec) {
+    c.fillStyle = '#000'; c.fillRect(0, 0, 512, 512);
+    for (const k of ['brass', 'lid']) { const [x0, y0, w, h] = RB_CELL[k], im = c.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = rbBrassPx(x, y, k === 'lid')[3] * 255, i = (y * w + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; } c.putImageData(im, x0, y0); }
+    cell('dial', (w, h) => { c.fillStyle = '#999'; c.fillRect(0, 0, w, h); }); cell('eye', (w, h) => { c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); });
+    cell('dark', (w, h) => { c.fillStyle = '#ccc'; c.fillRect(0, 0, w, h); }); cell('red', (w, h) => { c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); }); cell('pink', (w, h) => { c.fillStyle = '#444'; c.fillRect(0, 0, w, h); });
+    return;
+  }
+  // 身體：u 0.25 是背（深）、0.75 是肚子（白）
+  cell('tube', (w, h) => {
+    c.fillStyle = grad(0, 0, w, 0, [[0, '#94806a'], [0.25, '#6b5a47'], [0.5, '#94806a'], [0.6, '#cdbfa9'], [0.75, '#efe9dc'], [0.9, '#cdbfa9'], [1, '#94806a']]); c.fillRect(0, 0, w, h);
+    p5Fur(c, w, h, { n: 6500, len: 9, dir: -Math.PI / 2, spread: 0.4, cols: ['#3a2f24', '#57483a', '#b9a688', '#d9cbb0', '#2a221b', '#8a7860'], alpha: 0.5, lw: 1.1, seed: 3 });
+    c.fillStyle = grad(0, 0, w, 0, [[0.56, 'rgba(240,233,220,0)'], [0.75, 'rgba(240,233,220,.8)'], [0.94, 'rgba(240,233,220,0)']]); c.fillRect(0, 0, w, h);
+    c.beginPath(); c.rect(w * 0.6, 0, w * 0.3, h); c.clip();
+    p5Fur(c, w, h, { n: 1200, len: 8, dir: -Math.PI / 2, spread: 0.5, cols: ['#ffffff', '#cfc4b0', '#e8e0d0'], alpha: 0.4, seed: 5 });
+  });
+  // 頭：上面深、臉頰和下巴淡；眼睛周圍一圈淡色的毛、鼻子、分瓣的上唇
+  cell('head', (w, h) => {
+    c.fillStyle = grad(0, 0, 0, h, [[0, '#6b5a47'], [0.35, '#8c7862'], [0.6, '#b3a189'], [0.78, '#e6ddcc'], [1, '#f1ebe0']]); c.fillRect(0, 0, w, h);
+    p5Fur(c, w, h, { n: 3600, len: 6, dir: Math.PI / 2, spread: 0.9, cols: ['#3a2f24', '#57483a', '#b9a688', '#d9cbb0', '#8a7860'], alpha: 0.45, seed: 8 });
+    c.fillStyle = grad(0, h * 0.62, 0, h, [[0, 'rgba(241,235,224,0)'], [0.5, 'rgba(241,235,224,.7)'], [1, 'rgba(241,235,224,.9)']]); c.fillRect(0, 0, w, h);
+    const n = Math.hypot(...RB_EYE), ev = Math.acos(RB_EYE[1] / n) / Math.PI * h;
+    for (const sg of [-1, 1]) {
+      const ex = (Math.atan2(sg * RB_EYE[0], RB_EYE[2]) + Math.PI) / (Math.PI * 2) * w;
+      const g = c.createRadialGradient(ex, ev, 3, ex, ev, 19); g.addColorStop(0, 'rgba(30,22,16,.95)'); g.addColorStop(0.34, 'rgba(40,30,22,.9)'); g.addColorStop(0.44, 'rgba(226,214,194,.7)'); g.addColorStop(1, 'rgba(226,214,194,0)');
+      c.fillStyle = g; c.save(); c.translate(ex, ev); c.scale(1.25, 1); c.translate(-ex, -ev); c.beginPath(); c.arc(ex, ev, 19, 0, 7); c.fill(); c.restore();
+    }
+    // 鼻樑深一點；鼻頭（u 0.5、v 0.5）粉紅色的 Y、往下裂開的上唇、嘴
+    const cx = w / 2, cy = h / 2;
+    c.fillStyle = grad(cx - 22, 0, cx + 22, 0, [[0, 'rgba(70,56,42,0)'], [0.5, 'rgba(70,56,42,.4)'], [1, 'rgba(70,56,42,0)']]); c.fillRect(cx - 22, 0, 44, cy - 6);
+    c.fillStyle = 'rgba(236,228,214,.8)'; c.beginPath(); c.ellipse(cx, cy + 16, 26, 16, 0, 0, 7); c.fill();
+    c.fillStyle = '#b47878'; c.beginPath(); c.moveTo(cx - 8, cy - 5); c.quadraticCurveTo(cx, cy - 9, cx + 8, cy - 5); c.quadraticCurveTo(cx + 3, cy + 2, cx, cy + 5); c.quadraticCurveTo(cx - 3, cy + 2, cx - 8, cy - 5); c.fill();
+    c.strokeStyle = '#3a2620'; c.lineWidth = 1.6; c.lineCap = 'round'; c.beginPath(); c.moveTo(cx, cy + 4); c.lineTo(cx, cy + 17); c.moveTo(cx - 13, cy + 15); c.quadraticCurveTo(cx - 6, cy + 22, cx, cy + 17); c.quadraticCurveTo(cx + 6, cy + 22, cx + 13, cy + 15); c.stroke();
+    c.fillStyle = 'rgba(60,44,34,.7)'; for (const sg of [-1, 1]) for (let i = 0; i < 9; i++) { c.beginPath(); c.arc(cx + sg * (14 + (i % 3) * 6 + (i / 3 | 0) * 2), cy + 6 + (i / 3 | 0) * 5, 0.9, 0, 7); c.fill(); }
+  });
+  // 耳朵：u 0～0.5 是凹面（粉紅、看得到血管）、另一半是毛；耳尖深色
+  cell('ear', (w, h) => {
+    c.fillStyle = '#857159'; c.fillRect(0, 0, w, h);
+    p5Fur(c, w, h, { n: 1500, len: 7, dir: Math.PI / 2, spread: 0.3, cols: ['#3a2f24', '#b9a688', '#57483a', '#a8957a'], alpha: 0.45, seed: 11 });
+    c.fillStyle = grad(0, 0, w / 2, 0, [[0, 'rgba(214,160,150,0)'], [0.14, '#c9a195'], [0.5, '#d9a79e'], [0.86, '#c9a195'], [1, 'rgba(214,160,150,0)']]); c.fillRect(0, 0, w / 2, h);
+    c.strokeStyle = 'rgba(150,70,80,.45)'; c.lineWidth = 1;
+    for (let i = 0; i < 5; i++) { c.beginPath(); let x = w * (0.14 + i * 0.055), y = 6; c.moveTo(x, y); while (y < h * 0.8) { y += 12; x += Math.sin(i * 7 + y * 0.3) * 3; c.lineTo(x, y); } c.stroke(); }
+    p5Fur(c, w / 2, h, { n: 160, len: 9, dir: Math.PI / 2, spread: 0.4, cols: ['#efe6d8'], alpha: 0.3, seed: 13 });
+    c.fillStyle = grad(0, h * 0.8, 0, h, [[0, 'rgba(30,24,20,0)'], [0.6, 'rgba(30,24,20,.75)'], [1, 'rgba(30,24,20,.9)']]); c.fillRect(0, 0, w, h);
+  });
+  cell('leg', (w, h) => {
+    c.fillStyle = grad(0, 0, 0, h, [[0, '#8a7660'], [0.6, '#a8957a'], [1, '#d2c5ae']]); c.fillRect(0, 0, w, h);
+    p5Fur(c, w, h, { n: 1300, len: 7, dir: Math.PI / 2, spread: 0.4, cols: ['#3a2f24', '#57483a', '#c9b99c', '#e0d4bc'], alpha: 0.45, seed: 17 });
+  });
+  for (const k of ['brass', 'lid']) { const [x0, y0, w, h] = RB_CELL[k], im = c.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = rbBrassPx(x, y, k === 'lid'), i = (y * w + x) * 4; im.data[i] = v[0]; im.data[i + 1] = v[1]; im.data[i + 2] = v[2]; im.data[i + 3] = 255; } c.putImageData(im, x0, y0); }
+  // 蓋子內側：刻著一圈一圈的紋路
+  cell('lid', (w, h) => { c.strokeStyle = 'rgba(40,26,8,.5)'; c.lineWidth = 1; for (let r = 6; r < w / 2; r += 5) { c.beginPath(); c.arc(w / 2, h / 2, r, 0, 7); c.stroke(); } c.strokeStyle = 'rgba(255,230,160,.35)'; for (let i = 0; i < 24; i++) { const a = i / 24 * 6.2832; c.beginPath(); c.moveTo(w / 2 + Math.cos(a) * 8, h / 2 + Math.sin(a) * 8); c.lineTo(w / 2 + Math.cos(a) * w * 0.46, h / 2 + Math.sin(a) * w * 0.46); c.stroke(); } });
+  // 琺瑯錶面：羅馬數字、分的刻度
+  cell('dial', (w, h) => {
+    c.fillStyle = '#b08a3c'; c.fillRect(0, 0, w, h);
+    const g = c.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w * 0.48); g.addColorStop(0, '#f6f1e2'); g.addColorStop(0.85, '#ece4cf'); g.addColorStop(1, '#cfc2a0'); c.fillStyle = g; c.beginPath(); c.arc(w / 2, h / 2, w * 0.48, 0, 7); c.fill();
+    c.strokeStyle = '#1a1612'; c.lineWidth = 1.2; c.beginPath(); c.arc(w / 2, h / 2, w * 0.44, 0, 7); c.stroke(); c.beginPath(); c.arc(w / 2, h / 2, w * 0.2, 0, 7); c.stroke();
+    c.fillStyle = '#1a1612'; c.font = 'bold 15px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'].forEach((s, i) => { c.save(); c.translate(w / 2, h / 2); c.rotate(i / 12 * 6.2832); c.translate(0, -w * 0.32); c.scale(0.62, 1.25); c.fillText(s, 0, 0); c.restore(); });
+    for (let i = 0; i < 60; i++) { c.save(); c.translate(w / 2, h / 2); c.rotate(i / 60 * 6.2832); c.fillRect(-0.5, -w * 0.44, 1, i % 5 ? 3 : 5); c.restore(); }
+    c.strokeStyle = 'rgba(90,70,40,.35)'; c.lineWidth = 0.6; c.beginPath(); c.moveTo(w * 0.3, h * 0.2); c.lineTo(w * 0.42, h * 0.5); c.lineTo(w * 0.36, h * 0.7); c.stroke();
+  });
+  // 眼睛：很深的褐色，大瞳孔
+  cell('eye', (w, h) => {
+    c.fillStyle = '#17100c'; c.fillRect(0, 0, w, h);
+    const g = c.createRadialGradient(w / 2, h / 2, 3, w / 2, h / 2, w * 0.44); g.addColorStop(0, '#000'); g.addColorStop(0.55, '#050302'); g.addColorStop(0.7, '#3b2414'); g.addColorStop(0.92, '#2a180e'); g.addColorStop(1, '#0c0806'); c.fillStyle = g; c.beginPath(); c.arc(w / 2, h / 2, w * 0.44, 0, 7); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.ellipse(w * 0.6, h * 0.34, 5, 3.5, -0.5, 0, 7); c.fill(); c.fillStyle = 'rgba(190,210,255,.25)'; c.beginPath(); c.ellipse(w * 0.42, h * 0.66, 7, 3, -0.5, 0, 7); c.fill();
+  });
+  cell('white', (w, h) => { c.fillStyle = '#f3eee4'; c.fillRect(0, 0, w, h); p5Fur(c, w, h, { n: 500, len: 8, dir: 1, spread: 3, cols: ['#ffffff', '#b9ae9c', '#d8cfbf'], alpha: 0.5, seed: 21 }); });
+  cell('pink', (w, h) => { c.fillStyle = '#b87f7f'; c.fillRect(0, 0, w, h); });
+  cell('dark', (w, h) => { c.fillStyle = grad(0, 0, w, h, [[0, '#1c2436'], [0.5, '#34425e'], [1, '#141a28']]); c.fillRect(0, 0, w, h); });
+  cell('red', (w, h) => { c.fillStyle = '#b3142c'; c.fillRect(0, 0, w, h); });
+}
+const rbMat = () => p5Shiny('rb', { map: p5Tex('rbA', 512, 512, c => rbPaint(c, false)), specularMap: p5Tex('rbS', 256, 256, c => { c.scale(0.5, 0.5); rbPaint(c, true); }), specular: 0xffe6b0, shininess: 48, vertexColors: true }, 0.5);
+// 齒輪（平放在 xz 平面，y 是厚度）：N 齒（0 是沒有齒的輪圈，擺輪用）、Rp 節圓半徑、m 模數、th 厚度、sp 幾根輪輻
+// 齒的中心在「形狀角度」0、2π/N……；rotation.y 加多少，形狀角度就加多少（咬合的相位照這個算）
+function rbGearGeo(N, Rp, m, th, sp, col) {
+  const sh = new THREE.Shape(), Ro = Rp + m, Rr = N ? Rp - m * 1.15 : Rp;
+  if (N) { const st = Math.PI * 2 / N; for (let i = 0; i < N; i++) [[-0.5, Rr], [-0.27, Rr], [-0.13, Ro], [0.13, Ro], [0.27, Rr]].forEach(([k, r], j) => { const a = (i + k) * st, x = Math.cos(a) * r, y = Math.sin(a) * r; if (i + j) sh.lineTo(x, y); else sh.moveTo(x, y); }); sh.closePath(); }
+  else sh.absarc(0, 0, Rp, 0, Math.PI * 2, false);
+  const ri = Rp * 0.3, ro = Rr - m * 0.8;
+  for (let i = 0; i < sp; i++) { const a0 = (i + 0.2) / sp * Math.PI * 2, a1 = (i + 0.8) / sp * Math.PI * 2, h = new THREE.Path(); h.absarc(0, 0, ro, a0, a1, false); h.absarc(0, 0, ri, a1, a0, true); h.closePath(); sh.holes.push(h); }
+  const g = new THREE.ExtrudeGeometry(sh, { depth: th, bevelEnabled: false, curveSegments: N ? 3 : 10 }), P = g.attributes.position, U = g.attributes.uv;
+  for (let i = 0; i < P.count; i++) U.setXY(i, 0.5 + P.getX(i) / (2.2 * Ro) + P.getZ(i) * 8, 0.5 + P.getY(i) / (2.2 * Ro));
+  g.rotateX(-Math.PI / 2);
+  const hub = new THREE.CylinderGeometry(ri * 0.75, ri * 0.75, th * 2.2, 8).translate(0, th * 0.9, 0), pin = new THREE.CylinderGeometry(ri * 0.3, ri * 0.3, th * 3.4, 6).translate(0, th * 1.2, 0);
+  return p5Merge([[g, null, { col, uv: rbUV('brass') }], [hub, null, { col: '#fff2d0', uv: rbUV('brass') }], [pin, null, { uv: rbUV('dark') }]]);
+}
+// 頭：長橢圓，口鼻往前收窄、鼻樑微凸、臉頰鼓、鼻頭往下
+function rbHeadPt(x, y, z, o) {
+  const f = sstep(-0.1, 1, z), ck = Math.exp(-((z + 0.05) ** 2) / 0.18) * sstep(0.5, -0.5, y), pad = Math.exp(-((z - 0.72) ** 2) / 0.07) * sstep(0.35, -0.35, y);
+  const w = 0.036 * (1 - 0.42 * f) + 0.005 * ck + 0.0055 * pad, h = 0.041 * (1 - 0.3 * f) * (y > 0 ? 1 + 0.08 * Math.exp(-((z - 0.3) ** 2) / 0.2) : 1);
+  return o.set(x * w, y * h - 0.011 * sstep(0.1, 1, z), z * 0.06);
+}
+// 機芯在背上的位置（齒輪掛在同樣位置的關節下面）
+const RB_MECH = [0, 0.251, -0.075, 0.07];
+const RB_M = 0.0034, RB_N = [16, 10, 7];
+const RB_G = (() => { const d1 = RB_M * (RB_N[0] + RB_N[1]) / 2, d2 = RB_M * (RB_N[1] + RB_N[2]) / 2, A = [-0.016, -0.036], f1 = -1.0, B = [A[0] + d1 * Math.cos(f1), A[1] - d1 * Math.sin(f1)], f2 = 0.5, C = [B[0] + d2 * Math.cos(f2), B[1] - d2 * Math.sin(f2)]; return { A, B, C, f1, f2 }; })();
+function rbParts() {
+  return p5Once('rbParts', () => {
+    const U = rbUV, I = null, parts = {};
+    // ---- 身體：弓起來的背、腰臀最高最寬，往前到肩、脖子；白尾球 ----
+    const torso = p5Tube([[0, 0.105, -0.195], [0, 0.135, -0.125], [0, 0.138, -0.04], [0, 0.122, 0.05], [0, 0.137, 0.105], [0, 0.18, 0.143]], [[0.06, 0.07], [0.092, 0.112], [0.086, 0.1], [0.066, 0.08], [0.05, 0.058], [0.036, 0.04]], { seg: 16, n: 22, capA: 0.9, capB: 0.6, shape: a => 1 - (Math.sin(a) < 0 ? -0.14 * Math.sin(a) : 0) });
+    const tail = p5Blob((x, y, z, o) => { const k = 0.034 * (0.85 + 0.3 * fbm3(x * 3 + 5, y * 3, z * 3, 3)); o.set(x * k, y * k * 1.1, z * k); }, 12, 8);
+    const M = mat4(RB_MECH[0], RB_MECH[1], RB_MECH[2], RB_MECH[3]), at = m => new THREE.Matrix4().multiplyMatrices(M, m);
+    const disc = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), rx = 0.056, rz = 0.076;
+    const st = [[torso, I, { uv: U('tube') }], [tail, mat4(0, 0.115, -0.225), { uv: U('white') }],
+      // 機芯的底板、一圈外框、往下包住的邊、四顆螺絲
+      [disc, at(mat4(0, 0.001, 0, 0, 0, 0, rx, 1, rz)), { col: '#8a7a66', uv: U('brass') }],
+      [new THREE.TorusGeometry(1, 0.085, 6, 32).rotateX(Math.PI / 2), at(mat4(0, 0.003, 0, 0, 0, 0, rx, 0.06, rz)), { col: '#fff4d8', uv: U('brass') }],
+      [new THREE.CylinderGeometry(1, 1.04, 1, 28, 1, true), at(mat4(0, -0.011, 0, 0, 0, 0, rx, 0.026, rz)), { col: '#9a8468', uv: U('brass') }]];
+    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.2832 + 0.52; st.push([new THREE.CylinderGeometry(0.0034, 0.0034, 0.003, 6), at(mat4(Math.cos(a) * rx, 0.0075, Math.sin(a) * rz)), { col: '#d8d0c0', uv: U('dark') }]); }
+    // 錶面（在前面）和外圈、時針；擺輪上面的夾板和紅寶石
+    const D = [0.02, 0.043], BL = [-0.022, 0.03];
+    st.push([disc, at(mat4(D[0], 0.0065, D[1], 0, 0, 0, 0.0165)), { uv: U('dial') }], [new THREE.CylinderGeometry(0.0185, 0.0185, 0.006, 20, 1, true), at(mat4(D[0], 0.0035, D[1])), { uv: U('brass') }],
+      [new THREE.TorusGeometry(0.0175, 0.0016, 5, 20).rotateX(Math.PI / 2), at(mat4(D[0], 0.0068, D[1])), { col: '#fff4d8', uv: U('brass') }],
+      [new THREE.BoxGeometry(0.0022, 0.0008, 0.009).translate(0, 0, 0.0035), at(mat4(D[0], 0.0078, D[1], 0, 2.2, 0)), { uv: U('dark') }],
+      [new THREE.BoxGeometry(0.008, 0.0016, 0.03), at(mat4(BL[0] - 0.004, 0.0125, BL[1] + 0.006, 0, 0.5, 0)), { col: '#fff0cc', uv: U('brass') }],
+      [new THREE.CylinderGeometry(0.003, 0.003, 0.012, 6), at(mat4(BL[0] - 0.011, 0.007, BL[1] + 0.0185)), { uv: U('brass') }],
+      [new THREE.SphereGeometry(0.0028, 8, 6), at(mat4(BL[0], 0.0135, BL[1])), { uv: U('red') }],
+      [new THREE.SphereGeometry(0.0022, 8, 6), at(mat4(RB_G.A[0], 0.0125, RB_G.A[1])), { uv: U('red') }]);
+    // 掀開的蓋子（鉸鏈在左邊，外面還是毛皮）、鉸鏈
+    const H = mat4(-rx - 0.004, 0.004, 0, 0, 0, 2.15), lidM = m => at(new THREE.Matrix4().multiplyMatrices(H, m));
+    st.push([new THREE.CylinderGeometry(1, 1, 1, 20), lidM(mat4(rx, 0.002, 0, 0, 0, 0, rx * 0.97, 0.004, rz * 0.97)), { uv: U('lid') }],
+      [p5Blob((x, y, z, o) => o.set(x, Math.max(0, y), z), 16, 6), lidM(mat4(rx, 0.004, 0, 0, 0, 0, rx * 0.95, 0.016, rz * 0.95)), { col: '#8c7862', uv: U('leg') }],
+      [new THREE.CylinderGeometry(0.0035, 0.0035, 0.05, 8).rotateX(Math.PI / 2), at(mat4(-rx - 0.004, 0.004, 0)), { uv: U('brass') }]);
+    parts.torso = p5Merge(st);
+    // ---- 頭（原點在脖子）：頭骨、兩顆眼睛、鬍鬚 ----
+    const HC = [0, 0.012, 0.05], hp = new THREE.Vector3(), eye = new THREE.SphereGeometry(1, 12, 8).rotateY(-Math.PI / 2), EU = eye.attributes.uv, EP = eye.attributes.position;
+    for (let i = 0; i < EU.count; i++) EU.setXY(i, 0.5 + EP.getX(i) * 0.5, 0.5 + EP.getY(i) * 0.5);
+    const hd = [[p5Blob(rbHeadPt, 24, 16), mat4(...HC), { uv: U('head') }]], n = Math.hypot(...RB_EYE);
+    for (const s of [-1, 1]) {
+      rbHeadPt(s * RB_EYE[0] / n, RB_EYE[1] / n, RB_EYE[2] / n, hp);
+      hd.push([eye, mat4(hp.x + HC[0] - s * 0.0045, hp.y + HC[1] - 0.001, hp.z + HC[2], -0.1, s * 1.25, 0, 0.0122), { uv: U('eye') }]);
+      for (let i = 0; i < 4; i++) hd.push([new THREE.ConeGeometry(0.0007, 0.055 + i * 0.006, 3).translate(0, 0.03, 0), mat4(s * 0.014, -0.006 - i * 0.003, 0.097 - i * 0.002, 0.25 - i * 0.12, 0, -s * (1.25 + i * 0.12)), { uv: U('white') }]);
+    }
+    parts.head = p5Merge(hd);
+    rbHeadPt(0, 0.05, 1, hp);
+    parts.noseP = [hp.x + HC[0], hp.y + HC[1], hp.z + HC[2] - 0.002];
+    parts.nose = p5Merge([[new THREE.SphereGeometry(1, 8, 6), mat4(0, 0, 0, 0, 0, 0, 0.0062, 0.0042, 0.004), { uv: U('pink') }]]);
+    // ---- 耳朵（從耳根往上長）：斷面是凹進去的彎月形，凹面朝 +z；黃銅箍、三顆鉚釘 ----
+    const ear = p5Tube([[0, 0, 0], [0, 0.05, 0.002], [0, 0.13, 0], [0, 0.21, -0.006], [0, 0.262, -0.012]], [[0.012, 0.011], [0.022, 0.014], [0.03, 0.014], [0.024, 0.01], [0.006, 0.004]], { seg: 12, n: 14, capB: 0.6, shape: (a, t) => { const s = Math.sin(a); return s > 0 ? 1 - 1.5 * s * 0.9 * sstep(0, 0.22, t) : 1; } });
+    const er = [[ear, I, { uv: U('ear') }], [new THREE.TorusGeometry(1, 0.12, 5, 18).rotateX(Math.PI / 2), mat4(0, 0.075, -0.0035, 0.05, 0, 0, 0.0235, 0.04, 0.0125), { col: '#fff0cc', uv: U('brass') }]];
+    for (let i = 0; i < 3; i++) { const a = Math.PI + (i + 1) / 4 * Math.PI; er.push([new THREE.SphereGeometry(0.0034, 6, 5), mat4(Math.cos(a) * 0.0255, 0.075, -0.0035 + Math.sin(a) * 0.0142), { col: '#ffe8b0', uv: U('brass') }]); }
+    parts.ear = p5Merge(er);
+    // ---- 耳根的小齒輪：一根橫軸穿過頭頂，兩邊各一個 ----
+    const eg = rbGearGeo(8, 0.0125, 0.0033, 0.004, 4, '#ffffff').rotateZ(Math.PI / 2);
+    parts.earGear = p5Merge([[eg, mat4(0.031, 0, 0), {}], [eg, mat4(-0.027, 0, 0), {}], [new THREE.CylinderGeometry(0.0028, 0.0028, 0.074, 6).rotateZ(Math.PI / 2), I, { uv: U('dark') }]]);
+    // ---- 前腿一對（原點在肩）：短短直直的，腳掌往前 ----
+    const fl = [], hl = [];
+    for (const s of [-1, 1]) {
+      fl.push([p5Tube([[s * 0.04, 0.005, 0], [s * 0.043, -0.05, 0.012], [s * 0.044, -0.09, 0.012], [s * 0.044, -0.1, 0.042]], [0.028, 0.0195, 0.0155, [0.0165, 0.0095]], { seg: 8, n: 10, capB: 0.8 }), I, { uv: U('leg') }]);
+      // ---- 後腿一對（原點在髖）：一大塊大腿肌肉、折起來的小腿、平貼地面的長腳掌 ----
+      hl.push([p5Blob((x, y, z, o) => o.set(x * 0.03 * (1 + 0.25 * Math.max(0, -y)), y * 0.058, z * 0.086), 12, 8), mat4(s * 0.074, -0.034, 0.012, 0.42, 0, 0), { col: '#fff6ea', uv: U('leg') }],
+        [p5Tube([[s * 0.082, -0.062, 0.05], [s * 0.08, -0.085, -0.02], [s * 0.078, -0.1, -0.07]], [0.02, 0.017, 0.014], { seg: 8, n: 6 }), I, { uv: U('leg') }],
+        [p5Tube([[s * 0.078, -0.103, -0.078], [s * 0.081, -0.108, -0.01], [s * 0.084, -0.109, 0.062]], [[0.013, 0.012], [0.016, 0.012], [0.0175, 0.0105]], { seg: 8, n: 8, capA: 0.8, capB: 0.9 }), I, { uv: U('leg') }]);
+    }
+    parts.fl = p5Merge(fl); parts.hl = p5Merge(hl);
+    // ---- 齒輪、擺輪、指針、鑰匙 ----
+    parts.gA = rbGearGeo(RB_N[0], RB_M * RB_N[0] / 2, RB_M, 0.0035, 5, '#ffffff'); parts.gB = rbGearGeo(RB_N[1], RB_M * RB_N[1] / 2, RB_M, 0.0035, 4, '#ffd2b0'); parts.gC = rbGearGeo(RB_N[2], RB_M * RB_N[2] / 2, RB_M, 0.0035, 0, '#e6e2c4');
+    parts.bal = rbGearGeo(0, 0.0165, 0.0026, 0.0022, 3, '#fff8e0'); parts.balP = BL; parts.dialP = D;
+    parts.hands = p5Merge([[new THREE.BoxGeometry(0.0014, 0.0008, 0.0145).translate(0, 0, 0.0055), I, { uv: U('dark') }], [new THREE.CylinderGeometry(0.0018, 0.0018, 0.002, 6), I, { uv: U('brass') }]]);
+    // 蝴蝶形的鑰匙：一根軸、兩片有洞的翅膀
+    const wing = new THREE.Shape(); wing.moveTo(0.003, 0); wing.bezierCurveTo(0.012, -0.02, 0.05, -0.022, 0.046, 0.006); wing.bezierCurveTo(0.044, 0.03, 0.014, 0.026, 0.003, 0.008); wing.closePath();
+    const wh = new THREE.Path(); wh.moveTo(0.012, 0.002); wh.bezierCurveTo(0.018, -0.011, 0.04, -0.012, 0.037, 0.005); wh.bezierCurveTo(0.035, 0.018, 0.018, 0.016, 0.012, 0.006); wh.closePath(); wing.holes.push(wh);
+    const wg = new THREE.ExtrudeGeometry(wing, { depth: 0.006, bevelEnabled: false, curveSegments: 8 }).translate(0, 0, -0.003), WP = wg.attributes.position, WU = wg.attributes.uv;
+    for (let i = 0; i < WP.count; i++) WU.setXY(i, 0.1 + WP.getX(i) * 16 + WP.getZ(i) * 20, 0.5 + WP.getY(i) * 16);
+    parts.key = p5Merge([[new THREE.CylinderGeometry(0.0045, 0.0045, 0.075, 8).translate(0, 0.0375, 0), I, { uv: U('brass') }], [new THREE.CylinderGeometry(0.008, 0.008, 0.008, 8).translate(0, 0.012, 0), I, { col: '#fff0cc', uv: U('brass') }],
+      [wg, mat4(0, 0.082, 0), { col: '#fff4d8', uv: U('brass') }], [wg, mat4(0, 0.082, 0, 0, Math.PI, 0), { col: '#fff4d8', uv: U('brass') }], [new THREE.SphereGeometry(0.0075, 8, 6), mat4(0, 0.082, 0), { uv: U('brass') }]]);
+    return parts;
+  });
+}
+PET5_BUILD.rabbit = function (g) {
+  const P = rbParts(), mat = rbMat(), b = p5Joint(g, 0, 0, 0);
+  const torso = p5Mesh(b, P.torso, mat);
+  const hd = p5Joint(b, 0, 0.195, 0.11); p5Mesh(hd, P.head, mat);
+  const nose = p5Mesh(hd, P.nose, mat, ...P.noseP);
+  const ears = [-1, 1].map(s => { const j = p5Joint(hd, s * 0.02, 0.044, 0.012); p5Mesh(j, P.ear, mat); return j; });
+  const eg = p5Mesh(hd, P.earGear, mat, 0, 0.037, 0.006);
+  const fl = p5Joint(b, 0, 0.11, 0.09), hl = p5Joint(b, 0, 0.12, -0.1); p5Mesh(fl, P.fl, mat); p5Mesh(hl, P.hl, mat);
+  const mech = p5Joint(b, RB_MECH[0], RB_MECH[1], RB_MECH[2]); mech.rotation.x = RB_MECH[3];
+  const gA = p5Mesh(mech, P.gA, mat, RB_G.A[0], 0.003, RB_G.A[1]), gB = p5Mesh(mech, P.gB, mat, RB_G.B[0], 0.003, RB_G.B[1]), gC = p5Mesh(mech, P.gC, mat, RB_G.C[0], 0.003, RB_G.C[1]);
+  const bal = p5Mesh(mech, P.bal, mat, P.balP[0], 0.0065, P.balP[1]), hands = p5Mesh(mech, P.hands, mat, P.dialP[0], 0.0085, P.dialP[1]);
+  const kj = p5Joint(b, 0, 0.19, -0.175); kj.rotation.x = -0.62; const key = p5Mesh(kj, P.key, mat);
+  for (const m of [torso, fl.children[0], hl.children[0], hd.children[0], ears[0].children[0], ears[1].children[0], key]) m.castShadow = true;
+  g.userData.ringR = 0.34;
+  const TAU = Math.PI * 2;
+  g.userData.anim = (t, s) => {
+    const ph = s.ph, gt = s.gait, st = 1 - gt, u = s.walk, s2 = Math.sin(u), c2 = Math.cos(u), br = Math.sin(t * 3.1 + ph);
+    // 兔子跳：後腿蹬（身體伸長、頭抬起來）→ 騰空 → 前腳先著地、後腿收到前面
+    b.position.y = gt * 0.075 * (0.5 - 0.5 * c2);
+    b.rotation.x = -0.24 * s2 * gt;
+    torso.scale.set(1 + br * 0.012 * st, 1 + br * 0.014 * st, 1 + 0.05 * gt * Math.max(0, s2));
+    hl.rotation.x = gt * (0.2 + 0.8 * Math.sin(u + 0.45));
+    fl.rotation.x = gt * (-0.15 - 0.65 * Math.sin(u - 0.9));
+    hd.rotation.x = 0.16 * s2 * gt + Math.sin(t * 0.7 + ph) * 0.05 * st;
+    hd.rotation.y = Math.sin(t * 0.43 + ph * 2) * 0.3 * st;
+    // 耳朵：站著時各自轉來轉去聽聲音，跳的時候往後貼、跟著甩
+    ears.forEach((e, i) => {
+      const sg = i ? 1 : -1, tw = Math.sin(t * 0.8 + ph + i * 2.3), q = Math.max(0, Math.sin(t * 0.37 + ph * 3 + i * 1.7)) ** 3;
+      e.rotation.set(0.22 + gt * (0.75 + 0.22 * Math.sin(u - 1.2)) + q * 0.12 * st, sg * 0.6 + tw * 0.55 * st * q - sg * 0.2 * gt, -sg * (0.24 + 0.08 * gt) + tw * 0.04 * st);
+    });
+    nose.position.y = P.noseP[1] + Math.sin(t * 13 + ph) * 0.0013 * (0.4 + 0.6 * Math.max(0, Math.sin(t * 0.9 + ph)));
+    // 齒輪：轉速照齒數比、方向一個接一個相反，齒對著齒縫
+    const a = t * 0.9 + ph, bA = -(RB_N[0] / RB_N[1]) * (a - RB_G.f1) + RB_G.f1 + Math.PI + Math.PI / RB_N[1];
+    gA.rotation.y = a; gB.rotation.y = bA; gC.rotation.y = -(RB_N[1] / RB_N[2]) * (bA - RB_G.f2) + RB_G.f2 + Math.PI + Math.PI / RB_N[2];
+    bal.rotation.y = Math.sin(t * 15 + ph) * 1.15;
+    hands.rotation.y = -Math.floor(t * 2.5 + ph) * (TAU / 60) - sstep(0.75, 1, (t * 2.5 + ph) % 1) * (TAU / 60);
+    key.rotation.y = t * 0.8 + ph;
+    eg.rotation.x = -t * 1.9;
+  };
+};
+// 11 摺紙千鶴鹿（傳說級）：用發光的和紙摺出來的小鹿。輪廓是幼鹿的比例（細長的腿、修長的脖子、小頭、大耳朵、短尾），
+// 但全身都是平的摺面（三角形，flatShading），紙是溫暖的白色、微微發亮，紙裡有纖維和金箔；
+// 每一條摺痕都是一條細細的金邊（三角柱），金光沿著摺痕一陣一陣流過去（emissiveMap 在捲動）。
+// 角是兩片紙鶴的翅膀，尾巴是紙鶴的尖尾；身邊有三隻小紙鶴繞著牠慢慢飛、拍翅膀。
+// 整隻只用一個材質、兩張貼圖（顏色、發光；上半是紙、中間一條是金、下面一條是深色的眼睛鼻子蹄）。
+// 網格（14 個）：身體（含脖子）、頭（含耳朵、角、眼睛）、尾巴、四條腿各兩節（8）、小紙鶴 ×3
+function crPaint(c, em) {
+  if (em) {
+    // 發光：紙是均勻的暖光（左右捲動也看不出來），金邊有兩道亮光會流動
+    c.fillStyle = '#4c4436'; c.fillRect(0, 0, 256, 128); c.fillStyle = '#000'; c.fillRect(0, 192, 256, 64);
+    const g = c.createLinearGradient(0, 0, 256, 0);
+    [[0, '#5e420e'], [0.16, '#6e4e10'], [0.25, '#fff3b0'], [0.3, '#8a6416'], [0.5, '#5e420e'], [0.7, '#66480e'], [0.77, '#ffd766'], [0.81, '#7a5812'], [1, '#5e420e']].forEach(([t, col]) => g.addColorStop(t, col));
+    c.fillStyle = g; c.fillRect(0, 128, 256, 64);
+    return;
+  }
+  c.fillStyle = '#ebe4d2'; c.fillRect(0, 0, 512, 256);
+  // 和紙：長長短短的纖維、淡淡的雲斑、幾片金箔
+  for (let i = 0; i < 40; i++) { const x = (i * 197) % 512, y = (i * 89) % 256, r = 30 + (i * 37) % 50, g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, i % 2 ? 'rgba(255,255,250,.35)' : 'rgba(205,193,168,.3)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; for (const ox of [0, -512, 512]) { c.beginPath(); c.arc(x + ox, y, r, 0, 7); c.fill(); } }
+  c.save(); c.beginPath(); c.rect(0, 0, 512, 256); c.clip();
+  p5Fur(c, 512, 256, { n: 700, len: 34, dir: 0, spread: 3.2, cols: ['#ffffff', '#fbf8ee', '#cdc2a6', '#b9ad90'], alpha: 0.5, lw: 0.9, seed: 4 });
+  p5Fur(c, 512, 256, { n: 900, len: 9, dir: 0, spread: 3.2, cols: ['#ffffff', '#c4b89a', '#a89a7c'], alpha: 0.4, lw: 0.8, seed: 9 });
+  for (let i = 0; i < 46; i++) { const x = (i * 131 + 40) % 512, y = (i * 67 + 20) % 256, r = 1.5 + (i * 13) % 4; c.fillStyle = i % 3 ? '#d6ab3e' : '#f1d577'; c.globalAlpha = 0.85; c.beginPath(); c.moveTo(x - r, y); c.lineTo(x + r * 0.3, y - r * 0.8); c.lineTo(x + r, y + r * 0.2); c.lineTo(x - r * 0.2, y + r * 0.9); c.fill(); }
+  c.restore(); c.globalAlpha = 1;
+  const g = c.createLinearGradient(0, 0, 512, 0); [[0, '#c9982e'], [0.25, '#f0cf6a'], [0.5, '#c9982e'], [0.77, '#e8c050'], [1, '#c9982e']].forEach(([t, col]) => g.addColorStop(t, col));
+  c.fillStyle = g; c.fillRect(0, 256, 512, 128);
+  c.fillStyle = '#241c14'; c.fillRect(0, 384, 512, 128);
+}
+const crEm = () => p5Tex('crE', 256, 256, c => crPaint(c, true));
+const crMat = () => p5Lit('cr', { map: p5Tex('crA', 512, 512, c => crPaint(c, false)), emissive: 0xffffff, emissiveMap: crEm(), flatShading: true, side: THREE.DoubleSide, vertexColors: true }, 0.75);
+// 一圈六個點的斷面：中心 (y, z)、tau 是前進的方向（0 是往 +z、往上是正的）、ht／hb 背和腹離中心多遠、w 半寬
+const crSec = (y, z, tau, ht, hb, w, k = 0.3) => { const dy = Math.cos(tau), dz = -Math.sin(tau), P = (x, h) => [x, y + h * dy, z + h * dz], m = ht + hb; return [P(0, ht), P(w, ht - m * k), P(w * 0.82, -hb + m * k), P(0, -hb), P(-w * 0.82, -hb + m * k), P(-w, ht - m * k)]; };
+// 腿的斷面：四個點（前、外、後、內）
+const crLegSec = (y, z, fa, sd) => [[0, y, z + fa], [sd, y, z], [0, y, z - fa], [-sd, y, z]];
+// 幾圈斷面之間用三角形接起來（對角線交錯、左右對稱）；tipA／tipB 是頭尾收成一個尖點，kB 是尾端那幾片的種類（1 是深色）
+function crLoft(T, R, tipA, tipB, kB = 0) {
+  const n = R[0].length;
+  for (let i = 0; i < R.length - 1; i++) for (let j = 0; j < n; j++) {
+    const a = R[i][j], b = R[i][(j + 1) % n], c = R[i + 1][j], d = R[i + 1][(j + 1) % n], f = j < n / 2 ? (i + j) % 2 : 1 - (i + n - 1 - j) % 2;
+    if (f) T.push([a, b, c], [b, d, c]); else T.push([a, b, d], [a, d, c]);
+  }
+  for (let j = 0; j < n; j++) { if (tipA) T.push([tipA, R[0][j], R[0][(j + 1) % n]]); if (tipB) T.push([tipB, R[R.length - 1][j], R[R.length - 1][(j + 1) % n], kB]); }
+  return T;
+}
+// 三角形的清單 → 幾何：紙面（每一片深淺差一點點）加上每一條邊一根細細的金色三角柱；lw 是金邊的粗細
+function crGeo(T, lw = 0.0028) {
+  const pos = [], uv = [], col = [], E = new Map(), tri = x => Math.abs(((x % 1) + 1) % 1 * 2 - 1), key = p => `${Math.round(p[0] * 2e3)},${Math.round(p[1] * 2e3)},${Math.round(p[2] * 2e3)}`;
+  T.forEach(([a, b, c, k = 0], i) => {
+    const h = ((Math.sin(i * 12.9898 + a[1] * 78.233 + b[2] * 37.7) * 43758.5453) % 1 + 1) % 1, tint = k ? 1 : 0.84 + 0.16 * h;
+    for (const p of [a, b, c]) { pos.push(p[0], p[1], p[2]); if (k) uv.push(0.5, 0.12); else uv.push((p[0] * 0.6 + p[2]) * 1.3 + p[1] * 0.4, 0.53 + 0.44 * tri(p[1] * 1.1 + p[0] * 0.9)); col.push(tint, tint, tint * (0.95 + 0.05 * h)); }
+    for (const [p, q] of [[a, b], [b, c], [c, a]]) { const kp = key(p), kq = key(q), kk = kp < kq ? kp + '|' + kq : kq + '|' + kp; if (kp !== kq && !E.has(kk)) E.set(kk, [p, q]); }
+  });
+  const d = new THREE.Vector3(), n1 = new THREE.Vector3(), n2 = new THREE.Vector3(), X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), fl = p => p[1] * 1.3 + p[2] * 0.7 + Math.abs(p[0]) * 0.6;
+  for (const [p, q] of E.values()) {
+    d.set(q[0] - p[0], q[1] - p[1], q[2] - p[2]).normalize(); n1.crossVectors(d, Math.abs(d.y) > 0.9 ? X : Y).normalize(); n2.crossVectors(d, n1);
+    const o = [0, 1, 2].map(k => { const a = k * 2.0944 + 0.5; return [(n1.x * Math.cos(a) + n2.x * Math.sin(a)) * lw, (n1.y * Math.cos(a) + n2.y * Math.sin(a)) * lw, (n1.z * Math.cos(a) + n2.z * Math.sin(a)) * lw]; });
+    const V = (e, k) => { pos.push(e[0] + o[k][0], e[1] + o[k][1], e[2] + o[k][2]); uv.push(fl(e), 0.375); col.push(1, 1, 1); };
+    for (let k = 0; k < 3; k++) { const k2 = (k + 1) % 3; V(p, k); V(q, k); V(p, k2); V(p, k2); V(q, k); V(q, k2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+function crParts() {
+  return p5Once('crParts', () => {
+    const P = {}, mir = (T, f) => { for (const s of [-1, 1]) f(s, (x, y, z) => [s * x, y, z]); return T; };
+    // ---- 身體：屁股 → 腰 → 胸（最深）→ 肩 → 脖子往上斜到頭 ----
+    P.body = crGeo(crLoft([], [crSec(0.6, -0.33, 0, 0.07, 0.08, 0.05), crSec(0.58, -0.24, 0, 0.125, 0.12, 0.096), crSec(0.575, -0.06, 0, 0.1, 0.105, 0.104), crSec(0.55, 0.13, 0.05, 0.135, 0.14, 0.108),
+      crSec(0.6, 0.25, 0.6, 0.09, 0.14, 0.06), crSec(0.76, 0.335, 1.1, 0.05, 0.06, 0.036), crSec(0.89, 0.385, 1.1, 0.038, 0.045, 0.03)], [0, 0.63, -0.385], [0, 0.93, 0.4]));
+    // ---- 頭（原點在脖子頂）：後腦 → 額頭（最寬）→ 口鼻 → 深色的鼻尖；眼睛是深色的菱形；大耳朵中間一道摺；角是紙鶴的翅膀 ----
+    const H = crLoft([], [crSec(0.02, -0.03, 0.15, 0.045, 0.05, 0.042), crSec(0.035, 0.035, -0.1, 0.05, 0.055, 0.056), crSec(0, 0.105, -0.4, 0.028, 0.032, 0.03), crSec(-0.028, 0.155, -0.45, 0.017, 0.02, 0.019)], [0, 0.01, -0.065], [0, -0.042, 0.182], 1);
+    mir(H, (s, p) => {
+      H.push([p(0.05, 0.046, 0.07), p(0.059, 0.06, 0.052), p(0.059, 0.049, 0.03), 1], [p(0.05, 0.046, 0.07), p(0.059, 0.049, 0.03), p(0.058, 0.037, 0.05), 1]);
+      const Bf = p(0.04, 0.078, 0), Bb = p(0.046, 0.06, -0.028), F = p(0.105, 0.155, 0.03), Tp = p(0.2, 0.2, -0.02), Bk = p(0.125, 0.1, -0.05), M = p(0.1, 0.1, -0.012);
+      H.push([Bf, F, M], [F, Tp, M], [M, Tp, Bk], [Bb, M, Bk], [Bf, M, Bb]);
+      const A = p(0.02, 0.088, 0.012), B = p(0.03, 0.08, -0.032), C = p(0.085, 0.25, -0.005), D = p(0.21, 0.37, -0.11), E = p(0.105, 0.18, -0.09), G = p(0.05, 0.24, 0.075), K = p(0.15, 0.24, -0.13);
+      H.push([A, C, B], [B, C, E], [C, D, E], [A, G, C], [E, D, K]);
+    });
+    P.head = crGeo(H, 0.0022);
+    // ---- 尾巴（原點在尾根）：往後上翹的尖尾，像紙鶴的尾 ----
+    P.tail = crGeo([[[-0.03, 0, 0.03], [0, 0.035, 0.01], [0, 0.13, -0.11]], [[0, 0.035, 0.01], [0.03, 0, 0.03], [0, 0.13, -0.11]], [[-0.03, 0, 0.03], [0, 0.13, -0.11], [0, -0.03, 0]], [[0, -0.03, 0], [0, 0.13, -0.11], [0.03, 0, 0.03]]]);
+    // ---- 腿：上下兩節，每節是斷面四個點的尖錐；蹄是深色的尖 ----
+    P.fu = crGeo(crLoft([], [crLegSec(0.05, 0, 0.052, 0.03), crLegSec(-0.1, 0.006, 0.032, 0.023), crLegSec(-0.24, 0, 0.018, 0.015)], [0, 0.09, -0.01], null), 0.002);
+    P.fl = crGeo(crLoft([], [crLegSec(0, 0, 0.018, 0.015), crLegSec(-0.2, 0.004, 0.012, 0.011), crLegSec(-0.236, 0.012, 0.019, 0.014)], null, [0, -0.26, 0.036], 1), 0.002);
+    P.hu = crGeo(crLoft([], [crLegSec(0.06, 0, 0.08, 0.032), crLegSec(-0.12, 0.035, 0.046, 0.026), crLegSec(-0.28, -0.08, 0.018, 0.015)], [0, 0.11, -0.02], null), 0.002);
+    P.hl = crGeo(crLoft([], [crLegSec(0, 0, 0.018, 0.015), crLegSec(-0.22, 0.03, 0.012, 0.011), crLegSec(-0.256, 0.04, 0.019, 0.014)], null, [0, -0.28, 0.064], 1), 0.002);
+    // ---- 小紙鶴（臉朝 +z）：菱形的身體、兩片翅膀、脖子和嘴、尖尾 ----
+    const N = [0, 0, 0.028], Tl = [0, 0, -0.028], Pk = [0, 0.016, 0], K = [0, -0.01, 0], C = [[N, [0.014, 0, 0], Pk], [[0.014, 0, 0], Tl, Pk], [Tl, [-0.014, 0, 0], Pk], [[-0.014, 0, 0], N, Pk], [N, K, [0.014, 0, 0]], [[0.014, 0, 0], K, Tl], [Tl, K, [-0.014, 0, 0]], [[-0.014, 0, 0], K, N],
+      [[-0.005, 0.002, 0.02], [0.005, 0.002, 0.02], [0, 0.05, 0.05]], [[0, 0.05, 0.05], [0, 0.04, 0.046], [0, 0.03, 0.074]], [[-0.005, 0.002, -0.02], [0.005, 0.002, -0.02], [0, 0.056, -0.062]]];
+    mir(C, (s, p) => C.push([p(0.008, 0.006, 0.022), p(0.008, 0.006, -0.02), p(0.072, 0.03, -0.006)], [p(0.008, 0.006, 0.022), p(0.072, 0.03, -0.006), p(0.04, 0.022, 0.024)]));
+    P.bird = crGeo(C, 0.0013);
+    return P;
+  });
+}
+PET5_BUILD.crane = function (g) {
+  const P = crParts(), mat = crMat(), em = crEm(), b = p5Joint(g, 0, 0, 0);
+  const body = p5Mesh(b, P.body, mat); body.castShadow = true;
+  const hd = p5Joint(b, 0, 0.9, 0.39); p5Mesh(hd, P.head, mat).castShadow = true;
+  const tail = p5Joint(b, 0, 0.63, -0.365); p5Mesh(tail, P.tail, mat);
+  // 腿：[上節的關節, 下節的關節, 相位, 是不是後腿]
+  const legs = [[-1, 0, 0], [1, 0, Math.PI], [-1, 1, Math.PI + 0.5], [1, 1, 0.5]].map(([s, hind, ph]) => {
+    const up = p5Joint(b, s * (hind ? 0.076 : 0.074), hind ? 0.56 : 0.5, hind ? -0.25 : 0.17), lo = p5Joint(up, 0, hind ? -0.28 : -0.24, hind ? -0.08 : 0);
+    p5Mesh(up, hind ? P.hu : P.fu, mat).castShadow = true; p5Mesh(lo, hind ? P.hl : P.fl, mat).castShadow = true;
+    return [up, lo, ph, hind];
+  });
+  const birds = [[0.46, 0.92, 0.62], [0.56, 0.5, -0.45], [0.38, 1.22, 0.8]].map(([r, h, sp], i) => { const j = p5Joint(g, 0, h, 0), m = p5Mesh(j, P.bird, mat, r, 0, 0); m.rotation.y = sp > 0 ? Math.PI : 0; return [j, m, sp, h, i]; });
+  g.userData.ringR = 0.5;
+  g.userData.anim = (t, s) => {
+    const ph = s.ph, gt = s.gait, st = 1 - gt, w = s.walk;
+    // 金光沿著摺痕流過去，整張紙的光微微一明一暗
+    em.offset.x = -((t * 0.21) % 1);
+    mat.emissiveIntensity = 1 + 0.13 * Math.sin(t * 2.1) + 0.05 * Math.sin(t * 7.3);
+    // 走路：對角的腿一起，紙的關節直直地折；抬腳時前腿的腕往後折、後腿的飛節往前收
+    for (const [up, lo, lp, hind] of legs) {
+      const a = w + lp, lift = Math.max(0, -Math.cos(a)) * gt;
+      up.rotation.x = Math.sin(a) * (hind ? 0.36 : 0.42) * gt - (hind ? 0 : lift * 0.18);
+      lo.rotation.x = hind ? -lift * 0.55 + Math.max(0, Math.sin(a)) * 0.2 * gt : lift * 0.95;
+    }
+    b.position.y = (Math.sin(w * 2) * 0.012 - 0.006) * gt;
+    b.rotation.z = Math.sin(w) * 0.02 * gt;
+    body.scale.x = 1 + Math.sin(t * 1.6 + ph) * 0.012;
+    // 頭：站著慢慢看左看右、偶爾低一下；走路時跟著點
+    hd.rotation.y = Math.sin(t * 0.47 + ph) * 0.42 * st;
+    hd.rotation.x = Math.sin(t * 0.31 + ph * 2) * 0.1 * st + Math.sin(w * 2 + 0.6) * 0.05 * gt + 0.05 * gt;
+    hd.rotation.z = Math.sin(t * 0.23 + ph * 3) * 0.08 * st;
+    const fk = Math.max(0, Math.sin(t * 1.1 + ph)) ** 10;
+    tail.rotation.x = -0.15 + fk * 0.5 + gt * 0.2; tail.rotation.y = Math.sin(t * 14) * 0.35 * fk;
+    // 小紙鶴：各自繞圈、上下飄、拍翅膀（把整隻上下壓扁、拉高，翅膀就一上一下）
+    for (const [j, m, sp, h, i] of birds) {
+      j.rotation.y = t * sp + i * 2.1 + ph; j.position.y = h + Math.sin(t * 0.9 + i * 1.7 + ph) * 0.07;
+      m.scale.y = 1 + 0.85 * Math.sin(t * 8 + i * 2); m.rotation.z = 0.25; m.rotation.x = Math.sin(t * 0.9 + i * 1.7 + ph + 1.57) * 0.15;
+    }
+  };
+};
+// 12 霓虹幻影貓（傳說級）：寫實的黑貓——修長的身體、看得到肩胛骨和髖骨、小而精緻的頭、三角耳（耳內是暗粉紫色）、
+// 杏仁形的眼睛（霓虹青色、直瞳孔、自己發光）、鬍鬚、細腿小腳掌。毛是有光澤的短黑毛：貼圖有藍紫色的毛流，材質有藍紫色的反光。
+// 三條長尾巴從尾根分出來，各自彎成不同的 S 形：尾根是黑的，越往尾尖霓虹越亮（洋紅、青、紫），裡面有一絲一絲的光在流，
+//   外面再包一層淡淡的光暈；三條在頂點著色器裡各自擺動（aT：沿著尾巴 0～1、相位）。
+// 殘影：在走、在跑時身後拖著三個越來越淡的霓虹色剪影（整隻貓低面數的一個幾何，additive），站著時看不到。
+// 網格（14 個）：身體（含脖子）、頭、左耳、右耳、眼睛和鬍鬚、四條腿、尾巴（三條一個）、尾巴的光暈、殘影 ×3
+const CT_U = { value: 0 };
+const CT_NEON = ['#ff2fd0', '#22f0ff', '#8a4dff'];
+const CT_TAILS = [
+  [[0, 0, 0], [0, 0.05, -0.085], [0, 0.17, -0.125], [0.01, 0.27, -0.07], [0, 0.345, -0.1]],
+  [[0, 0, 0], [-0.045, 0.025, -0.1], [-0.13, 0.085, -0.19], [-0.2, 0.19, -0.17], [-0.235, 0.255, -0.235]],
+  [[0, 0, 0], [0.05, 0.005, -0.11], [0.13, 0.02, -0.215], [0.225, 0.085, -0.25], [0.3, 0.175, -0.21]]];
+// 頭：圓的顱、寬臉頰、短短往前凸的口鼻
+function ctHeadPt(x, y, z, o) {
+  const f = sstep(0.25, 1, z), ck = Math.exp(-((z - 0.2) ** 2) / 0.16) * sstep(0.45, -0.35, y), mz = sstep(0.4, 0.95, z) * sstep(0.5, -0.15, y);
+  return o.set(x * (0.037 * (1 - 0.42 * f) + 0.0065 * ck + 0.004 * mz), y * 0.033 * (1 - 0.28 * f) - 0.005 * f, z * 0.04 + 0.013 * mz);
+}
+// 整隻貓的零件（q 是精細度：1 是本尊、0.5 是殘影用的低面數）
+function ctShapes(q) {
+  const S = n => Math.max(5, Math.round(n * q)), fur = [0, 0, 2, 3];
+  const torso = p5Tube([[0, 0.215, -0.215], [0, 0.23, -0.14], [0, 0.224, -0.02], [0, 0.216, 0.08], [0, 0.228, 0.14]], [[0.03, 0.036], [0.05, 0.062], [0.047, 0.06], [0.05, 0.07], [0.038, 0.05]],
+    { seg: S(16), n: S(22), capA: 0.8, capB: 0.6, shape: a => 1 + 0.07 * Math.exp(-((a - Math.PI / 2) ** 2) / 0.05) - (Math.sin(a) < 0 ? 0.08 * Math.sin(a) ** 2 : 0) });
+  const neck = p5Tube([[0, 0.23, 0.105], [0, 0.272, 0.155], [0, 0.297, 0.19]], [[0.041, 0.048], [0.033, 0.037], [0.03, 0.032]], { seg: S(12), n: S(8), capB: 0.5 });
+  const bump = p5Blob((x, y, z, o) => o.set(x * 0.014, y * 0.016, z * 0.04), S(10), S(8));
+  const body = [[torso, null, { col: '#5c5c6a', uv: fur }], [neck, null, { col: '#5c5c6a', uv: [0, 0, 2, 1] }]];
+  for (const s of [-1, 1]) body.push([bump, mat4(s * 0.027, 0.263, 0.07, 0.2, 0, s * 0.35), { col: '#62626f', uv: [0, 0, 1, 1] }], [bump, mat4(s * 0.03, 0.262, -0.135, -0.25, 0, s * 0.4, 0.9), { col: '#5c5c6a', uv: [0, 0, 1, 1] }]);
+  const head = [[p5Blob(ctHeadPt, S(24), S(16)), mat4(0, 0.005, 0.022, 0, 0, 0, 1.15), { col: '#60606e', uv: [0, 0, 2, 1.5] }]];
+  // 耳朵：三角形、凹面朝前；凹面的頂點顏色是暗粉紫
+  const ear = p5Tube([[0, 0, 0], [0, 0.023, -0.003], [0, 0.047, -0.008]], [[0.023, 0.012], [0.0145, 0.0075], [0.002, 0.0015]], { seg: S(10), n: S(8), capB: 0.5, shape: (a, t) => { const s = Math.sin(a); return s > 0 ? 1 - 1.45 * s * sstep(0, 0.3, t) * 0.9 : 1; } });
+  const EU = ear.attributes.uv, ec = new Float32Array(EU.count * 3);
+  for (let i = 0; i < EU.count; i++) { const u = EU.getX(i), k = sstep(0.04, 0.14, u) * sstep(0.46, 0.36, u); ec[i * 3] = lerp(0.36, 0.78, k); ec[i * 3 + 1] = lerp(0.36, 0.44, k); ec[i * 3 + 2] = lerp(0.42, 0.6, k); }
+  ear.setAttribute('color', new THREE.BufferAttribute(ec, 3));
+  const paw = p5Blob((x, y, z, o) => o.set(x * 0.0155, y * 0.011, z * 0.024 + 0.005), S(10), S(6));
+  const fl = [[p5Tube([[0, 0.012, 0], [0, -0.06, -0.012], [0, -0.125, 0], [0, -0.18, 0.004]], [[0.023, 0.033], [0.018, 0.023], [0.0135, 0.0145], [0.0125, 0.013]], { seg: S(9), n: S(12) }), null, { col: '#585866', uv: [0, 0, 1, 2] }], [paw, mat4(0, -0.189, 0.012), { col: '#585866' }]];
+  const hl = [[p5Tube([[0, 0.012, 0], [0, -0.065, 0.036], [0, -0.135, -0.042], [0, -0.19, -0.03]], [[0.023, 0.047], [0.02, 0.031], [0.013, 0.0145], [0.012, 0.0125]], { seg: S(9), n: S(14) }), null, { col: '#585866', uv: [0, 0, 1, 2] }], [paw, mat4(0, -0.199, -0.016), { col: '#585866' }]];
+  return { body, head, ear, fl, hl };
+}
+// 每隻貓共用的關節位置
+const CT_J = { hd: [0, 0.3, 0.195], ear: [0.027, 0.031, 0.012], fl: [0.037, 0.2, 0.105], hl: [0.04, 0.21, -0.15], tail: [0, 0.238, -0.218] };
+function ctParts() {
+  return p5Once('ctParts', () => {
+    const P = {}, H = ctShapes(1), v = new THREE.Vector3();
+    P.body = p5Merge(H.body); P.fl = p5Merge(H.fl); P.hl = p5Merge(H.hl); P.ear = p5Merge([[H.ear, null, { uv: [0, 0, 1, 1] }]]);
+    // 頭：加上鼻頭（暗粉色的小三角）
+    ctHeadPt(0, -0.02, 1, v);
+    P.head = p5Merge([...H.head, [new THREE.ConeGeometry(0.0052, 0.006, 3).rotateX(Math.PI).rotateY(Math.PI), mat4(v.x * 1.15, v.y * 1.15 + 0.005 + 0.005, v.z * 1.15 + 0.022 - 0.0012, 0.25, 0, 0, 1.1, 1.1, 0.55), { col: '#8a5a68', uv: [0, 0, 0.2, 0.2] }]]);
+    // 眼睛（杏仁形、外眼角往上挑）和鬍鬚：一個自己發光的網格
+    const eye = new THREE.SphereGeometry(1, 14, 10).rotateY(-Math.PI / 2), EU = eye.attributes.uv, EP = eye.attributes.position, ey = [];
+    for (let i = 0; i < EU.count; i++) EU.setXY(i, 0.5 + EP.getX(i) * 0.5, 0.5 + EP.getY(i) * 0.5);
+    for (const s of [-1, 1]) {
+      ctHeadPt(s * 0.4, 0.2, 0.89, v);
+      ey.push([eye, mat4(v.x * 1.15 - s * 0.001, v.y * 1.15 + 0.005, v.z * 1.15 + 0.022 - 0.004, -0.12, s * 0.5, s * 0.3, 0.0115, 0.0078, 0.0055), { uv: [0, 0, 0.5, 1] }]);
+      for (let i = 0; i < 4; i++) ey.push([new THREE.ConeGeometry(0.0006, 0.06 + (i % 2) * 0.012, 3).translate(0, 0.03, 0), mat4(s * 0.014, -0.01 - i * 0.003, 0.07 - i * 0.001, 0.35 - i * 0.14, 0, -s * (1.3 + i * 0.1)), { uv: [0.6, 0.2, 0.9, 0.8] }]);
+    }
+    P.eyes = p5Merge(ey);
+    // 尾巴：三條一個網格；aT = (沿著尾巴 0～1, 相位)，顏色是霓虹色乘上「越往尾尖越亮」
+    const tails = (rs, seg, n, ramp, uvr) => {
+      const gs = CT_TAILS.map((pts, i) => [p5Tube(pts, rs, { seg, n, capB: 1.2 }), null, { uv: uvr }]), g = p5Merge(gs), N = g.attributes.position.count / 3, U = g.attributes.uv, C = g.attributes.color, aT = new Float32Array(N * 3 * 2), c = new THREE.Color();
+      for (let i = 0; i < N * 3; i++) { const k = Math.floor(i / N), al = clamp(1 - U.getY(i) / uvr[3], 0, 1), r = ramp(al); c.set(CT_NEON[k]); C.setXYZ(i, c.r * r, c.g * r, c.b * r); aT[i * 2] = al; aT[i * 2 + 1] = k * 2.3 + 0.7; }
+      g.setAttribute('aT', new THREE.BufferAttribute(aT, 2));
+      return g;
+    };
+    P.tail = tails([0.015, 0.0135, 0.012, 0.0105, 0.006], 8, 22, al => 0.05 + 0.95 * al ** 1.6, [0, 0, 1, 3]);
+    P.halo = tails([0.02, 0.025, 0.029, 0.031, 0.027], 7, 14, al => 0.9 * al ** 1.8, [0, 0, 1, 1]);
+    // 殘影：整隻（站姿）低面數的一個幾何
+    const L = ctShapes(0.42), J = CT_J, gh = [...L.body.slice(0, 2), ...L.head.map(([g, m, o]) => [g, mat4(...J.hd).multiply(m), o])];
+    for (const s of [-1, 1]) gh.push([L.ear, mat4(J.hd[0] + s * J.ear[0], J.hd[1] + J.ear[1], J.hd[2] + J.ear[2], 0, s * 0.4, -s * 0.32), {}], ...L.fl.map(([g, m, o]) => [g, mat4(s * J.fl[0], J.fl[1], J.fl[2]).multiply(m || new THREE.Matrix4()), o]), ...L.hl.map(([g, m, o]) => [g, mat4(s * J.hl[0], J.hl[1], J.hl[2]).multiply(m || new THREE.Matrix4()), o]));
+    P.ghost = p5Merge(gh);
+    return P;
+  });
+}
+// 黑毛的貼圖（可以重複貼）：藍紫色的毛流；顏色偏亮，各部位再用頂點顏色壓暗
+const ctFurMat = () => p5Shiny('ctFur', { map: p5Tex('ctFur', 256, 256, (c, w, h) => {
+  c.fillStyle = '#34323f'; c.fillRect(0, 0, w, h);
+  p5Fur(c, w, h, { n: 5200, len: 15, dir: Math.PI / 2, spread: 0.28, cols: ['#1a1822', '#262431', '#5a56a0', '#3a3a5c', '#7a70d8', '#2a3c66', '#141219'], alpha: 0.6, lw: 1.1, seed: 6 });
+  p5Fur(c, w, h, { n: 500, len: 22, dir: Math.PI / 2, spread: 0.2, cols: ['#9a92ff', '#6aa0e8'], alpha: 0.35, lw: 0.9, seed: 15 });
+}), specular: 0x2c2860, shininess: 12, vertexColors: true }, 0.62);
+// 尾巴的材質：自己發光，頂點著色器裡照 aT 擺動
+function ctTailMat(key, opts) {
+  return p5Once('m:ct' + key, () => {
+    const m = new THREE.MeshBasicMaterial(opts);
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uT = CT_U;
+      sh.vertexShader = 'attribute vec2 aT;\nuniform float uT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float ctA = aT.x * aT.x;
+        transformed.x += sin(uT * 1.9 + aT.y - aT.x * 3.2) * ctA * 0.075;
+        transformed.y += cos(uT * 1.35 + aT.y * 1.7 - aT.x * 2.6) * ctA * 0.045;
+        transformed.z += sin(uT * 1.1 + aT.y * 2.3 - aT.x * 2.0) * ctA * 0.03;`);
+    };
+    m.customProgramCacheKey = () => 'ctTail';
+    return m;
+  });
+}
+PET5_BUILD.cat = function (g) {
+  const P = ctParts(), J = CT_J, fur = ctFurMat(), b = p5Joint(g, 0, 0, 0);
+  const body = p5Mesh(b, P.body, fur); body.castShadow = true;
+  const hd = p5Joint(b, ...J.hd); p5Mesh(hd, P.head, fur).castShadow = true;
+  const ears = [-1, 1].map(s => { const j = p5Joint(hd, s * J.ear[0], J.ear[1], J.ear[2]); p5Mesh(j, P.ear, fur); return j; });
+  // 眼睛：左半張是虹膜和直瞳孔，右半張是鬍鬚的灰白色
+  const eyeTex = p5Tex('ctEye', 128, 64, (c, w, h) => {
+    c.fillStyle = '#04262a'; c.fillRect(0, 0, 64, h); c.fillStyle = '#7f8ea6'; c.fillRect(64, 0, 64, h);
+    const gr = c.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, '#d8fff8'); gr.addColorStop(0.3, '#5ffff0'); gr.addColorStop(0.7, '#12d6dc'); gr.addColorStop(0.92, '#0a7f92'); gr.addColorStop(1, '#04262a');
+    c.fillStyle = gr; c.beginPath(); c.arc(32, 32, 30, 0, 7); c.fill();
+    c.strokeStyle = 'rgba(0,70,90,.5)'; c.lineWidth = 0.8; for (let i = 0; i < 30; i++) { const a = i / 30 * 6.2832; c.beginPath(); c.moveTo(32 + Math.cos(a) * 9, 32 + Math.sin(a) * 9); c.lineTo(32 + Math.cos(a) * 27, 32 + Math.sin(a) * 27); c.stroke(); }
+    c.fillStyle = '#010304'; c.beginPath(); c.ellipse(32, 32, 4.2, 22, 0, 0, 7); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.ellipse(41, 21, 4, 3, -0.5, 0, 7); c.fill();
+  }, true);
+  p5Mesh(hd, P.eyes, p5Glow('ctEye', { map: eyeTex }));
+  const legs = [[-1, 0, 0], [1, 0, Math.PI], [-1, 1, Math.PI], [1, 1, 0]].map(([s, hind, ph]) => { const k = hind ? J.hl : J.fl, j = p5Joint(b, s * k[0], k[1], k[2]); p5Mesh(j, hind ? P.hl : P.fl, fur).castShadow = true; return [j, ph, hind]; });
+  // 尾巴：裡面一絲一絲的光（貼圖沿著尾巴流）、外面的光暈
+  const tailTex = p5Tex('ctTail', 64, 128, (c, w, h) => {
+    c.fillStyle = '#4a4a4a'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9; i++) { const x = (i * 23 + 5) % w; c.strokeStyle = i % 3 ? 'rgba(255,255,255,.55)' : '#ffffff'; c.lineWidth = i % 3 ? 1.2 : 2.2; c.beginPath(); for (let y = -4; y <= h + 4; y += 4) c.lineTo(x + Math.sin(y / h * 6.2832 * (1 + i % 2) + i) * 3, y); c.stroke(); }
+    for (let k = 0; k < 2; k++) { const y0 = k * h / 2 + 10, gr = c.createLinearGradient(0, y0, 0, y0 + 34); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, y0, w, 34); }
+  });
+  const tj = p5Joint(b, ...J.tail);
+  p5Mesh(tj, P.tail, ctTailMat('Core', { map: tailTex, vertexColors: true }));
+  const halo = p5Mesh(tj, P.halo, ctTailMat('Halo', { vertexColors: true, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false })); halo.renderOrder = 4;
+  // 殘影：三個越來越淡的霓虹色剪影
+  const ghosts = [['#22f0ff', 0.26], ['#ff2fd0', 0.17], ['#8a4dff', 0.1]].map(([col, op], i) => { const m = p5Mesh(g, P.ghost, p5Glow('ctGhost' + i, { color: col, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false })); m.visible = false; m.renderOrder = 5 + i; return m; });
+  g.userData.ringR = 0.36;
+  g.userData.anim = (t, s) => {
+    const ph = s.ph, gt = s.gait, st = 1 - gt, w = s.walk, sw = Math.sin(w);
+    CT_U.value = t; tailTex.offset.y = (t * 0.45) % 1;
+    // 對角步：對角的腿一起；肩膀跟著起伏、身體左右微微扭
+    for (const [j, lp, hind] of legs) { const a = w + lp; j.rotation.x = Math.sin(a) * (hind ? 0.5 : 0.55) * gt + (hind ? -0.05 : 0.04) * gt; j.position.y = (hind ? J.hl[1] : J.fl[1]) + Math.max(0, -Math.cos(a)) * 0.02 * gt; }
+    b.position.y = (Math.sin(w * 2) * 0.007 - 0.012) * gt + Math.sin(t * 1.5 + ph) * 0.0015 * st;
+    b.rotation.z = sw * 0.035 * gt; b.rotation.y = sw * 0.04 * gt;
+    b.rotation.x = 0.04 * gt;
+    body.scale.x = 1 + Math.sin(t * 1.5 + ph) * 0.014 * st;
+    // 頭：走路時壓低往前伸；站著慢慢轉頭
+    hd.position.y = J.hd[1] - 0.028 * gt; hd.position.z = J.hd[2] + 0.012 * gt;
+    hd.rotation.x = 0.22 * gt + Math.sin(t * 0.37 + ph) * 0.07 * st - sw * 0.02 * gt;
+    hd.rotation.y = Math.sin(t * 0.52 + ph * 2) * 0.45 * st - sw * 0.04 * gt;
+    hd.rotation.z = Math.sin(t * 0.29 + ph * 3) * 0.1 * st;
+    ears.forEach((e, i) => { const sg = i ? 1 : -1, q = Math.max(0, Math.sin(t * 0.7 + ph * 2 + i * 2.4)) ** 6; e.rotation.set(-0.08 + 0.3 * gt * (s.flee ? 1.6 : 0.5), sg * (0.4 + q * 0.7 * st), -sg * (0.32 + 0.2 * gt * (s.flee ? 1 : 0))); });
+    // 尾巴整組：站著慢慢甩，跑的時候往後壓平
+    tj.rotation.x = -0.5 * gt * (s.flee ? 1.5 : 1) + Math.sin(t * 0.8 + ph) * 0.06; tj.rotation.y = Math.sin(t * 0.6 + ph) * 0.18 * st + sw * 0.1 * gt;
+    halo.material.opacity = 0.26 + 0.08 * Math.sin(t * 3.1);
+    // 殘影：往後錯開，越後面越淡；一閃一閃的
+    const d = (s.flee ? 0.24 : 0.13) * gt;
+    ghosts.forEach((m, i) => { m.visible = gt > 0.08; m.position.set(Math.sin(t * 9 + i * 2) * 0.006, b.position.y, -(i + 1) * d); m.scale.setScalar(1 - 0.02 * i); });
+  };
+};
+// 13 琉璃沙漏龜（神話級）：寫實的陸龜（象龜的比例：柱子一樣粗的腿和爪、有皺紋的長脖子、鈍喙、小黑眼），
+// 背甲的中間不是骨頭，是一座立在龜殼底座上的琉璃沙漏：上下兩個玻璃球泡、中間細腰，外面是古老的黃銅框
+// （上下兩個圓盤、四根車過的柱子）；裡面的金沙一直往下流（上面的沙堆、中間的細沙柱、下面的沙丘），
+// 同時有另一股發光的沙貼著玻璃內壁螺旋往上流回去（雙向）。龜殼底座的盾片是半透明帶虹彩的琉璃。
+// 網格（13 個）：身體（殼裡的肉和尾巴）、琉璃龜殼、脖子和頭、兩顆眼睛、四條腿、黃銅框、沙、往上流的沙、玻璃
+const TT_YC = 0.4125, TT_HH = 0.1875;   // 沙漏玻璃的中心高度、一半的高度（底 0.225、頂 0.6）
+// 沙漏玻璃的輪廓：s 是 -1（底）～1（頂），回傳那個高度的半徑（腰很細、球泡靠外面那一頭比較胖）
+function ttProf(s) { return 0.012 + 0.1 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(Math.abs(s), 1.3))), 0.6); }
+const ttY = s => TT_YC + s * TT_HH;
+const ttLathe = (pts, seg) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(Math.max(0, p[0]), p[1])), seg);
+// 先繞 x 轉再繞 y 轉、最後搬到 (x, y, z)（爪子、柱子用）
+const ttM = (x, y, z, ry, rx, s = 1) => new THREE.Matrix4().makeRotationY(ry).multiply(new THREE.Matrix4().makeRotationX(rx)).scale(new THREE.Vector3(s, s, s)).setPosition(x, y, z);
+// 龜殼底座：上半是低低的圓頂（頂被黃銅盤蓋住）、邊緣的緣盾往外翻一點，下半收成平的腹甲
+function ttShellPt(x, y, z, o) {
+  const rho = Math.min(1, Math.hypot(x, z)), u = (Math.atan2(x, z) + Math.PI) / (Math.PI * 2);
+  const gr = n => Math.pow(Math.abs(Math.cos(Math.PI * n * u)), 10);   // 盾片之間的溝
+  // 殼的邊緣在脖子、四條腿、尾巴的地方往上拱起來（開口），底下的腹甲在那裡縮進去
+  const aa = Math.abs(Math.atan2(x, z)), ga = (c, wd) => Math.exp(-(((aa - c) / wd) ** 2));
+  const arch = 0.095 * ga(0, 0.36) + 0.05 * ga(0.72, 0.27) + 0.045 * ga(2.5, 0.27) + 0.03 * ga(Math.PI, 0.2);
+  if (y >= 0) {
+    const fl = 1 + 0.07 * sstep(0.78, 1, rho) + 0.004 * Math.cos(u * Math.PI * 2 * 22) * sstep(0.85, 1, rho);
+    let hh = 0.1 + 0.122 * Math.pow(Math.max(0, 1 - Math.pow(rho, 2.4)), 0.55);
+    hh += 0.008 * Math.sin(sstep(0.42, 0.8, rho) * Math.PI) * (1 - gr(10)) - 0.003 * gr(22) * sstep(0.8, 0.9, rho);
+    hh += arch * sstep(0.5, 1, rho);
+    o.set(x * 0.225 * fl, hh, z * 0.3 * fl * (z < 0 ? 1.03 : 1));
+  } else { const k = 1 - 3.2 * arch * sstep(0, 0.25, -y); o.set(x * 0.235 * k, 0.1 + Math.max(-1, y * 2.2) * 0.03 * (1 - 0.3 * rho), z * 0.312 * k); }
+}
+// 頭：前面收窄成鈍鈍的喙、眉骨突出、下巴平
+function ttHeadPt(x, y, z, o) {
+  x = Math.sign(x) * Math.pow(Math.abs(x), 0.8); y = Math.sign(y) * Math.pow(Math.abs(y), 0.85);   // 方一點（頭頂平、兩頰直）
+  const f = Math.max(0, z), b = Math.max(0, -z);
+  const wd = 0.039 * (1 - 0.3 * f * f) * (1 - 0.12 * b), ht = (y > 0 ? 0.036 : 0.028) * (1 - 0.26 * f * f);
+  const brow = y > 0 ? 0.006 * Math.exp(-((z - 0.25) ** 2) * 9) * Math.min(1, Math.abs(x) * 3) : 0;
+  o.set(x * wd, y * ht + brow - 0.006 * f * f, (z > 0 ? Math.pow(z, 0.7) * 0.06 : z * 0.05));
+}
+const TT_HEAD = [0, 0.102, 0.2];   // 頭在脖子關節底下的位置
+const ttSkinTex = () => p5Tex('ttSkin', 512, 256, (c, w, h) => {
+  let sd = 11; const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
+  const half = w / 2;
+  // 左半：一片一片的鱗（腿、脖子、身體用）；右半：頭（細鱗、嘴縫、鼻孔、喙）
+  c.fillStyle = '#48432f'; c.fillRect(0, 0, w, h);
+  const scales = (x0, N, M, hue, lt) => {
+    const cw = half / N, ch = h / M;
+    for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) {
+      const x = x0 + (i + 0.5 + (j % 2) * 0.5 + (rnd() - 0.5) * 0.25) * cw, y = (j + 0.5 + (rnd() - 0.5) * 0.25) * ch, r = Math.max(cw, ch) * (0.5 + rnd() * 0.1), l = lt + rnd() * 16, rot = rnd() * 6, hu = hue + rnd() * 20;
+      for (const ox of [0, -half, half]) {
+        if (x + ox < x0 - r || x + ox > x0 + half + r) continue;
+        const g = c.createRadialGradient(x + ox - r * 0.2, y - r * 0.25, 0, x + ox, y, r);
+        g.addColorStop(0, `hsl(${hu},16%,${l + 12}%)`); g.addColorStop(0.75, `hsl(${hu},15%,${l - 4}%)`); g.addColorStop(1, `hsl(${hu},14%,${l - 13}%)`);
+        c.fillStyle = g; c.beginPath();
+        for (let k = 0; k < 6; k++) { const a = rot + k * 1.047, px = x + ox + Math.cos(a) * r * (cw / Math.max(cw, ch)) * 1.05, py = y + Math.sin(a) * r * (ch / Math.max(cw, ch)) * 1.05; k ? c.lineTo(px, py) : c.moveTo(px, py); }
+        c.fill();
+      }
+    }
+  };
+  c.save(); c.beginPath(); c.rect(0, 0, half, h); c.clip(); scales(0, 9, 16, 52, 42); c.restore();
+  c.save(); c.beginPath(); c.rect(half, 0, half, h); c.clip(); scales(half, 30, 26, 50, 45);
+  // 喙：前面（u 0.5）一塊角質的黃褐色
+  const bx = half * 1.5, g2 = c.createRadialGradient(bx, h * 0.52, 2, bx, h * 0.52, 56);
+  g2.addColorStop(0, 'rgba(176,150,96,.95)'); g2.addColorStop(0.6, 'rgba(150,128,84,.7)'); g2.addColorStop(1, 'rgba(120,104,70,0)');
+  c.fillStyle = g2; c.fillRect(half, 0, half, h);
+  // 嘴縫（往兩邊嘴角微微往上）、鼻孔
+  c.strokeStyle = '#141008'; c.lineWidth = 3.2; c.lineCap = 'round'; c.beginPath();
+  c.moveTo(bx - 62, h * 0.57); c.quadraticCurveTo(bx - 30, h * 0.66, bx, h * 0.615); c.quadraticCurveTo(bx + 30, h * 0.66, bx + 62, h * 0.57); c.stroke();
+  c.strokeStyle = 'rgba(255,240,200,.25)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(bx - 58, h * 0.555); c.quadraticCurveTo(bx - 30, h * 0.64, bx, h * 0.6); c.quadraticCurveTo(bx + 30, h * 0.64, bx + 58, h * 0.555); c.stroke();
+  c.fillStyle = '#0c0a06'; for (const s of [-1, 1]) { c.beginPath(); c.ellipse(bx + s * 5.5, h * 0.47, 2.2, 3, 0, 0, 7); c.fill(); }
+  // 眼睛四周一圈深色的眼皮
+  for (const s of [-1, 1]) { const ex = bx + s * 51, g3 = c.createRadialGradient(ex, h * 0.4, 3, ex, h * 0.4, 14); g3.addColorStop(0, 'rgba(20,16,10,.9)'); g3.addColorStop(1, 'rgba(20,16,10,0)'); c.fillStyle = g3; c.fillRect(ex - 18, h * 0.4 - 18, 36, 36); }
+  c.restore();
+}, true);
+// 琉璃龜殼的貼圖：一片一片的盾片，半透明的青綠、琥珀色，沿著邊緣有虹彩
+const ttShellTex = () => p5Tex('ttShell', 512, 256, (c, w, h) => {
+  c.fillStyle = '#132824'; c.fillRect(0, 0, w, h);
+  const yOf = rho => Math.asin(rho) / Math.PI * h;   // 殼上離中心多遠 → 畫布的 y
+  const scute = (x0, x1, y0, y1, hue, sat, lt) => {
+    const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, `hsl(${hue + 10},${sat}%,${lt + 6}%)`); g.addColorStop(0.5, `hsl(${hue},${sat}%,${lt}%)`); g.addColorStop(1, `hsl(${hue - 70},${sat + 8}%,${lt + 12}%)`);
+    c.fillStyle = g; c.fillRect(x0 + 1.5, y0 + 1.5, x1 - x0 - 3, y1 - y0 - 3);
+    // 生長紋：一圈一圈往裡面
+    for (let k = 1; k < 6; k++) { const ix = (x1 - x0) * 0.07 * k, iy = (y1 - y0) * 0.075 * k; c.strokeStyle = k % 2 ? 'rgba(255,255,255,.16)' : 'rgba(0,20,18,.22)'; c.lineWidth = 1; c.strokeRect(x0 + 1.5 + ix, y0 + 1.5 + iy, x1 - x0 - 3 - ix * 2, y1 - y0 - 3 - iy * 2); }
+    // 裡面透出來的光
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, r = Math.max(x1 - x0, y1 - y0) * 0.5, g2 = c.createRadialGradient(cx, cy, 0, cx, cy, r); g2.addColorStop(0, `hsla(${hue - 100},80%,78%,.3)`); g2.addColorStop(1, `hsla(${hue - 100},80%,78%,0)`);
+    c.fillStyle = g2; c.fillRect(x0, y0, x1 - x0, y1 - y0);
+    c.strokeStyle = 'rgba(210,255,245,.4)'; c.lineWidth = 1; c.strokeRect(x0 + 2.5, y0 + 2.5, x1 - x0 - 5, y1 - y0 - 5);
+  };
+  const yA = yOf(0.2), yB = yOf(0.5), yC = yOf(0.83), yD = h / 2;
+  for (let i = 0; i < 5; i++) scute(i * w / 5, (i + 1) * w / 5, 0, yB, 166 + Math.sin(i * 1.9) * 10, 34, 24);                     // 中間（大半被黃銅盤蓋住）
+  for (let i = 0; i < 10; i++) scute(i * w / 10, (i + 1) * w / 10, yB, yC, 160 + Math.sin(i * 2.3) * 14, 36, 25);                  // 肋盾
+  for (let i = 0; i < 22; i++) scute(i * w / 22, (i + 1) * w / 22, yC, yD, 150 + Math.sin(i * 0.57) * 42 + (i % 2) * 8, 40, 31);                 // 緣盾：一圈虹彩
+  void yA;
+  // 腹甲：角質的淡黃色，中間一條縫、幾條橫縫
+  const g = c.createLinearGradient(0, yD, 0, h); g.addColorStop(0, '#6f6a4a'); g.addColorStop(0.3, '#b3a777'); g.addColorStop(1, '#c2b789');
+  c.fillStyle = g; c.fillRect(0, yD, w, h - yD);
+  c.strokeStyle = 'rgba(50,44,26,.7)'; c.lineWidth = 2;
+  for (let i = 0; i < 12; i++) { c.beginPath(); c.moveTo(i * w / 12, yD + 6); c.lineTo(i * w / 12, h); c.stroke(); }
+  for (const k of [0.35, 0.65]) { c.beginPath(); c.moveTo(0, yD + (h - yD) * k); c.lineTo(w, yD + (h - yD) * k); c.stroke(); }
+}, true);
+// 沙：金色的細沙粒，夾著很亮的閃光（往下捲動）
+const ttSandTex = () => p5Tex('ttSand', 128, 256, (c, w, h) => {
+  const im = c.createImageData(w, h), d = im.data; let sd = 5; const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const n = rnd(), st = 0.5 + 0.5 * Math.sin((y / h) * Math.PI * 2 * 3 + Math.sin(x / w * Math.PI * 2) * 2), k = 0.62 + 0.25 * n + 0.13 * st, sp = n > 0.965 ? 1 : 0, i = (y * w + x) * 4;
+    d[i] = Math.min(255, 255 * (k + sp)); d[i + 1] = Math.min(255, 196 * k + sp * 225); d[i + 2] = Math.min(255, 66 * k * k + sp * 170); d[i + 3] = 255;
+  }
+  c.putImageData(im, 0, 0);
+});
+// 貼著玻璃內壁往上流的沙：黑底（加亮的混色，黑的看不到），三股斜斜的光點（繞著玻璃螺旋往上）
+const ttUpTex = () => p5Tex('ttUp', 256, 256, (c, w, h) => {
+  c.fillStyle = '#000'; c.fillRect(0, 0, w, h);
+  let sd = 3; const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
+  for (let i = 0; i < 900; i++) {
+    const y = rnd() * h, band = (i % 3) / 3, x = ((y / h + band + (rnd() - 0.5) * (rnd() < 0.2 ? 0.3 : 0.1)) % 1 + 1) % 1 * w, r = 0.5 + rnd() * 1.0, a = 0.35 + rnd() * 0.65;
+    c.fillStyle = `rgba(255,${200 + (rnd() * 55 | 0)},${90 + (rnd() * 110 | 0)},${a})`;
+    for (const ox of [0, -w, w]) { c.beginPath(); c.ellipse(x + ox, y, r, r * (1 + rnd() * 1.5), 0, 0, 7); c.fill(); }
+  }
+});
+// 玻璃：很透明，邊緣（斜著看的地方）比較亮、比較不透明，像真的玻璃球泡
+const ttGlassMat = () => p5Once('ttGlassM', () => {
+  const m = patchLM(new THREE.MeshPhongMaterial({ color: 0xcfe9ee, specular: 0xffffff, shininess: 170, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide }), 0);
+  const base = m.onBeforeCompile;
+  m.onBeforeCompile = sh => {
+    base(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `float ttF = pow(1.0 - abs(dot(normal, geometryViewDir)), 2.4);
+      outgoingLight += vec3(0.86, 0.96, 1.0) * ttF * (lmc * 0.45 + uAmb + 0.1);
+      diffuseColor.a = clamp(diffuseColor.a + ttF * 0.7, 0.0, 1.0);
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'lightmap-ttglass';
+  return m;
+});
+const ttParts = () => p5Once('ttParts', () => {
+  const SK = [0, 0, 0.5, 1], HD = [0.5, 0, 1, 1], P = {};
+  const wr = (k, n) => (a, u) => 1 + k * Math.sin(u * n) * (0.6 + 0.4 * Math.sin(a * 3 + u * 9));   // 一圈一圈的皺紋
+  // 身體：殼裡面的肉（從半透明的殼和腿的洞看得到）、尾巴
+  P.body = p5Merge([
+    [p5Blob((x, y, z, o) => o.set(x * 0.19, 0.135 + y * 0.062, z * 0.265), 16, 10), null, { col: '#8a8468', uv: SK }],
+    [p5Tube([[0, 0.115, -0.25], [0, 0.1, -0.31], [0.012, 0.075, -0.355], [0.02, 0.06, -0.372]], [0.03, 0.022, 0.012, 0.003], { seg: 8, n: 8, shape: wr(0.05, 40) }), null, { col: '#c9c4a4', uv: SK }],
+  ]);
+  P.shell = p5Blob(ttShellPt, 44, 14);
+  // 脖子（有皺紋、底下鬆鬆的）和頭
+  P.head = p5Merge([
+    [p5Tube([[0, -0.015, -0.1], [0, -0.005, -0.02], [0, 0.03, 0.06], [0, 0.072, 0.12], [0, 0.094, 0.165]], [[0.046, 0.042], [0.044, 0.041], [0.038, 0.036], [0.031, 0.03], [0.027, 0.025]],
+      { seg: 12, n: 26, shape: (a, u) => 1 + 0.05 * Math.sin(u * 62) * (0.5 + 0.5 * Math.sin(a * 2 + u * 7)) + (Math.sin(a) < 0 ? 0.1 * -Math.sin(a) * Math.sin(u * Math.PI) : 0) }), null, { col: '#d6d0b0', uv: [0, 0, 0.5, 2.6] }],
+    [p5Blob(ttHeadPt, 18, 12), mat4(TT_HEAD[0], TT_HEAD[1], TT_HEAD[2], 0.12), { col: '#e4dec0', uv: HD }],
+  ]);
+  // 腿：象腿一樣的柱子，腳底平、前面一排爪；前腿比較扁寬、後腿比較圓
+  const leg = hind => {
+    const ps = [[p5Tube([[0, 0.0, 0], [0, -0.04, hind ? -0.008 : 0.012], [0, -0.085, hind ? 0 : 0.006], [0, -0.113, 0.006]], hind ? [[0.05, 0.055], [0.046, 0.05], [0.043, 0.047], [0.047, 0.051]] : [[0.05, 0.046], [0.047, 0.041], [0.043, 0.04], [0.048, 0.046]],
+      { seg: 10, n: 12, capB: 0.18, shape: wr(0.035, 44) }), null, { col: hind ? '#c4bf9e' : '#d2ccaa', uv: SK }]];
+    const claw = new THREE.ConeGeometry(0.0095, 0.032, 5);
+    for (const a of hind ? [-0.75, -0.25, 0.25, 0.75] : [-1.0, -0.5, 0, 0.5, 1.0]) ps.push([claw, ttM(Math.sin(a) * 0.04, -0.107, 0.008 + Math.cos(a) * 0.04, a, 1.8), { col: '#f4ecc8', uv: [0.52, 0.5, 0.54, 0.52] }]);
+    const gm = p5Merge(ps); claw.dispose(); return gm;
+  };
+  P.legF = leg(false); P.legH = leg(true);
+  // 黃銅框：上下兩個圓盤（邊上一圈圓邊）、四根車過的柱子、頂上一顆鈕
+  const disc = new THREE.CylinderGeometry(0.156, 0.16, 0.022, 28), bead = new THREE.TorusGeometry(0.158, 0.007, 5, 22).rotateX(Math.PI / 2);
+  const colH = 0.378, colPts = [[0.013, 0], [0.013, 0.012], [0.007, 0.022], [0.0105, 0.05], [0.006, 0.085], [0.006, 0.105], [0.012, 0.125], [0.0065, 0.15], [0.0125, 0.189]];
+  const col = ttLathe([...colPts, ...colPts.slice(0, -1).reverse().map(p => [p[0], colH - p[1]])], 8);
+  const knob = ttLathe([[0.03, 0], [0.032, 0.006], [0.014, 0.012], [0.02, 0.024], [0.012, 0.036], [0, 0.042]], 10);
+  const br = [[disc, mat4(0, 0.211, 0), { col: '#fff4d8' }], [bead, mat4(0, 0.205, 0), { col: '#e8cf9a' }], [bead, mat4(0, 0.219, 0, 0, 0, 0, 0.93, 1, 0.93), { col: '#fff0c8' }],
+    [disc, mat4(0, 0.611, 0, Math.PI), { col: '#fff4d8' }], [bead, mat4(0, 0.617, 0), { col: '#e8cf9a' }], [bead, mat4(0, 0.603, 0, 0, 0, 0, 0.93, 1, 0.93), { col: '#fff0c8' }], [knob, mat4(0, 0.622, 0), { col: '#fff0c8' }]];
+  for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; br.push([col, mat4(Math.sin(a) * 0.137, 0.222, Math.cos(a) * 0.137), { col: '#d9c490' }]); }
+  P.brass = p5Merge(br); disc.dispose(); bead.dispose(); col.dispose(); knob.dispose();
+  // 玻璃
+  const gp = []; for (let i = 0; i <= 34; i++) { const s = -1 + i / 17; gp.push([ttProf(s), ttY(s)]); }
+  P.glass = ttLathe(gp, 22);
+  // 沙：貼圖往「v 變大」的方向捲，所以每一塊的 v 都照沙流動的方向排
+  const K = 0.93, sT = 0.5, sB = -0.52, yT = ttY(sT), rT = ttProf(sT) * K, yB = ttY(sB), rB = ttProf(sB) * K, yP = yB + 0.045;
+  const wallT = [], surfT = [], cone = [], wallB = [];
+  for (let i = 0; i <= 8; i++) { const s = sT * (1 - i / 8) + 0.02; wallT.push([ttProf(s) * K, ttY(s)]); }                        // 上面的沙貼著玻璃的那一面
+  for (let i = 0; i <= 6; i++) { const k = i / 6; surfT.push([rT * (1 - k), yT - 0.04 * Math.pow(k, 1.6)]); }                    // 上面沙堆的表面：中間陷下去的漏斗
+  for (let i = 0; i <= 6; i++) { const k = i / 6; cone.push([rB * k + 0.004 * (1 - k), yP - (yP - yB) * Math.pow(k, 0.8)]); }    // 下面的沙丘
+  for (let i = 0; i <= 8; i++) { const s = sB + (-0.985 - sB) * i / 8; wallB.push([ttProf(s) * K, ttY(s)]); }
+  const stream = new THREE.CylinderGeometry(0.0048, 0.0062, ttY(0.02) - yP + 0.006, 6, 1, true);
+  P.sand = p5Merge([[ttLathe(wallT, 20), null, { uv: [0, 0, 3, 0.6] }], [ttLathe(surfT, 20), null, { uv: [0, 0, 3, 0.4] }],
+    [stream, mat4(0, (ttY(0.02) + yP - 0.006) / 2, 0), { uv: [0, 2.6, 0.25, 0] }], [ttLathe(cone, 20), null, { uv: [0, 0, 3, 0.45] }], [ttLathe(wallB, 20), null, { uv: [0, 0.45, 3, 1.0] }]]);
+  stream.dispose();
+  // 往上流的沙：貼著玻璃裡面的一層（從底到頂）
+  const up = []; for (let i = 0; i <= 26; i++) { const s = -0.97 + 1.94 * i / 26; up.push([ttProf(s) * 0.965, ttY(s)]); }
+  P.up = ttLathe(up, 20);
+  return P;
+});
+PET5_BUILD.turtle = function (g) {
+  const P = ttParts(), skinT = ttSkinTex(), sandT = ttSandTex(), upT = ttUpTex();
+  const skin = p5Lit('ttSkin', { map: skinT, vertexColors: true }, 0.6);
+  const shellM = p5Shiny('ttShell', { map: ttShellTex(), specular: 0x4a6660, shininess: 90, transparent: true, opacity: 0.9, emissive: 0x0c1d1a }, 0.35);
+  const brass = p5Shiny('ttBrass', { color: 0xb08c3e, specular: 0xffe7a0, shininess: 70, vertexColors: true }, 0.45);
+  const sandM = p5Glow('ttSand', { map: sandT, color: 0xffffff });
+  const upM = p5Glow('ttUp', { map: upT, color: 0xfff0c0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const b = p5Joint(g, 0, 0, 0);   // 殼和上面的東西（走路時小小地左右晃）
+  p5Mesh(b, P.body, skin);
+  const sh = p5Mesh(b, P.shell, shellM); sh.renderOrder = 1;
+  p5Mesh(b, P.brass, brass);
+  const sand = p5Mesh(b, P.sand, sandM); sand.renderOrder = 1;
+  const up = p5Mesh(b, P.up, upM); up.renderOrder = 2;
+  const gl = p5Mesh(b, P.glass, ttGlassMat()); gl.renderOrder = 3;
+  // 脖子和頭：整個從殼裡伸出來、縮回去
+  const hd = p5Joint(b, 0, 0.143, 0.245);
+  p5Mesh(hd, P.head, skin);
+  const ev = new THREE.Vector3(), ec = Math.cos(0.12), es = Math.sin(0.12);
+  for (const s of [-1, 1]) {   // 眼睛：貼在頭的表面上（跟貼圖上深色的眼皮同一個位置）
+    const a = s * 1.25, th = 1.26; ttHeadPt(Math.sin(th) * Math.sin(a), Math.cos(th), Math.sin(th) * Math.cos(a), ev);
+    p5Eye(hd, TT_HEAD[0] + ev.x * 0.9, TT_HEAD[1] + ev.y * ec - ev.z * es, TT_HEAD[2] + ev.y * es + ev.z * ec, 0.0062, { iris: '#1c140a', white: '#0a0806', nx: s, ny: 0.1, nz: 0.2 });
+  }
+  // 四條腿：關節在殼底下，往外撇一點
+  const legs = [];
+  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+    const j = p5Joint(g, sx * 0.132, 0.133, sz > 0 ? 0.165 : -0.185), m = p5Mesh(j, sz > 0 ? P.legF : P.legH, skin);
+    m.rotation.set(0, sx * (sz > 0 ? 0.45 : -0.35) * (sz > 0 ? 1 : -1), sx * 0.16); j.userData.y0 = 0.133;
+    legs.push(j);
+  }
+  const [fl, fr, hl, hr] = legs;
+  g.userData.ringR = 0.46;
+  g.userData.anim = (t, s) => {
+    const w = s.walk * 0.42, k = s.gait, br = Math.sin(t * 0.9 + s.ph);
+    // 很慢的步伐：對角的腿一起，抬起來的那一下才往前
+    const step = (j, ph) => { const a = Math.sin(w + ph); j.rotation.x = -a * 0.42 * k; j.position.y = j.userData.y0 + Math.max(0, Math.cos(w + ph)) * 0.016 * k; };
+    step(fl, 0); step(hr, 0.5); step(fr, Math.PI); step(hl, Math.PI + 0.5);
+    b.rotation.z = Math.sin(w) * 0.035 * k; b.rotation.x = Math.sin(w * 2) * 0.012 * k; b.position.y = Math.abs(Math.sin(w)) * 0.006 * k + br * 0.0015;
+    // 頭慢慢伸出來、縮回去，偶爾左右看
+    const ext = 0.5 + 0.5 * Math.sin(t * 0.33 + s.ph * 2);
+    hd.position.z = 0.215 + 0.045 * ext + Math.sin(w * 2) * 0.006 * k; hd.rotation.x = 0.12 - 0.22 * ext + Math.sin(t * 0.7 + s.ph) * 0.04;
+    hd.rotation.y = Math.sin(t * 0.41 + s.ph * 3) * 0.3 * ext;
+    // 沙：往下高速流、貼著玻璃的那一層螺旋往上；整個一閃一閃
+    sandT.offset.y = -((t * 2.3) % 1); sandT.offset.x = (t * 0.07) % 1;
+    upT.offset.y = -((t * 0.55) % 1); upT.offset.x = (t * 0.21) % 1;
+    const fk = 0.9 + 0.1 * Math.sin(t * 13) * Math.sin(t * 7.3);
+    sandM.color.setRGB(fk, fk, fk); upM.opacity = 0.75 + 0.25 * Math.sin(t * 5.1);
+  };
+};
+// 14 遺忘之鹿（神話級）：寫實的成年白色公鹿（馬鹿的比例：長而有肌肉的腿、蹄、深的胸、挺直有鬃的脖子、長臉、濕黑的鼻、
+// 大耳朵、短尾；象牙白的毛帶一點灰藍的陰影，眼睛是很淡的藍灰色、橫瞳孔）。一對分很多叉的大鹿角（每邊 6 個尖），
+// 角上纏著發光的藤蔓（螺旋繞著角，有小葉子和幾朵小光花，光沿著藤蔓流動）；角叉之間懸浮著幾片「記憶碎片」
+// （像碎鏡的半透明薄片，上面有很淡的影像：一扇門、一張椅子、一扇窗的光），各自慢慢轉；腳邊貼著地飄著淡淡的霧。
+// 網格（14 個）：身體、尾巴、四條腿、脖子和頭和角、兩隻耳朵、兩顆眼睛、藤蔓（含葉子和花）、記憶碎片、霧
+const DR_NK = [0, 1.04, 0.44];   // 脖子關節（頭、角、藤蔓、碎片都掛在它下面）
+// 鹿角：每一邊的主幹和分叉（脖子關節底下的座標，+x 那一邊；另一邊左右相反）。[控制點, 半徑, 藤蔓繞幾圈（0 是不繞）]
+const DR_ANT = [
+  [[[0.045, 0.52, 0.2], [0.1, 0.63, 0.13], [0.2, 0.75, 0.05], [0.28, 0.87, 0.035], [0.305, 0.94, 0.1], [0.28, 0.985, 0.2]], [0.026, 0.023, 0.019, 0.015, 0.011, 0.003], 6],
+  [[[0.06, 0.555, 0.185], [0.078, 0.6, 0.3], [0.088, 0.68, 0.365]], [0.016, 0.012, 0.002], 1.6],
+  [[[0.11, 0.645, 0.12], [0.155, 0.685, 0.235], [0.17, 0.76, 0.295]], [0.015, 0.011, 0.002], 0],
+  [[[0.2, 0.75, 0.05], [0.245, 0.79, 0.17], [0.255, 0.875, 0.225]], [0.014, 0.011, 0.002], 2],
+  [[[0.28, 0.87, 0.035], [0.345, 0.925, -0.03], [0.375, 1.0, -0.04]], [0.013, 0.01, 0.002], 2],
+  [[[0.245, 0.815, 0.04], [0.262, 0.88, -0.08], [0.25, 0.965, -0.125]], [0.013, 0.01, 0.002], 0],
+].map(([pts, rs, tn]) => [pts.map(p => [0.045 + (p[0] - 0.045) * 1.35, 0.52 + (p[1] - 0.52) * 1.1, p[2]]), rs, tn]);   // 整支角再撐開、拉高一點
+// 耳朵：葉子形、往前凹成杓子
+function drEarPt(x, y, z, o) { const t = (y + 1) / 2, wd = 0.05 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.75)), 0.8) + 0.014 * (1 - t); o.set(x * wd, t * 0.2, z * 0.008 - 0.022 * x * x * Math.sin(Math.PI * t) + 0.012 * t * t); }
+const drFurTex = () => p5Tex('drFur', 256, 256, (c, w, h) => {
+  c.fillStyle = '#f1eee7'; c.fillRect(0, 0, w, h);
+  p5Fur(c, w, h, { n: 2600, len: 13, dir: Math.PI / 2, spread: 0.35, cols: ['#d9dde4', '#c9d0da', '#e6e2d8'], alpha: 0.5, lw: 1.3, seed: 3 });
+  p5Fur(c, w, h, { n: 3600, len: 9, dir: Math.PI / 2, spread: 0.4, cols: ['#ffffff', '#fbf8f0', '#eef1f5'], alpha: 0.7, lw: 1, seed: 8 });
+});
+// 藤蔓：淡綠白色，一段一段很亮的光（貼圖沿著藤蔓捲動，光就會流）
+const drVineTex = () => p5Tex('drVine', 32, 256, (c, w, h) => {
+  const g = c.createLinearGradient(0, 0, 0, h);
+  for (let i = 0; i <= 12; i++) { const k = Math.pow(0.5 + 0.5 * Math.cos(i / 12 * Math.PI * 4), 3); g.addColorStop(i / 12, `rgb(${168 + 87 * k | 0},${232 + 23 * k | 0},${196 + 59 * k | 0})`); }
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+});
+// 記憶碎片上的影像：三格（一扇半開的門、一張椅子、一扇窗的光），淡淡的、有點糊
+const drShardTex = () => p5Tex('drShard', 512, 256, (c, w, h) => {
+  const W = w / 3;
+  c.filter = 'blur(2.5px)';
+  // 門：暗的房間，門縫透出暖光
+  let g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#4a5870'); g.addColorStop(1, '#2c3446'); c.fillStyle = g; c.fillRect(0, 0, W, h);
+  c.fillStyle = '#39445a'; c.fillRect(0, h * 0.82, W, h * 0.18);
+  c.fillStyle = '#ffe9b8'; c.fillRect(W * 0.34, h * 0.16, W * 0.34, h * 0.68);
+  c.fillStyle = '#6b5a4c'; c.beginPath(); c.moveTo(W * 0.34, h * 0.16); c.lineTo(W * 0.56, h * 0.2); c.lineTo(W * 0.56, h * 0.88); c.lineTo(W * 0.34, h * 0.84); c.fill();
+  c.fillStyle = '#e8c070'; c.beginPath(); c.arc(W * 0.52, h * 0.53, 4, 0, 7); c.fill();
+  c.fillStyle = 'rgba(255,233,184,.35)'; c.beginPath(); c.moveTo(W * 0.56, h * 0.84); c.lineTo(W * 0.68, h * 0.84); c.lineTo(W * 0.95, h); c.lineTo(W * 0.5, h); c.fill();
+  // 椅子：淺色的牆、木地板、一張空椅子
+  g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#b9c3cf'); g.addColorStop(0.7, '#9aa6b6'); g.addColorStop(0.72, '#7d6f62'); g.addColorStop(1, '#5e5348'); c.fillStyle = g; c.fillRect(W, 0, W, h);
+  c.strokeStyle = '#4a3a2c'; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath();
+  c.moveTo(W * 1.36, h * 0.2); c.lineTo(W * 1.36, h * 0.9); c.moveTo(W * 1.64, h * 0.56); c.lineTo(W * 1.64, h * 0.9); c.moveTo(W * 1.36, h * 0.56); c.lineTo(W * 1.64, h * 0.56);
+  c.moveTo(W * 1.36, h * 0.24); c.lineTo(W * 1.5, h * 0.24); c.moveTo(W * 1.36, h * 0.38); c.lineTo(W * 1.5, h * 0.38); c.moveTo(W * 1.5, h * 0.2); c.lineTo(W * 1.5, h * 0.56); c.stroke();
+  c.fillStyle = 'rgba(40,34,30,.35)'; c.beginPath(); c.ellipse(W * 1.55, h * 0.92, W * 0.24, h * 0.03, 0, 0, 7); c.fill();
+  // 窗：很亮的窗、十字窗框、斜斜照進來的光
+  g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#3c4a62'); g.addColorStop(1, '#27303f'); c.fillStyle = g; c.fillRect(W * 2, 0, W, h);
+  c.fillStyle = '#f4fbff'; c.fillRect(W * 2.24, h * 0.12, W * 0.52, h * 0.5);
+  c.fillStyle = '#3c4a62'; c.fillRect(W * 2.485, h * 0.12, W * 0.03, h * 0.5); c.fillRect(W * 2.24, h * 0.355, W * 0.52, h * 0.03);
+  c.fillStyle = 'rgba(244,251,255,.3)'; c.beginPath(); c.moveTo(W * 2.24, h * 0.62); c.lineTo(W * 2.76, h * 0.62); c.lineTo(W * 2.6, h); c.lineTo(W * 2.02, h); c.fill();
+  c.filter = 'none';
+  // 整張蓋一層淡淡的藍白（褪色的記憶）、幾條鏡面的反光
+  c.fillStyle = 'rgba(214,232,255,.3)'; c.fillRect(0, 0, w, h);
+  c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 9; for (let i = 0; i < 7; i++) { c.beginPath(); c.moveTo(i * 90 - 60, h); c.lineTo(i * 90 + 40, 0); c.stroke(); }
+}, true);
+// 霧：一團一團的（加亮的混色，黑的看不到）
+const drMistTex = () => p5Tex('drMist', 128, 128, (c, w, h) => {
+  const im = c.createImageData(w, h), d = im.data;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    // 用繞一圈的座標取雜訊，上下左右才接得起來
+    const a = x / w * Math.PI * 2, b = y / h * Math.PI * 2, n = fbm3(Math.cos(a) * 1.1 + 3, Math.sin(a) * 1.1 + Math.cos(b) * 1.1, Math.sin(b) * 1.1 + 7, 4), k = Math.pow(sstep(0.32, 0.78, n), 1.3) * 255, i = (y * w + x) * 4;
+    d[i] = k * 0.94; d[i + 1] = k * 0.97; d[i + 2] = k; d[i + 3] = 255;
+  }
+  c.putImageData(im, 0, 0);
+});
+// 記憶碎片的材質：每一片繞著自己的中心慢慢轉、上下飄（在頂點著色器裡算，整個只要一個網格）
+const drShardMat = () => p5Once('drShardM', () => {
+  const m = new THREE.MeshBasicMaterial({ map: drShardTex(), vertexColors: true, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false });
+  const uT = m.userData.uT = { value: 0 };
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uT = uT;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aC;\nattribute vec2 aPh;\nuniform float uT;')
+      .replace('#include <begin_vertex>', `vec3 drD = position - aC; float drA = uT * aPh.y + aPh.x, drC = cos(drA), drS = sin(drA);
+        vec3 transformed = aC + vec3(drD.x * drC + drD.z * drS, drD.y + sin(uT * 0.7 + aPh.x * 3.0) * 0.014, drD.z * drC - drD.x * drS);`);
+  };
+  m.customProgramCacheKey = () => 'drShard';
+  return m;
+});
+const drParts = () => p5Once('drParts', () => {
+  const P = {}, W = '#ffffff', BONE = { col: '#ece5d4', uv: [0.4, 0.4, 0.42, 0.42] };
+  // 身體：屁股 → 腰 → 很深的胸 → 肩；背脊比較尖、肚子收上去
+  P.body = p5Merge([[p5Tube([[0, 0.99, -0.67], [0, 1.0, -0.56], [0, 0.975, -0.36], [0, 0.955, -0.06], [0, 0.925, 0.24], [0, 0.955, 0.43], [0, 1.0, 0.52]],
+    [[0.05, 0.07], [0.165, 0.18], [0.2, 0.215], [0.19, 0.2], [0.205, 0.245], [0.165, 0.215], [0.07, 0.1]],
+    { seg: 16, n: 30, capA: 0.6, capB: 0.4, shape: a => 1 + 0.05 * Math.pow(Math.max(0, Math.sin(a)), 6) - 0.035 * Math.pow(Math.abs(Math.cos(a)), 3) * (Math.sin(a) < 0 ? 1 : 0) }), null, { col: W }]]);
+  // 尾巴：短短扁扁的
+  P.tail = p5Merge([[p5Tube([[0, 0.02, 0.03], [0, -0.05, -0.012], [0, -0.13, -0.012], [0, -0.19, 0.0]], [[0.03, 0.02], [0.04, 0.022], [0.034, 0.018], [0.008, 0.006]], { seg: 8, n: 8, up: [0, 0, 1] }), null, { col: '#f6f4f0' }]]);
+  // 腿：關節在肩膀／髖，往下長。前腿：上臂、肘、前臂、腕（膝）、管骨、球節、蹄；後腿：大腿、膝、小腿、往後折的飛節、管骨、蹄
+  const hoof = (y, z) => [p5Tube([[0, y, z], [0, y - 0.026, z + 0.008], [0, y - 0.05, z + 0.018]], [[0.023, 0.025], [0.027, 0.031], [0.029, 0.036]], { seg: 8, n: 4, capB: 0.08, shape: a => 1 - 0.14 * Math.pow(Math.max(0, Math.sin(a)), 14) }), null, { col: '#4c4743' }];
+  P.legF = p5Merge([[p5Tube([[0, 0.1, -0.03], [0, -0.08, 0.0], [0, -0.26, -0.02], [0, -0.42, -0.004], [0, -0.49, 0.008], [0, -0.555, 0.002], [0, -0.73, -0.004], [0, -0.79, 0.0], [0, -0.832, 0.018]],
+    [[0.055, 0.11], [0.058, 0.092], [0.044, 0.06], [0.03, 0.036], [0.032, 0.036], [0.022, 0.025], [0.02, 0.023], [0.026, 0.029], [0.022, 0.024]], { seg: 8, n: 22 }), null, { col: '#f7f6f4' }], hoof(-0.828, 0.02)]);
+  P.legH = p5Merge([[p5Tube([[0, 0.08, 0.02], [0, -0.1, 0.045], [0, -0.3, 0.075], [0, -0.45, -0.01], [0, -0.565, -0.1], [0, -0.65, -0.088], [0, -0.8, -0.072], [0, -0.862, -0.062], [0, -0.902, -0.042]],
+    [[0.06, 0.13], [0.072, 0.145], [0.054, 0.082], [0.032, 0.046], [0.027, 0.037], [0.02, 0.025], [0.019, 0.022], [0.026, 0.028], [0.022, 0.023]], { seg: 8, n: 22 }), null, { col: '#f7f6f4' }], hoof(-0.898, -0.04)]);
+  // 脖子（喉嚨有鬃）＋頭（長臉、鼻）＋鹿角
+  const hp = [[p5Tube([[0, -0.12, -0.12], [0, 0.04, 0.02], [0, 0.21, 0.115], [0, 0.36, 0.185], [0, 0.45, 0.215]], [[0.13, 0.185], [0.115, 0.165], [0.09, 0.125], [0.072, 0.092], [0.062, 0.072]],
+    { seg: 12, n: 18, shape: (a, u) => 1 + 0.1 * Math.pow(Math.max(0, -Math.sin(a)), 2) * Math.sin(Math.PI * sstep(0.1, 1, u)) }), null, { col: W }],
+  [p5Tube([[0, 0.462, 0.155], [0, 0.49, 0.232], [0, 0.478, 0.3], [0, 0.447, 0.365], [0, 0.416, 0.432], [0, 0.39, 0.49], [0, 0.377, 0.52]], [[0.056, 0.064], [0.079, 0.08], [0.071, 0.07], [0.05, 0.054], [0.04, 0.046], [0.04, 0.043], [0.036, 0.038]],
+    { seg: 12, n: 24, capA: 0.8, capB: 0.5, shape: a => 1 - 0.12 * Math.pow(Math.max(0, Math.sin(a)), 4) + 0.05 * Math.pow(Math.abs(Math.sin(a * 2)), 3) * (Math.sin(a) > 0 ? 1 : 0) - 0.16 * Math.pow(Math.max(0, -Math.sin(a)), 2) * Math.abs(Math.cos(a)) }), null, { col: W }],
+  [p5Blob((x, y, z, o) => o.set(x * 0.066 * (1 - 0.25 * Math.max(0, z)), y * (y < 0 ? 0.062 : 0.04), z * (z > 0 ? 0.13 : 0.07)), 12, 8), mat4(0, 0.432, 0.27, 0.42), { col: W }],   // 臉頰和下顎
+  [p5Blob((x, y, z, o) => o.set(x * 0.027, y * 0.02 - 0.008 * z * z, z * 0.016), 10, 8), mat4(0, 0.376, 0.532, 0.5), { col: '#231d1f', uv: [0.4, 0.4, 0.42, 0.42] }],
+  [p5Tube([[0.03, 0.368, 0.5], [0, 0.36, 0.535], [-0.03, 0.368, 0.5]], [0.004, 0.005, 0.004], { seg: 4, n: 6 }), null, { col: '#3a3032', uv: [0.4, 0.4, 0.42, 0.42] }]];   // 嘴縫
+  for (const s of [-1, 1]) for (const [pts, rs] of DR_ANT) hp.push([p5Tube(pts.map(p => [p[0] * s, p[1], p[2]]), rs, { seg: 6, n: pts.length > 3 ? 18 : 8, shape: (a, u) => 1 + 0.06 * Math.sin(a * 3 + u * 30) }), null, BONE]);
+  for (const s of [-1, 1]) hp.push([new THREE.TorusGeometry(0.024, 0.008, 5, 10), mat4(s * 0.047, 0.525, 0.198, Math.PI / 2 - 0.5, 0, s * 0.45), BONE]);   // 角座的一圈
+  P.head = p5Merge(hp);
+  P.ear = p5Merge([[p5Blob(drEarPt, 10, 8), null, { col: '#f3efea' }]]);
+  // 藤蔓：繞著角螺旋；沿路放小葉子和幾朵小花
+  const vp = [], leaf = new THREE.BufferGeometry(), V = new THREE.Vector3(), T = new THREE.Vector3(), Nn = new THREE.Vector3(), B = new THREE.Vector3(), O = new THREE.Vector3();
+  leaf.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 0.017, 0.02, 0.006, 0, 0.052, 0, 0, 0, 0, 0, 0.052, 0, -0.017, 0.02, 0.006]), 3));
+  leaf.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0.5, 0.3, 1, 0.36, 0.5, 0.5, 0.5, 0.3, 0.5, 0.5, 0, 0.36]), 2)); leaf.computeVertexNormals();
+  const flower = new THREE.CircleGeometry(0.02, 5); { const fp = flower.attributes.position, fu = flower.attributes.uv; for (let i = 0; i < fp.count; i++) fu.setXY(i, 0.5, i ? 0.44 : 0.5); }
+  let li = 0;
+  for (const s of [-1, 1]) for (const [pts, rs, turns] of DR_ANT) {
+    if (!turns) continue;
+    const cv = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0] * s, p[1], p[2])), false, 'centripetal'), n = Math.round(turns * 9), hx = [];
+    cv.getTangent(0, T); Nn.set(0, 0, 1).addScaledVector(T, -T.z).normalize();
+    for (let i = 0; i <= n; i++) {
+      const u = i / n * 0.94, th = turns * Math.PI * 2 * (i / n) * s, r = rs[Math.min(rs.length - 1, Math.round(u * (rs.length - 1)))] * 1.05 + 0.007;
+      cv.getPoint(u, V); cv.getTangent(u, T); Nn.addScaledVector(T, -Nn.dot(T)).normalize(); B.crossVectors(T, Nn);
+      O.copy(Nn).multiplyScalar(Math.cos(th)).addScaledVector(B, Math.sin(th));
+      hx.push([V.x + O.x * r, V.y + O.y * r, V.z + O.z * r]);
+      if (i % 4 === 1) {   // 葉子：從藤蔓往外長、順著角斜斜的
+        const m = new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(O, T).normalize(), O.clone().addScaledVector(T, 0.6).normalize(), T.clone()).scale(V.set(1, 1, 1).multiplyScalar(0.8 + (li % 3) * 0.25)).setPosition(hx[i][0], hx[i][1], hx[i][2]);
+        vp.push([li % 7 === 3 ? flower : leaf, li % 7 === 3 ? m.multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(0, 0.012, 0)) : m, li % 7 === 3 ? { uv: [0, 0.42, 1, 0.5] } : {}]); li++;
+      }
+    }
+    vp.push([p5Tube(hx, hx.map((_, i) => i === hx.length - 1 ? 0.0015 : 0.0048), { seg: 4, n: n * 2 }), null, { uv: [0, 0, 1, turns * 0.55] }]);
+  }
+  P.vine = p5Merge(vp); leaf.dispose(); flower.dispose();
+  // 記憶碎片：不規則的多邊形薄片，浮在兩支角中間和角叉之間
+  const SH = [[0, 0.86, 0.1, 0.13, 0], [0.15, 0.76, 0.22, 0.095, 1], [-0.16, 0.79, 0.19, 0.1, 2], [0.1, 1.0, 0.02, 0.09, 2], [-0.1, 1.03, 0.06, 0.095, 0], [-0.31, 1.0, 0.0, 0.075, 1], [0.34, 0.88, 0.2, 0.07, 0], [0.02, 0.69, 0.32, 0.075, 1], [-0.22, 0.65, 0.33, 0.06, 2]];
+  const sp = [], sc = [], sph = [], su = [], sk = []; let sd = 17; const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
+  SH.forEach(([cx, cy, cz, R, cell], q) => {
+    const nv = 4 + (q % 3), tilt = (rnd() - 0.5) * 0.9, rot0 = rnd() * 6, vs = [];
+    for (let i = 0; i < nv; i++) { const a = rot0 + i / nv * Math.PI * 2 + (rnd() - 0.5) * 0.5, r = R * (0.55 + rnd() * 0.6); vs.push([Math.cos(a) * r, Math.sin(a) * r]); }
+    cx *= 1.3; cy = 0.52 + (cy - 0.52) * 1.08;
+    const push = (x, y, edge) => {
+      sp.push(cx + x, cy + y * Math.cos(tilt), cz + y * Math.sin(tilt)); sc.push(cx, cy, cz); sph.push(q * 2.4, (q % 2 ? -1 : 1) * (0.35 + (q % 4) * 0.14));
+      su.push((cell + 0.5 + x / R * 0.33) / 3, 0.5 + y / R * 0.36); const k = edge ? 1.5 : 0.85; sk.push(k, k, k * 1.04);
+    };
+    for (let i = 0; i < nv; i++) { const a = vs[i], b = vs[(i + 1) % nv]; push(0, 0, 0); push(a[0], a[1], 1); push(b[0], b[1], 1); }
+  });
+  P.shard = new THREE.BufferGeometry();
+  for (const [k, arr, n] of [['position', sp, 3], ['aC', sc, 3], ['aPh', sph, 2], ['uv', su, 2], ['color', sk, 3]]) P.shard.setAttribute(k, new THREE.BufferAttribute(new Float32Array(arr), n));
+  P.shard.computeVertexNormals(); P.shard.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.85, 0.12), 0.7);
+  // 霧：幾層貼著地、微微鼓起來的薄片疊在一起，越往邊緣越淡
+  const sheet = (r, rz, x, y, z, rot, tilt, rep) => {
+    const gm = new THREE.CircleGeometry(1, 18, 0, Math.PI * 2), q = gm.toNonIndexed(), p = q.attributes.position, col = new Float32Array(p.count * 3), uv = q.attributes.uv; gm.dispose();
+    // 多切一圈，中間才是亮的、邊緣淡掉
+    for (let i = 0; i < p.count; i++) { const d = Math.hypot(p.getX(i), p.getY(i)), k = 1 - d; col.set([k, k, k], i * 3); uv.setXY(i, p.getX(i) * rep + x * 1.7, p.getY(i) * rep + z * 1.3 + y * 3); p.setZ(i, (1 - d * d) * 0.06 / r); }
+    q.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return [q, mat4(x, y, z, -Math.PI / 2 + tilt, 0, rot, r, rz, r), {}];
+  };
+  const ms = [sheet(0.78, 1.0, 0, 0.03, 0.02, 0.2, 0.03, 0.45), sheet(0.6, 0.85, 0.1, 0.08, 0.2, 1.4, -0.06, 0.6), sheet(0.62, 0.8, -0.12, 0.12, -0.25, 2.6, 0.07, 0.55), sheet(0.5, 0.7, 0.08, 0.17, -0.05, 3.9, -0.05, 0.75), sheet(0.42, 0.6, -0.1, 0.22, 0.12, 5.1, 0.08, 0.9)];
+  P.mist = p5Merge(ms); for (const m of ms) m[0].dispose();
+  return P;
+});
+PET5_BUILD.deer = function (g) {
+  const P = drParts(), vineT = drVineTex(), mistT = drMistTex();
+  const fur = p5Lit('drFur', { map: drFurTex(), vertexColors: true }, 0.62);
+  const vineM = p5Glow('drVine', { map: vineT, color: 0xffffff, side: THREE.DoubleSide });
+  const mistM = p5Glow('drMist', { map: mistT, color: 0xdfe8f2, vertexColors: true, transparent: true, opacity: 0.24, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const shM = drShardMat();
+  const b = p5Joint(g, 0, 0, 0);   // 身體（走路時小小地起伏）
+  p5Mesh(b, P.body, fur);
+  const tl = p5Joint(b, 0, 1.075, -0.635); p5Mesh(tl, P.tail, fur);
+  // 脖子和頭：整個繞著肩膀前面點頭
+  const nk = p5Joint(b, DR_NK[0], DR_NK[1], DR_NK[2]);
+  p5Mesh(nk, P.head, fur);
+  const ears = [];
+  for (const s of [-1, 1]) {
+    const e = p5Joint(nk, s * 0.068, 0.5, 0.165), m = p5Mesh(e, P.ear, fur); m.rotation.set(-0.25, s * 0.5, -s * 1.15); ears.push(e);
+    p5Eye(nk, s * 0.063, 0.5, 0.262, 0.021, { iris: '#9fb6c8', pupil: 'bar', nx: s, ny: 0.1, nz: 0.3, white: '#23262c' });
+  }
+  p5Mesh(nk, P.vine, vineM);
+  const sh = p5Mesh(nk, P.shard, shM); sh.renderOrder = 2;
+  // 腿
+  const leg = (x, y, z, gm) => { const j = p5Joint(g, x, y, z); p5Mesh(j, gm, fur); return j; };
+  const fl = leg(0.115, 0.895, 0.36, P.legF), fr = leg(-0.115, 0.895, 0.36, P.legF), hl = leg(0.115, 0.963, -0.42, P.legH), hr = leg(-0.115, 0.963, -0.42, P.legH);
+  const mist = p5Mesh(g, P.mist, mistM); mist.renderOrder = 1;
+  g.userData.ringR = 0.75;
+  g.userData.anim = (t, s) => {
+    const w = s.walk, k = s.gait, idle = 1 - k;
+    // 優雅的步伐：對角的腿一起，腳往後蹬的時候伸直、往前收的時候抬高一點
+    const step = (j, ph, amp, y0) => { const a = Math.sin(w + ph); j.rotation.x = -a * amp * k; j.position.y = y0 + Math.max(0, Math.cos(w + ph)) * 0.035 * k; };
+    step(fl, 0, 0.36, 0.895); step(hr, 0.35, 0.32, 0.963); step(fr, Math.PI, 0.36, 0.895); step(hl, Math.PI + 0.35, 0.32, 0.963);
+    b.position.y = -Math.abs(Math.sin(w)) * 0.014 * k + Math.sin(t * 1.3 + s.ph) * 0.003; b.rotation.z = Math.sin(w) * 0.012 * k;
+    // 脖子微微點、站著時慢慢轉頭看；耳朵各自轉、偶爾彈一下；尾巴偶爾抖
+    nk.rotation.x = Math.sin(w * 2 + 0.6) * 0.04 * k + Math.sin(t * 0.37 + s.ph) * 0.05 * idle + 0.03;
+    nk.rotation.y = Math.sin(t * 0.23 + s.ph * 2) * 0.32 * idle;
+    for (let i = 0; i < 2; i++) { const sg = i ? 1 : -1, fk = Math.pow(Math.max(0, Math.sin(t * 0.7 + s.ph + i * 2.2)), 24); ears[i].rotation.y = sg * (Math.sin(t * 0.5 + s.ph + i * 1.7) * 0.35 - fk * 0.7); ears[i].rotation.x = fk * 0.25; }
+    const tw = Math.pow(Math.max(0, Math.sin(t * 0.45 + s.ph * 2)), 16);
+    tl.rotation.x = 0.1 + tw * 0.5; tl.rotation.z = tw * Math.sin(t * 26) * 0.5;
+    // 藤蔓的光沿著角流、碎片各自轉、霧慢慢流
+    vineT.offset.y = (t * 0.32) % 1; const vk = 0.88 + 0.12 * Math.sin(t * 2.1 + s.ph); vineM.color.setRGB(vk, vk, vk);
+    shM.userData.uT.value = t;
+    mistT.offset.x = (t * 0.021) % 1; mistT.offset.y = (t * 0.013) % 1; mist.rotation.y = Math.sin(t * 0.11) * 0.5; mistM.opacity = 0.22 + 0.05 * Math.sin(t * 0.6);
+  };
+};
+// 15 星塵織夢鯨（秘密級，飄在空中）：迷你的座頭鯨幼鯨（大頭、平平的上顎、鼓鼓的下顎有一條一條的喉腹摺、頭上的瘤突、
+// 很長的胸鰭（前緣有瘤）、小背鰭、尾柄、寬大有缺刻的尾鰭、眼睛在嘴角後面），身體像玻璃一樣透明：邊緣有光、中間透明；
+// 體內是黑白兩色的星雲：黑色的雲團、白色的星塵和星點、中間一個慢慢轉的螺旋星系；每隔幾秒「故障」一下：
+// 身體一條一條橫向錯開、出現黑白的掃描線和一個錯位的黑白殘影，馬上又恢復。身邊有幾顆小星塵跟著繞。
+// 網格（12 個）：身體前半（頭、軀幹、背鰭、瘤突、嘴縫）、尾柄、尾鰭、兩片胸鰭、兩顆眼睛、體內的星雲、螺旋星系、體內的星點、殘影、身邊的星塵
+const WH_Y = 0.335;   // 身體中心線的高度
+// 幾何加上「還沒動之前在整隻鯨魚裡的位置」（星雲、喉腹摺、故障的橫條都照這個位置算，尾巴和鰭動了也不會跑掉）；k 是有沒有喉腹摺
+function whRest(gm, ox, oy, oz, k) {
+  const p = gm.attributes.position, a = new Float32Array(p.count * 4);
+  for (let i = 0; i < p.count; i++) a.set([p.getX(i) + ox, p.getY(i) + oy, p.getZ(i) + oz, k], i * 4);
+  gm.setAttribute('aR', new THREE.BufferAttribute(a, 4));
+  return gm;
+}
+// 胸鰭：很長的槳，前緣一顆一顆的瘤，往後掠
+function whFinPt(sg) {
+  return (x, y, z, o) => {
+    const t = (x * sg + 1) / 2, ch = 0.05 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(t, 0.55))), 0.6) + 0.013 * (1 - t);
+    o.set(sg * t * 0.4, y * 0.011 * (1 - 0.6 * t) - 0.03 * t * t, z * ch - 0.07 * t * t + (z > 0 ? 0.007 * Math.sin(t * 34) * z * (1 - t * 0.5) : 0));
+  };
+}
+// 尾鰭：兩片往後掠的葉片，後緣中間一個缺刻
+function whFlukePt(x, y, z, o) {
+  const ax = Math.abs(x), ch = 0.08 * Math.pow(Math.max(0, 1 - Math.pow(ax, 1.7)), 0.7) + 0.008, zc = -0.2 - 0.085 * Math.pow(ax, 1.35);
+  o.set(x * 0.225, y * 0.011 * (1 - 0.75 * ax * ax) + 0.012 * ax * ax, zc + z * ch + (z < 0 ? 0.045 * Math.exp(-((x / 0.16) ** 2)) * -z : 0));
+}
+// 星雲的資料貼圖：R、G 兩種雲（G 是一絲一絲的）、B 是星點；上下左右接得起來
+const whNebTex = () => p5Once('whNeb', () => {
+  const t = canvasTex(256, 256, (c, w, h) => {
+    const im = c.createImageData(w, h), d = im.data; let sd = 23; const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const a = x / w * Math.PI * 2, b = y / h * Math.PI * 2, X = Math.cos(a), Y = Math.sin(a), Z = Math.cos(b), Wv = Math.sin(b), i = (y * w + x) * 4;
+      const n1 = fbm3(X * 1.9 + Z * 1.1 + 5, Y * 1.9 + Wv * 1.1, Z * 1.7 - Y * 0.6 + Wv * 1.3, 4), n2 = fbm3(X * 2.6 - Wv * 1.6 + 11, Y * 2.6 + Z * 1.6, Z * 2.1 + X * 0.6 - Wv * 1.4 + 3, 4);
+      d[i] = n1 * 255; d[i + 1] = (1 - Math.abs(n2 * 2 - 1)) * 255; d[i + 2] = 0; d[i + 3] = 255;
+    }
+    for (let k = 0; k < 150; k++) {   // 星點：大部分很小，幾顆大的
+      const sx = rnd() * w, sy = rnd() * h, r = rnd() < 0.12 ? 2.4 + rnd() * 1.6 : 0.8 + rnd() * 0.9, R = Math.ceil(r * 2);
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { const i = ((Math.round(sy + dy) + h) % h * w + (Math.round(sx + dx) + w) % w) * 4; d[i + 2] = Math.max(d[i + 2], 255 * Math.exp(-(dx * dx + dy * dy) / (r * r * 0.5))); }
+    }
+    c.putImageData(im, 0, 0);
+  }, true);
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
+});
+// 體內的星雲（一層曲面）：黑色的雲團和白色一絲一絲的星塵，其他地方透明
+const whCloudTex = () => p5Tex('whCloud', 256, 256, (c, w, h) => {
+  const im = c.createImageData(w, h), d = im.data;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const a = x / w * Math.PI * 2, b = y / h * Math.PI * 2, X = Math.cos(a), Y = Math.sin(a), Z = Math.cos(b), Wv = Math.sin(b), i = (y * w + x) * 4;
+    const n1 = fbm3(X * 1.1 + Z * 0.6 + 2, Y * 1.1 + Wv * 0.6 + 9, Z - Y * 0.4 + Wv * 0.5, 4), n2 = fbm3(X * 1.9 - Wv + 4, Y * 1.9 + Z + 1, Z * 1.5 + X * 0.5 - Wv + 8, 4);
+    const blk = sstep(0.49, 0.66, n1), wht = sstep(0.9, 0.99, 1 - Math.abs(n2 * 2 - 1)) * (1 - blk), v = wht > blk * 0.5 ? 255 : 0;
+    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = Math.max(blk * 0.92, wht * 0.9) * 255;
+  }
+  c.putImageData(im, 0, 0);
+});
+// 螺旋星系：白色的旋臂和亮的核心、旋臂之間黑色的塵埃帶
+const whGalaxyTex = () => p5Tex('whGalaxy', 256, 256, (c, w, h) => {
+  const im = c.createImageData(w, h), d = im.data;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const px = (x / w - 0.5) * 2, py = (y / h - 0.5) * 2, r = Math.hypot(px, py), th = Math.atan2(py, px), i = (y * w + x) * 4;
+    const arm = Math.pow(0.5 + 0.5 * Math.cos(th * 2 - Math.log(r + 0.04) * 4.2), 4), n = fbm3(px * 5 + 3, py * 5 + 1, 2, 3), fade = sstep(1, 0.5, r);
+    const core = Math.exp(-r * r * 26), wht = clamp(arm * (0.3 + n) * fade * 0.95 + core * 1.6, 0, 1), blk = (1 - arm) * sstep(0.1, 0.25, r) * fade * sstep(0.3, 0.5, n) * 0.95;
+    const v = wht > blk ? 255 : 0, grain = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
+    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = Math.max(wht * (0.7 + 0.3 * Math.abs(grain)), blk) * 255;
+  }
+  c.putImageData(im, 0, 0);
+}, true);
+const whDotTex = () => p5Tex('whDot', 32, 32, (c, w, h) => { const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, '#fff'); g.addColorStop(0.3, 'rgba(255,255,255,.9)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h); }, true);
+// 殘影：黑白相間的掃描線
+const whScanTex = () => p5Tex('whScan', 8, 64, (c, w, h) => { for (let y = 0; y < h; y += 8) { c.fillStyle = (y / 8) % 2 ? '#000' : '#fff'; c.fillRect(0, y, w, (y / 8) % 4 === 2 ? 3 : 8); } });
+// 玻璃身體的材質：斜著看的邊緣亮、中間透明；表面浮著黑白的星雲和一閃一閃的星點（兩面都畫，前後兩層有遠近）；
+// 肚子上一條一條的喉腹摺；uG = (故障多強, 亂數, 哪一段)：故障時頂點一條一條橫向錯開、蓋上黑白掃描線
+const whGlassMat = () => p5Once('whGlassM', () => {
+  const m = patchLM(new THREE.MeshPhongMaterial({ color: 0xdfe8f2, specular: 0xffffff, shininess: 150, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide }), 0);
+  const base = m.onBeforeCompile, uT = m.userData.uT = { value: 0 }, uG = m.userData.uG = { value: new THREE.Vector3(0, 0, 0) }, uNeb = { value: whNebTex() };
+  m.onBeforeCompile = sh => {
+    base(sh);
+    sh.uniforms.uT = uT; sh.uniforms.uG = uG; sh.uniforms.uNeb = uNeb;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aR;\nvarying vec4 vR;\nuniform vec3 uG;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vR = aR;
+        float whB = floor(aR.y * 26.0 + uG.y * 5.0), whH = fract(sin(whB * 91.7 + uG.y * 13.1) * 43758.5453);
+        transformed.x += (whH - 0.5) * 0.34 * uG.x * step(0.4, whH) * step(abs(aR.z - uG.z), 0.34);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vR;\nuniform vec3 uG;\nuniform float uT;\nuniform sampler2D uNeb;')
+      .replace('#include <opaque_fragment>', `float whF = pow(1.0 - abs(dot(normal, geometryViewDir)), 2.2);
+        float whAng = atan(vR.x, -(vR.y - ${WH_Y.toFixed(3)}));
+        float whPl = pow(abs(sin(whAng * 11.0)), 14.0) * vR.w * (1.0 - smoothstep(0.36, 0.47, vR.z)) * smoothstep(-0.16, -0.02, vR.z) * (1.0 - smoothstep(0.95, 1.25, abs(whAng)));
+        vec2 whQ = vec2(vR.z * 0.75 + vR.x * 0.35, vR.y * 1.3 - vR.x * 0.2);
+        float whC1 = texture2D(uNeb, whQ + vec2(uT * 0.011, uT * 0.004)).r;
+        float whC2 = texture2D(uNeb, whQ * 1.8 + vec2(-uT * 0.017, uT * 0.008)).g;
+        float whSt = texture2D(uNeb, whQ * 2.6 + vec2(uT * 0.006, -uT * 0.003)).b * (0.55 + 0.45 * sin(uT * 3.3 + vR.z * 47.0 + vR.y * 61.0));
+        float whBlk = smoothstep(0.51, 0.7, whC1);
+        float whDu = texture2D(uNeb, whQ * 7.0 + vec2(-uT * 0.01, uT * 0.02)).b;
+        float whWht = max(max(smoothstep(0.7, 0.98, whC2) * (1.0 - whBlk) * smoothstep(0.08, 0.5, whDu) * 0.9, smoothstep(0.25, 0.7, whSt)), whPl * 0.6);
+        vec3 whGl = outgoingLight + vec3(0.9, 0.96, 1.0) * (whF + whPl * 0.5) * (lmc * 0.5 + uAmb + 0.1);
+        float whA = clamp(diffuseColor.a + whF * 0.75 + whPl * 0.42, 0.0, 1.0);
+        outgoingLight = mix(whGl * (1.0 - whBlk), vec3(1.0), whWht);
+        diffuseColor.a = clamp(max(whA, max(whBlk * 0.8, whWht)), 0.0, 1.0);
+        float whSl = step(0.5, fract(vR.y * 64.0 + uG.y * 3.7)) , whOn = uG.x * step(abs(vR.z - uG.z), 0.34) * step(0.35, fract(sin(floor(vR.y * 13.0) * 7.3 + uG.y * 5.1) * 437.5));
+        outgoingLight = mix(outgoingLight, vec3(whSl), whOn * 0.85);
+        diffuseColor.a = mix(diffuseColor.a, 0.92, whOn * 0.85);
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'lightmap-whglass';
+  return m;
+});
+const whParts = () => p5Once('whParts', () => {
+  const P = {}, Y = WH_Y;
+  // 身體前半：鼻尖 → 頭 → 最胖的地方 → 開始收的地方。上顎平平的、下顎和喉嚨鼓出來
+  const trunk = (seg, n) => p5Tube([[0, Y - 0.012, 0.5], [0, Y - 0.006, 0.44], [0, Y, 0.32], [0, Y - 0.004, 0.16], [0, Y, 0.0], [0, Y + 0.01, -0.12], [0, Y + 0.016, -0.2]],
+    [[0.066, 0.046], [0.112, 0.088], [0.152, 0.135], [0.17, 0.168], [0.162, 0.166], [0.137, 0.142], [0.118, 0.124]],
+    { seg, n, capA: 0.55, shape: (a, u) => { const sa = Math.sin(a); return 1 - 0.3 * Math.pow(Math.max(0, sa), 1.5) * (1 - sstep(0.28, 0.55, u)) + 0.12 * Math.pow(Math.max(0, -sa), 2) * Math.sin(Math.PI * clamp(u / 0.75, 0, 1)); } });
+  const bump = new THREE.SphereGeometry(1, 6, 4), parts = [[trunk(26, 30), null, {}]];
+  for (const [x, y, z, r] of [[0, 0.392, 0.44, 0.011], [0, 0.412, 0.37, 0.012], [0, 0.428, 0.3, 0.012], [0.05, 0.384, 0.43, 0.01], [0.072, 0.4, 0.36, 0.011], [0.09, 0.414, 0.29, 0.011], [0.04, 0.262, 0.455, 0.01], [0.075, 0.25, 0.41, 0.01], [0, 0.262, 0.47, 0.011]])
+    for (const s of x ? [-1, 1] : [1]) parts.push([bump, mat4(x * s, y, z, 0, 0, 0, r, r * 0.8, r), {}]);
+  for (const s of [-1, 1]) parts.push([p5Tube([[0.03 * s, Y - 0.01, 0.492], [0.092 * s, Y - 0.012, 0.425], [0.133 * s, Y - 0.016, 0.34], [0.157 * s, Y - 0.026, 0.27], [0.162 * s, Y - 0.04, 0.232]], [0.003, 0.005, 0.005, 0.005, 0.002], { seg: 4, n: 10 }), null, {}]);   // 嘴縫
+  parts.push([p5Blob((x, y, z, o) => { const t = (y + 1) / 2; o.set(x * 0.012 * (1 - 0.7 * t), t * 0.045, z * 0.06 * (1 - 0.55 * t) - 0.05 * t * t); }, 8, 6), mat4(0, Y + 0.134, -0.1), {}]);   // 背鰭
+  P.body = whRest(p5Merge(parts), 0, 0, 0, 1);
+  // 尾柄（關節在 z = -0.16）：左右扁的；尾鰭（關節再往後 0.24）
+  const J1 = [0, Y + 0.012, -0.16], J2 = [0, 0.008, -0.24];
+  const tail1 = (seg, n) => p5Tube([[0, 0, 0.04], [0, 0.002, -0.07], [0, 0.006, -0.17], [0, 0.01, -0.27]], [[0.13, 0.136], [0.1, 0.112], [0.064, 0.086], [0.04, 0.062]], { seg, n });
+  const tail2 = (seg, n) => p5Tube([[0, 0, 0.035], [0, 0, -0.06], [0, 0, -0.15], [0, 0, -0.2]], [[0.044, 0.066], [0.028, 0.047], [0.016, 0.028], [0.008, 0.012]], { seg, n });
+  P.tail1 = whRest(tail1(18, 10), J1[0], J1[1], J1[2], 0);
+  P.tail2 = whRest(p5Merge([[tail2(12, 8), null, {}], [p5Blob(whFlukePt, 26, 8), null, {}]]), J1[0] + J2[0], J1[1] + J2[1], J1[2] + J2[2], 0);
+  P.J1 = J1; P.J2 = J2;
+  // 胸鰭（關節在身體兩側下面）
+  const FJ = [0.125, Y - 0.085, 0.15]; P.FJ = FJ;
+  P.finL = whRest(p5Blob(whFinPt(1), 20, 8), FJ[0], FJ[1], FJ[2], 0); P.finR = whRest(p5Blob(whFinPt(-1), 20, 8), -FJ[0], FJ[1], FJ[2], 0);
+  // 體內的星雲：比身體小一圈的曲面
+  P.cloud = p5Blob((x, y, z, o) => o.set(x * 0.118 * (1 - 0.35 * Math.max(0, z) ** 2), Y + y * 0.115 * (1 - 0.3 * Math.max(0, z) ** 2), 0.1 + z * (z > 0 ? 0.33 : 0.3)), 20, 10);
+  P.galaxy = new THREE.CircleGeometry(0.115, 20);
+  // 體內的星點（繞著身體的軸慢慢轉，所以放在圓的斷面裡）、身邊的星塵
+  let sd = 31; const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
+  const pts = (n, f) => { const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(f(i), i * 3); const gm = new THREE.BufferGeometry(); gm.setAttribute('position', new THREE.BufferAttribute(a, 3)); return gm; };
+  P.stars = pts(110, () => { const z = -0.2 + rnd() * 0.62, rr = (0.03 + 0.095 * Math.sqrt(rnd())) * (z > 0.2 ? 1 - (z - 0.2) * 1.9 : 1), a = rnd() * 6.283; return [Math.cos(a) * rr, Math.sin(a) * rr, z]; });
+  P.dust = pts(16, i => { const z = 0.35 - (i / 16) * 1.05 + rnd() * 0.06, rr = 0.2 + rnd() * 0.13, a = rnd() * 6.283; return [Math.cos(a) * rr, Math.sin(a) * rr * 0.7, z]; });
+  // 殘影：整隻（不動的姿勢、比較粗）合成一個，貼圖座標照高度排（一條一條的掃描線）
+  const gh = p5Merge([[trunk(14, 14), null, {}], [tail1(10, 5), mat4(...J1), {}], [tail2(8, 4), mat4(J1[0] + J2[0], J1[1] + J2[1], J1[2] + J2[2]), {}], [p5Blob(whFlukePt, 14, 4), mat4(J1[0] + J2[0], J1[1] + J2[1], J1[2] + J2[2]), {}],
+    [p5Blob(whFinPt(1), 10, 4), mat4(FJ[0], FJ[1], FJ[2], 0, 0.15, -0.5), {}], [p5Blob(whFinPt(-1), 10, 4), mat4(-FJ[0], FJ[1], FJ[2], 0, -0.15, 0.5), {}]]);
+  { const p = gh.attributes.position, u = gh.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, 0.5, p.getY(i) * 9); }
+  P.ghost = gh;
+  bump.dispose();
+  return P;
+});
+PET5_BUILD.whale = function (g) {
+  const P = whParts(), glass = whGlassMat(), cloudT = whCloudTex();
+  const cloudM = p5Glow('whCloud', { map: cloudT, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const galM = p5Glow('whGalaxy', { map: whGalaxyTex(), transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const ghostM = p5Glow('whGhost', { map: whScanTex(), transparent: true, opacity: 0.8, depthWrite: false });
+  const ptM = (key, size) => p5Once('m:' + key, () => new THREE.PointsMaterial({ map: whDotTex(), color: 0xffffff, size, sizeAttenuation: true, transparent: true, depthWrite: false }));
+  const starM = ptM('whStar', 0.016), dustM = ptM('whDust', 0.024);
+  const b = p5Joint(g, 0, 0, 0);   // 整隻（微微起伏、故障時橫向跳一下）
+  // 體內：星雲、螺旋星系、星點（先畫），再畫玻璃的身體
+  const cloud = p5Mesh(b, P.cloud, cloudM); cloud.renderOrder = 1;
+  const gj = p5Joint(b, 0, WH_Y, 0.1); gj.rotation.set(-1.0, 0.5, 0);
+  const gal = p5Mesh(gj, P.galaxy, galM); gal.renderOrder = 2;
+  const stars = new THREE.Points(P.stars, starM); stars.position.set(0, WH_Y, 0); stars.renderOrder = 3; b.add(stars);
+  const body = p5Mesh(b, P.body, glass); body.renderOrder = 4;
+  const j1 = p5Joint(b, ...P.J1), t1 = p5Mesh(j1, P.tail1, glass); t1.renderOrder = 4;
+  const j2 = p5Joint(j1, ...P.J2), t2 = p5Mesh(j2, P.tail2, glass); t2.renderOrder = 4;
+  const fins = [];
+  for (const s of [1, -1]) { const j = p5Joint(b, s * P.FJ[0], P.FJ[1], P.FJ[2]), m = p5Mesh(j, s > 0 ? P.finL : P.finR, glass); m.renderOrder = 4; fins.push(j); }
+  for (const s of [-1, 1]) p5Eye(b, s * 0.148, WH_Y - 0.05, 0.2, 0.014, { iris: '#101216', white: '#050506', nx: s, ny: -0.1, nz: 0.2 });
+  const ghost = p5Mesh(g, P.ghost, ghostM); ghost.renderOrder = 5; ghost.visible = false;
+  const dust = new THREE.Points(P.dust, dustM); dust.position.set(0, WH_Y, 0); dust.renderOrder = 5; g.add(dust);
+  const hash = n => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+  g.userData.ringR = 0.6;
+  g.userData.anim = (t, s) => {
+    const f = t * 1.5 + s.ph, amp = 1 + 0.5 * s.gait;
+    // 游：身體微微起伏，尾柄和尾鰭上下擺（波動往後傳）
+    b.rotation.x = Math.sin(f + 1.0) * 0.045 * amp; b.position.y = Math.sin(f + 0.4) * 0.012;
+    j1.rotation.x = Math.sin(f) * 0.2 * amp; j2.rotation.x = Math.sin(f - 0.95) * 0.34 * amp;
+    // 胸鰭像翅膀慢慢划
+    for (let i = 0; i < 2; i++) { const sg = i ? -1 : 1, a = Math.sin(t * 0.85 + s.ph + 0.5); fins[i].rotation.z = -sg * (0.42 + a * 0.3); fins[i].rotation.y = sg * (0.12 + Math.cos(t * 0.85 + s.ph + 0.5) * 0.12); fins[i].rotation.x = Math.cos(t * 0.85 + s.ph) * 0.18; }
+    // 星雲流動、星系轉、星點繞著身體的軸慢慢轉、一閃一閃
+    cloudT.offset.x = (t * 0.017) % 1; cloudT.offset.y = Math.sin(t * 0.13) * 0.08;
+    gal.rotation.z = t * 0.22; gj.rotation.y = 0.5 + Math.sin(t * 0.17) * 0.25;
+    stars.rotation.z = t * 0.12; starM.size = 0.016 + 0.003 * Math.sin(t * 5.3);
+    dust.rotation.z = -t * 0.3; dust.position.y = WH_Y + Math.sin(t * 0.7) * 0.02;
+    // 故障殘影：每 5 秒多一下，很短（0.22 秒），那一下裡面每 1/16 秒換一次樣子
+    const T = 5.3, n = Math.floor(t / T), tg = t - n * T, on = tg < 0.22 && tg > 0.02 ? 1 : 0, k = Math.floor(tg * 16), u = glass.userData;
+    u.uT.value = t;
+    if (on) {
+      const r = hash(n * 7 + k), whole = hash(n) > 0.45;
+      u.uG.value.set(k % 3 === 2 ? 0.35 : 1, n * 3 + k, whole ? 0 : -0.5 + hash(n + 0.5) * 0.9);
+      ghost.visible = k % 3 !== 1; ghost.position.set((r - 0.5) * 0.34, b.position.y + (hash(n + k * 3) - 0.5) * 0.05, (hash(n * 5 + k) - 0.5) * 0.1);
+      ghostM.opacity = 0.55 + 0.35 * r; b.position.x = (hash(n * 11 + k) - 0.5) * 0.05;
+    } else { u.uG.value.x = 0; ghost.visible = false; b.position.x = 0; }
+  };
+};
+// <<< PET5 模型結束
 // 等級的顏色（神話、秘密每一幀再換）
 const PET5_COL = [null, '#A8E6CF', '#00E5FF', '#E040FB', '#FF6E40', '#FF1744', '#FFFFFF'];
 const _p5a = new THREE.Color('#FF1744'), _p5b = new THREE.Color('#FFD54F');
@@ -21433,17 +24099,51 @@ function buildPet5(k) {
   const A = PET5[k], g = new THREE.Group(), body = new THREE.Group();
   g.add(body);
   PET5_BUILD[k](body);
-  const tier = A.t, R = 0.44;
+  const tier = A.t, R = body.userData.ringR || 0.44;
   // 秘密級：黑白交錯的圈（貼圖是一格黑一格白）
   if (!pet5RingTex) pet5RingTex = canvasTex(256, 256, (c, w) => { for (let i = 0; i < 16; i++) { c.fillStyle = i % 2 ? '#000' : '#fff'; c.beginPath(); c.moveTo(w / 2, w / 2); c.arc(w / 2, w / 2, w / 2, i / 16 * 6.2832, (i + 1) / 16 * 6.2832); c.fill(); } });
   if (!pet5HaloTex) pet5HaloTex = canvasTex(4, 64, (c, w, h) => { const gr = c.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, 'rgba(255,255,255,.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); });
   const rm = ownBasic({ color: tier === 6 ? '#ffffff' : PET5_COL[tier], map: tier === 6 ? pet5RingTex : null, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
-  const ring = new THREE.Mesh(geo('pet5ring', () => new THREE.RingGeometry(R * 0.78, R, 40).rotateX(-Math.PI / 2)), rm);
+  const ring = new THREE.Mesh(geo('pet5ring', () => new THREE.RingGeometry(0.78, 1, 40).rotateX(-Math.PI / 2)), rm);
+  ring.scale.setScalar(R);
   ring.position.y = 0.035; ring.renderOrder = 3; g.add(ring);
   const hm = ownBasic({ color: PET5_COL[tier], map: pet5HaloTex, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, blending: tier === 6 ? THREE.NormalBlending : THREE.AdditiveBlending });
-  const halo = new THREE.Mesh(geo('pet5halo', () => new THREE.CylinderGeometry(R, R, 0.4, 28, 1, true).translate(0, 0.2, 0)), hm);
+  const halo = new THREE.Mesh(geo('pet5halo', () => new THREE.CylinderGeometry(1, 1, 0.4, 28, 1, true).translate(0, 0.2, 0)), hm);
+  halo.scale.set(R, 1, R);
   halo.renderOrder = 3; g.add(halo);
-  return { g, body, ring, halo, k, tier, fly: A.fly || 0, ph: Math.random() * 6, y: 0 };
+  return { g, body, ring, halo, k, tier, R, fly: A.fly || 0, ph: Math.random() * 6, y: 0, gait: 0, walk: 0, sp: 0, px: null, pz: 0, st: {} };
+}
+// 一隻動物這一幀的動作（遊戲裡和圖鑑的「看模型」共用）。a：{ moving 在走、flee 在逃、mine 是跟著你的、alt 指定飄多高 }
+// 模型自己的動作是 body.userData.anim(t, s)，s 是：
+//   moving／flee／mine、dt、ph（每一隻不一樣的相位）、speed（公尺／秒）、
+//   gait（0 站著 → 1 在走，慢慢變）、walk（走路的相位，弧度：在走才會前進，逃跑時比較快；腿的角度用 sin(s.walk + 幾) * s.gait）
+function tickPet5(o, t, dt, a) {
+  const u = o.body.userData, fl = o.fly, s = o.st;
+  o.gait += ((a.moving ? 1 : 0) - o.gait) * Math.min(1, dt * 7);
+  o.walk += dt * (a.flee ? 17 : 6.5 + Math.min(7, o.sp * 2.4)) * o.gait;
+  s.moving = !!a.moving; s.flee = !!a.flee; s.mine = !!a.mine; s.dt = dt; s.ph = o.ph; s.speed = o.sp; s.gait = o.gait; s.walk = o.walk;
+  // 飛的飄在半空中（跟著你的飄低一點，才不會擋住臉）
+  const base = fl ? (a.alt ?? (a.mine ? Math.min(fl, 1.0) : fl)) + Math.sin(t * 1.7 + o.ph) * 0.09 : 0;
+  o.y += (base - o.y) * Math.min(1, dt * 6);
+  o.body.position.y = o.y;
+  o.body.rotation.z = fl ? Math.sin(t * 1.3 + o.ph) * 0.06 : 0;
+  if (u.anim) u.anim(t, s);
+  // 光圈：神話在紅和金之間流動，秘密黑白交錯地轉
+  const k = 0.5 + 0.5 * Math.sin(t * 2.2 + o.ph);
+  if (o.tier === 5) { o.ring.material.color.copy(_p5a).lerp(_p5b, k); o.halo.material.color.copy(_p5b).lerp(_p5a, k); }
+  else if (o.tier === 6) { o.ring.rotation.y = t * 1.5; o.halo.material.color.setScalar(k > 0.5 ? 1 : 0.05); }
+  o.ring.scale.setScalar(o.R * (1 + 0.06 * Math.sin(t * 3 + o.ph)));
+  o.halo.visible = !a.mine; o.ring.material.opacity = a.mine ? 0.55 : 0.9;
+  o.halo.material.opacity = 0.2 + 0.14 * k;
+}
+// 一隻動物的網格數和三角形數（自動試玩、截圖工具看有沒有超過上限）
+function petStats5(k) {
+  const o = buildPet5(k); let meshes = 0, tris = 0, tex = 0;
+  o.body.traverse(m => { if (!m.isMesh && !m.isPoints && !m.isSprite) return; meshes++; const gm = m.geometry; if (gm && gm.attributes.position) tris += m.isPoints ? 0 : (gm.index ? gm.index.count : gm.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1);
+    for (const mt of Array.isArray(m.material) ? m.material : [m.material]) for (const key of ['map', 'alphaMap', 'emissiveMap', 'matcap']) { const im = mt && mt[key] && mt[key].image; if (im) tex = Math.max(tex, im.width || 0, im.height || 0); } });
+  const bb = new THREE.Box3().setFromObject(o.body), sz = bb.getSize(new THREE.Vector3());
+  disposeGroup(o.g);
+  return { meshes, tris: Math.round(tris), tex, size: [sz.x, sz.y, sz.z].map(v => +v.toFixed(2)), minY: +bb.min.y.toFixed(3), anim: typeof o.body.userData.anim === 'function' };
 }
 const petMap5 = new Map();
 let pets5G = null, mall5 = null, wall5 = null;
@@ -21457,40 +24157,57 @@ function syncPets5(t, dt) {
     let o = petMap5.get(a.id);
     if (o && o.k !== a.k) { disposeGroup(o.g); o = null; }
     if (!o) { o = buildPet5(a.k); pets5G.add(o.g); petMap5.set(a.id, o); }
-    const u = o.body.userData, fl = o.fly;
     o.g.position.set(a.x, floorH(a.x, a.y), a.y);
     o.g.rotation.y = Math.PI / 2 - a.face;
-    // 飛的飄在半空中（跟著你的飄低一點，才不會擋住臉）；走路的一跳一跳
-    const base = fl ? (a.mine ? Math.min(fl, 1.0) : fl) + Math.sin(t * 1.7 + o.ph) * 0.09 : a.moving ? Math.abs(Math.sin(t * (a.flee ? 16 : 9) + o.ph)) * 0.05 : 0;
-    o.y += (base - o.y) * Math.min(1, dt * 6);
-    o.body.position.y = o.y;
-    o.body.rotation.z = fl ? Math.sin(t * 1.3 + o.ph) * 0.06 : 0;
-    if (u.wings) for (const [p, s] of u.wings) p.rotation.z = s * Math.sin(t * (u.flap || 14) + o.ph) * 0.7;
-    if (u.glow) for (const m of u.glow) m.material.color.setScalar(1).multiplyScalar(0.82 + 0.18 * Math.sin(t * 5 + o.ph)).multiply(tmpC.set(o.k === 'fox' ? '#ffb04a' : '#ffd24a'));
-    if (u.float) u.float.forEach((m, i) => { m.position.y += Math.sin(t * 1.5 + i * 1.9 + o.ph) * 0.0009; });
-    if (u.sway) u.sway.forEach((m, i) => { m.rotation.x = Math.sin(t * 2 + i) * 0.18; m.rotation.z = Math.cos(t * 1.6 + i) * 0.14; });
-    if (u.tail) u.tail.rotation.x = Math.sin(t * 3 + o.ph) * 0.3;
-    if (u.tails) u.tails.forEach((m, i) => { m.rotation.z = (i - 1) * 0.45 + Math.sin(t * 2.4 + i * 2) * 0.22; });
-    if (u.spin) for (const [m, ax, sp] of u.spin) m.rotation[ax] = t * sp;
-    if (u.tint) u.tint.color.setHSL((t * 0.05 + o.ph) % 1, 0.35, 0.78);   // 鏡面變色龍：顏色跟著環境慢慢變
-    if (u.glitch) o.body.position.x = Math.sin(t * 37 + o.ph) > 0.985 ? 0.05 : 0;   // 星塵織夢鯨：偶爾閃一下的故障殘影
-    // 光圈：神話在紅和金之間流動，秘密黑白交錯地轉
-    const k = 0.5 + 0.5 * Math.sin(t * 2.2 + o.ph);
-    if (o.tier === 5) { o.ring.material.color.copy(_p5a).lerp(_p5b, k); o.halo.material.color.copy(_p5b).lerp(_p5a, k); }
-    else if (o.tier === 6) { o.ring.rotation.y = t * 1.5; o.halo.material.color.setScalar(k > 0.5 ? 1 : 0.05); }
-    o.ring.scale.setScalar(1 + 0.06 * Math.sin(t * 3 + o.ph));
-    o.halo.visible = !a.mine; o.ring.material.opacity = a.mine ? 0.55 : 0.9;
-    o.halo.material.opacity = 0.2 + 0.14 * k;
-    o.ring.position.y = 0.035 - 0;
+    // 走多快（公尺／秒）：照這一幀移動了多少算
+    if (o.px !== null && dt > 0) o.sp += (Math.min(8, Math.hypot(a.x - o.px, a.y - o.pz) / dt) - o.sp) * Math.min(1, dt * 6);
+    o.px = a.x; o.pz = a.y;
+    tickPet5(o, t, dt, a);
   }
   for (const [id, o] of petMap5) if (!seen.has(id)) { disposeGroup(o.g); petMap5.delete(id); }
   syncMall5(t);
+}
+// 對決畫面和選單的動物圖示：15 隻照 PETS5 的順序畫在一張圖上（5 × 3 格、深色底），存成 tex/pets5-icons.webp（tools/make-pet-icons.mjs）
+function petSheet5(S = 128) {
+  if (!bookOk()) return null;
+  const R = book.renderer, Q = S * 2, rt = new THREE.WebGLRenderTarget(Q, Q), buf = new Uint8Array(Q * Q * 4);
+  rt.texture.colorSpace = SRGB;
+  const cv = document.createElement('canvas'); cv.width = S * 5; cv.height = S * 3;
+  const tmp = document.createElement('canvas'); tmp.width = tmp.height = Q;
+  const c = cv.getContext('2d'), tc = tmp.getContext('2d'), cam = new THREE.PerspectiveCamera(30, 1, 0.05, 40);
+  const lm0 = uni.uLM.value, amb0 = uni.uAmb.value, vis = [book.dome.visible, book.floor.visible];
+  uni.uLM.value = book.lm; uni.uAmb.value = 0.3; book.dome.visible = book.floor.visible = false;   // 亮一點（小圖）
+  for (const o of book.models.values()) o.r.g.visible = false;
+  PETS5.forEach((A, i) => {
+    const o = buildPet5(A.k);
+    book.scene.add(o.g); o.g.position.set(BOOK_X, 0, BOOK_Y); o.ring.visible = o.halo.visible = false;
+    o.ph = 0; tickPet5(o, 1, 0.05, { moving: false, alt: 0 }); o.halo.visible = false; o.body.position.y = 0; o.y = 0;
+    o.g.updateMatrixWorld(true);
+    // 取景只看身體：發光的特效（加亮混合的泡泡、聲波、霧、粒子）不算，不然動物會被縮得很小
+    const bb = new THREE.Box3(), mb = new THREE.Box3();
+    o.body.traverse(m => { if (!m.isMesh || m.isPoints) return; const mt = Array.isArray(m.material) ? m.material[0] : m.material; if (mt && mt.blending === THREE.AdditiveBlending) return; if (m.geometry && m.geometry.attributes.position) { mb.setFromObject(m, true); if (!mb.isEmpty()) bb.union(mb); } });
+    if (bb.isEmpty()) bb.setFromObject(o.body);
+    const ctr = bb.getCenter(new THREE.Vector3()), rad = bb.getSize(new THREE.Vector3()).length() / 2;
+    const a = 0.75, el = 0.22, d = rad / Math.sin(cam.fov * Math.PI / 360) * 0.92;
+    cam.position.set(ctr.x + Math.sin(a) * d * Math.cos(el), ctr.y + d * Math.sin(el), ctr.z + Math.cos(a) * d * Math.cos(el)); cam.lookAt(ctr);
+    R.setRenderTarget(rt); R.setClearColor(0x353d47, 1); R.clear(); R.render(book.scene, cam);   // 灰藍的底（發光的東西才看得對，黑貓、穿山甲也看得到）
+    R.readRenderTargetPixels(rt, 0, 0, Q, Q, buf); R.setRenderTarget(null);
+    const im = tc.createImageData(Q, Q);
+    for (let y = 0; y < Q; y++) im.data.set(buf.subarray((Q - 1 - y) * Q * 4, (Q - y) * Q * 4), y * Q * 4);
+    tc.putImageData(im, 0, 0);
+    c.imageSmoothingQuality = 'high'; c.drawImage(tmp, (i % 5) * S, Math.floor(i / 5) * S, S, S);
+    disposeGroup(o.g);
+  });
+  uni.uLM.value = lm0; uni.uAmb.value = amb0; [book.dome.visible, book.floor.visible] = vis;
+  rt.dispose();
+  return cv.toDataURL('image/webp', 0.9);
 }
 // 拿在手上的寵物（背包裡的 pet_*）：縮小的模型（buildItem3D 會呼叫）
 function petItem3D5(g, it) {
   const b = new THREE.Group();
   PET5_BUILD[it.pet](b);
-  b.scale.setScalar(it.pet === 'deer' || it.pet === 'crane' || it.pet === 'alpaca' ? 0.2 : 0.3);
+  const sz = p5Once('held:' + it.pet, () => { const v = new THREE.Box3().setFromObject(b).getSize(new THREE.Vector3()); return Math.max(v.x, v.y, v.z, 0.1); });
+  b.scale.setScalar(0.2 / sz);
   g.add(b);
 }
 // 遠處的賣場大樓：一大片正面（900 × 420 公尺）立在草原北邊外面，不吃場景的霧，自己照位置淡掉：
