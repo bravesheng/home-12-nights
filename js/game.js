@@ -2152,7 +2152,8 @@ function openModelView(kind) {
   openBook('title');
   bookBuilt = false;   // 返回之後再進圖鑑要重新排卡片
   $('book').classList.add('model');
-  $('book').querySelector('h2').textContent = (MONSTER_NAME[kind] || kind) + '（看模型）';
+  const pet = kind.startsWith('pet_') && typeof PET5 !== 'undefined' && PET5[kind.slice(4)];   // 第五關的寵物：?model=pet_fox
+  $('book').querySelector('h2').textContent = (pet ? pet.name : MONSTER_NAME[kind] || kind) + '（看模型）';
   const list = $('bookList'), stage = document.createElement('div'), tip = document.createElement('p');
   list.innerHTML = ''; stage.className = 'stage model-stage'; tip.className = 'small book-note'; tip.textContent = '拖曳可以轉動、上下拖改變角度，兩指捏合或滾輪可以拉近拉遠。';
   list.append(stage, tip);

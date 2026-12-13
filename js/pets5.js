@@ -46,7 +46,11 @@ const PET_BAG_BONUS = 4, PET_TP_CD = 60;
 const petWorld5 = () => typeof curWorld !== 'undefined' && curWorld === 5;   // 只有第五關（第六關的 isW5() 也是 true，不能用）
 const petTier5 = k => PET_TIERS[PET5[k].t];
 const petTag5 = t => `<span class="p5tag t${t}">${PET_TIERS[t].name}</span>`;
-const petIcon5 = (k, size = '') => `<span class="p5ic t${PET5[k].t}"${size ? ` style="font-size:${size}"` : ''}>${PET5[k].icon}</span>`;
+// 動物的圖示：模型算繪出來的小圖（tex/pets5-icons.webp：15 隻照編號排成 5 × 3 格，tools/make-pet-icons.mjs 產生）；
+// 圖還沒載入、載不到時顯示後面那個表情符號（圖載入好了 <html> 會多一個 p5img，樣式在最下面）
+const petIm5 = k => { const i = PET5[k].n - 1; return `<i class="p5im" style="background-position:${(i % 5) * 25}% ${Math.floor(i / 5) * 50}%"></i><b>${PET5[k].icon}</b>`; };
+const petIcon5 = (k, size = '') => `<span class="p5ic t${PET5[k].t}"${size ? ` style="font-size:${size}"` : ''}>${petIm5(k)}</span>`;
+{ const im = new Image(); im.onload = () => document.documentElement.classList.add('p5img'); im.src = 'tex/pets5-icons.webp'; }
 
 // ---------- 物品：收進背包的寵物 pet_*（載入時加進 ITEMS；選著按 Q 打開寵物選單） ----------
 for (const a of PETS5) ITEMS['pet_' + a.k] = { name: a.name, kind: 'pet5', pet: a.k, icon: petIcon5(a.k), desc: `${PET_TIERS[a.t].name}的寵物。${a.pow}（裝備著才有效：選它按 Q）` };
@@ -276,8 +280,8 @@ function startDuel5(a) {
   mode = 'modal'; modalRender = () => ''; modalAct = null;   // 跟開著視窗一樣：遊戲先停著
   const el = duelEl5();
   el.className = 't' + A.t;
-  el.querySelector('.d5an').innerHTML = A.icon;
-  el.querySelector('.d5pet').innerHTML = A.icon;
+  el.querySelector('.d5an').innerHTML = petIm5(A.k);
+  el.querySelector('.d5pet').innerHTML = petIm5(A.k);
   el.querySelector('.d5name').innerHTML = `${A.name} ${petTag5(A.t)}`;
   el.querySelector('.d5help').textContent = (isTouch() ? '狂點螢幕（哪裡都可以，兩隻手一起點更快）' : '狂按空白鍵或滑鼠') + '，把力量條推到最右邊就贏！' + (auto ? `（寵物每秒幫你點 ${auto} 下）` : '');
   el.querySelector('.d5result').textContent = '';
@@ -562,7 +566,7 @@ function syncPetHud5() {
   const P = pets5(), key = P.eq.join() + '|' + hasPet5('crane') + '|' + Math.ceil(P.tpT);
   if (petHud5.dataset.k === key) return;
   petHud5.dataset.k = key;
-  petHud5.querySelector('.p5open').innerHTML = `🐾<small>${P.eq.length}/${PET_MAX}</small>` + P.eq.map(k => `<i class="t${PET5[k].t}">${PET5[k].icon}</i>`).join('');
+  petHud5.querySelector('.p5open').innerHTML = `🐾<small>${P.eq.length}/${PET_MAX}</small>` + P.eq.map(k => `<i class="t${PET5[k].t}">${petIm5(k)}</i>`).join('');
   const tp = petHud5.querySelector('.p5tp');
   tp.classList.toggle('hidden', !hasPet5('crane'));
   tp.classList.toggle('cd', P.tpT > 0);
@@ -591,7 +595,12 @@ function testPets5(q) {
   const st = document.createElement('style');
   const rainbow = 'linear-gradient(90deg,#FF1744,#FFD54F)', bw = 'repeating-linear-gradient(90deg,#000 0 10px,#fff 10px 20px)';
   st.textContent = `
-.p5ic{display:inline-flex;align-items:center;justify-content:center;width:1.5em;height:1.5em;border-radius:50%;border:.14em solid #A8E6CF;background:rgba(20,26,30,.85);box-sizing:border-box;line-height:1;vertical-align:middle;font-style:normal}
+.p5ic{display:inline-flex;align-items:center;justify-content:center;width:1.5em;height:1.5em;border-radius:50%;border:.14em solid #A8E6CF;background:rgba(53,61,71,.95);box-sizing:border-box;line-height:1;vertical-align:middle;font-style:normal}
+.p5im{display:none}.p5im+b{font-weight:normal}
+.p5img .p5im{display:block;width:100%;height:100%;border-radius:50%;background:url(tex/pets5-icons.webp) no-repeat;background-size:500% 300%;border:0!important;margin:0!important;padding:0!important;font-size:inherit!important}
+.p5img .p5im+b{display:none}
+.p5img .d5pet .p5im{width:1em;height:1em;border-radius:50%;box-shadow:0 0 0 .04em var(--c)}
+.p5img #pets5hud i .p5im{width:1.7em;height:1.7em}
 .p5ic.t2{border-color:#00E5FF}.p5ic.t3{border-color:#E040FB}.p5ic.t4{border-color:#FF6E40}
 .p5ic.t5{border-color:transparent;background:linear-gradient(rgba(20,26,30,.9),rgba(20,26,30,.9)) padding-box,linear-gradient(135deg,#FF1744,#FFD54F) border-box}
 .p5ic.t6{border-color:transparent;background:linear-gradient(rgba(20,26,30,.9),rgba(20,26,30,.9)) padding-box,repeating-conic-gradient(#000 0 30deg,#fff 30deg 60deg) border-box}
