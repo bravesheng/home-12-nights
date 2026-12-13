@@ -3201,8 +3201,12 @@ await scenario('lobby', '派對大廳（?nettest）：主選單「👥 朋友」
   await page.evaluate(() => Object.assign(G.p, { x: 8.5, y: 7.5, face: 0, pitch: 0 }));
   await b.evaluate(() => Object.assign(G.p, { x: 11, y: 7.5, face: Math.PI, pitch: 0 }));
   await sleep(1500);
-  for (const pg of [page, b]) { await pg.bringToFront(); await unpause(pg); await pg.waitForFunction(() => Renderer.friends().some(r => r.visible && Math.abs(r.y - 7.5) < 0.3), null, { timeout: 15000 }).catch(() => {}); }   // 不在前面的分頁不會畫，輪流拿到前面
-  const rf = { a: await page.evaluate(() => ({ r: Renderer.friends(), f: Net.friends().map(f => [f.ingame, f.world, f.away]), m: mode })), b: await b.evaluate(() => ({ r: Renderer.friends(), f: Net.friends().map(f => [f.ingame, f.world, f.away]), m: mode })) };
+  const rf = {};   // 不在前面的分頁不會畫，輪流拿到前面，在前面的時候就記下來
+  for (const [k, pg] of [['a', page], ['b', b]]) {
+    await pg.bringToFront(); await unpause(pg);
+    await pg.waitForFunction(() => Renderer.friends().some(r => r.visible && Math.abs(r.y - 7.5) < 0.3), null, { timeout: 15000 }).catch(() => {});
+    rf[k] = await pg.evaluate(() => ({ r: Renderer.friends(), f: Net.friends().map(f => [f.ingame, f.world, f.away]), m: mode }));
+  }
   check(rf.a.r.some(r => r.visible) && rf.b.r.some(r => r.visible), `兩邊的 3D 畫面都要有對方的人物（${JSON.stringify(rf).slice(0, 500)}）`);
   await shot('1-host'); await bshot('1-guest');
   // 沒解鎖的框（第三世界）：兩個人都沒解鎖，站進去不倒數
@@ -3237,6 +3241,7 @@ await scenario('lobby', '派對大廳（?nettest）：主選單「👥 朋友」
   await b.waitForFunction(() => Lobby.view()[1].n === 1 && Lobby.view()[1].left > 0, null, { timeout: 8000 }).catch(() => {});
   await page.evaluate(() => { const F = LOBBY0.frames[1]; Object.assign(G.p, { x: F.x + 0.4, y: F.y }); });
   await page.waitForFunction(() => Lobby.view()[1].n === 2, null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => /秒後出發/.test(document.getElementById('lobbyHud').textContent), null, { timeout: 8000 }).catch(() => {});   // 提示是定時更新的，背景分頁會慢一拍
   const cd = await page.evaluate(() => ({ v: Lobby.view()[1], hud: document.getElementById('lobbyHud').textContent, sign: window.lobby0Info().frames[1] }));
   check(cd.v.n === 2 && cd.v.left > 0 && cd.v.left <= 10 && !cd.v.locked && cd.hud.includes('第二世界') && cd.hud.includes('2 個人') && /秒後出發/.test(cd.hud), `站進同一個框：畫面上要寫哪一關、幾個人、倒數幾秒（${JSON.stringify(cd)}）`);
   check(/^2\|\d+\|0$/.test(cd.sign), `牆上的立牌也要照著更新（${cd.sign}）`);
