@@ -10,7 +10,7 @@
 // 狀態（存在存檔的 w4.w6）：相機、相簿、今天的怪東西、神秘客戶、神仙藥草多出來的血和理智
 // ====================================================================
 const PHOTO_MAX = 24;
-const fresh6 = () => ({ cam: { lv: 1, film: 3 }, photos: [], anoms: [], client: null, earned: 0, shots: 0 });
+const fresh6 = () => ({ cam: { lv: 1, film: 3 }, photos: [], anoms: [], client: null, earned: 0, shots: 0, carA: 0, rideCd: 0, anomSeen: [] });
 function w6() { return G.w6 || (G.w6 = fresh6()); }
 function save6() {
   const w = w6();
@@ -325,16 +325,45 @@ function diamondBonus6() {
 //   天空的顏色一直變（render3d.js 的 sky5Colors）；每隔一陣子「場景突然變大」（bigT：鏡頭變矮、視野變寬，像你縮小了）；
 //   偶爾整個畫面上下顛倒幾秒（flipT）；白天也會出怪物；出現「怪東西」（anoms），拍下來是很值錢的畸形照片
 // ====================================================================
+// 設計師第十一次紙條 30：畸變天要有更多異常，一共 20 種（例如怪奇展台的羊跑出來了、玻璃碎了）。
+// at：出現在哪裡（家具的 id、'lamp' 離你最近的亮著的路燈、'stalls' 攤位街、'fence' 欄杆外面；沒有就是你附近的空地）；
+// val：畸形照片值多少；life：出現多久。大部分只是讓人不安，少數有一點玩法（fx 寫在 docs/world6-plan.md 的表）。3D 在 render3d.js 的 buildAnom6、syncAnom6
 const ANOM6 = {
-  ladder: { name: '天上降下來的梯子', val: 16, life: 40 },
-  tree: { name: '倒著長的樹', val: 10, life: 55 },
-  horse: { name: '飄在半空中的木馬', val: 13, life: 45 },
-  moon: { name: '掉到地上的月亮', val: 20, life: 35 },
+  ladder:  { name: '天上降下來的梯子', val: 16, life: 40 },
+  tree:    { name: '倒著長的樹', val: 10, life: 55 },
+  horse:   { name: '飄在半空中的木馬', val: 13, life: 45 },
+  moon:    { name: '掉到地上的月亮', val: 20, life: 35 },
+  sheep:   { name: '跑出展台的雙頭羊', val: 26, life: 60, at: 'freak6' },
+  goat:    { name: '轉頭盯著你的黑山羊', val: 14, life: 45, at: 'freak6' },
+  carback: { name: '倒著轉的旋轉木馬', val: 12, life: 50, at: 'carousel6' },
+  riders:  { name: '摩天輪車廂裡的人影', val: 18, life: 60, at: 'wheel6' },
+  missing: { name: '展板上不見了的獅子', val: 14, life: 55, at: 'board6' },
+  lamps:   { name: '一盞一盞熄掉的路燈', val: 8, life: 36, at: 'lamp' },
+  stare:   { name: '攤位後面的人形模特兒', val: 15, life: 45, at: 'stalls' },
+  booth:   { name: '亮起來的售票口', val: 12, life: 55, at: 'booth6' },
+  shadow:  { name: '沒有主人的影子', val: 11, life: 45 },
+  neon:    { name: '變了字的霓虹燈', val: 10, life: 50, at: 'notice6' },
+  paper:   { name: '往天上飄的紙', val: 9, life: 40, at: 'notice6' },
+  door:    { name: '空地上的一扇門', val: 16, life: 45 },
+  exit:    { name: '開了一條縫的出口', val: 13, life: 45, at: 'exit6' },
+  bulbs:   { name: '全部變紅的彩色燈泡', val: 7, life: 40, at: 'stalls' },
+  giant:   { name: '欄杆外面的巨大人形模特兒', val: 22, life: 40, at: 'fence' },
+  steps:   { name: '沒有人的腳印', val: 12, life: 30 },
 };
+const anomOn6 = type => (G && G.w6 && G.w6.anoms ? G.w6.anoms.find(a => a.type === type) : null) || null;
+const wrap6 = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+// 跑出來的雙頭羊在哪裡：繞著出現的地方慢慢走（標本的腳不會動，整隻用滑的）
+const sheepPos6 = a => ({ x: a.x + Math.cos(a.t * 0.22 + a.rot) * 1.5, y: a.y + Math.sin(a.t * 0.22 + a.rot) * 0.9, dir: a.t * 0.22 + a.rot + Math.PI / 2 });
+// 路燈亮不亮（game.js 的燈光和 3D 都問這個）：平常是晚上亮；「一盞一盞熄掉的路燈」白天也全亮，再從遠的往你這邊一盞一盞熄
+function lampLit6(f, night) {
+  const a = anomOn6('lamps');
+  if (!a) return !!f.lit && night;
+  return Math.hypot(f.x + 0.5 - a.x, f.y + 0.5 - a.y) < 46 * (1 - a.t / (a.life * 0.8));
+}
 function startDay6(d) {
   const w = w6(), wx = W6_WEATHER[d] || [];
-  if (!isGuest4()) placeChests6();
-  w.anoms = []; w.bigT = 0; w.flipT = 0; w.anomT = rand(12, 25); w.pulseT = rand(25, 40); w.daySpawnT = rand(40, 70);
+  if (!isGuest4()) { placeChests6(); stock6(d === 1); }   // 客人的寶箱和架上的東西照房主的（day4）
+  w.anoms = []; w.anomSeen = []; w.rideCd = 0; w.bigT = 0; w.flipT = 0; w.anomT = rand(12, 25); w.pulseT = rand(25, 40); w.daySpawnT = rand(40, 70);
   // 神秘客戶：第 3 天起有些早上會來，指定要某一種照片
   w.client = null;
   if (d >= 3 && Math.random() < 0.45) {
@@ -378,28 +407,209 @@ function net6Event(d) {
     if (c && (!!c.open !== !!d.open || !!c.out !== !!d.out)) { c.open = !!d.open; c.out = !!d.out; rebuildChestGrid(); if (d.open) Sound.play('chestOpen', nearVol(Math.hypot(c.x - G.p.x, c.y - G.p.y)) * 0.6); }
   } else if (d.a === 'an6' && d.o && ANOM6[d.o.type] && !w6().anoms.some(a => a.id === d.o.id)) {
     w6().anoms.push({ ...d.o });
-    Sound.play('whisper', 0.5);
-    toast(`🌀 ${zoneName(Math.floor(d.o.x), Math.floor(d.o.y))}那邊出現了奇怪的東西……${ANOM6[d.o.type].name}！快拍下來。`, 'item');
+    anomSay6(d.o);
   }
 }
-function spawnAnom6() {
-  const w = w6(), p = G.p;
-  if (typeof Net !== 'undefined' && Net.active && !Net.isHost) return;   // 跟朋友一起玩：怪東西由房主決定
+function anomSay6(o) {
+  Sound.play('whisper', 0.5);
+  toast(`🌀 ${zoneName(Math.floor(o.x), Math.floor(o.y))}那邊出現了奇怪的東西……${ANOM6[o.type].name}！快拍下來。`, 'item');
+}
+// 這一種異常出現在哪裡：{ x, y, rot }；找不到地方就是 null
+function anomSpot6(type) {
+  const p = G.p, at = ANOM6[type].at, rot = Math.random() * 6;
+  const front = (f, out) => { const [x, y] = frontAt4(f, frontLen4(f) / 2, -out); return { x, y, rot }; };
+  if (at === 'lamp') {
+    const L = FURN.filter(f => f.type === 'lamp6' && f.lit).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+    return L ? { x: L.x + 0.5, y: L.y + 1.2, rot } : null;
+  }
+  if (at === 'stalls') return { x: 32.5, y: 45.5, rot };
+  if (at === 'fence') {
+    // 離你最近的那一邊欄杆（0 西、1 東、2 北、3 南），站在欄杆外面 5 公尺；拍照對準的是欄杆裡面 1.5 公尺的地方
+    const d = [p.x - 1, MAP_W - 1 - p.x, p.y - 1, MAP_H - 1 - p.y], side = d.indexOf(Math.min(...d));
+    const x = side === 0 ? 2.5 : side === 1 ? MAP_W - 2.5 : clamp(p.x, 6, MAP_W - 6), y = side === 2 ? 2.5 : side === 3 ? MAP_H - 2.5 : clamp(p.y, 6, MAP_H - 6);
+    return { x, y, rot: side };
+  }
+  if (at) { const f = FURN_BY_ID[at] || FURN.find(q => q.type === at); return f ? front(f, type === 'sheep' ? 2.2 : 0.6) : null; }
   for (let i = 0; i < 30; i++) {
     const a = Math.random() * Math.PI * 2, r = rand(7, 16), x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r;
-    if (!walkable(x, y)) continue;
-    const type = pick(Object.keys(ANOM6));
-    w.anoms.push({ id: rid4(), type, x, y, t: 0, life: ANOM6[type].life, rot: Math.random() * 6 });
-    net4('an6', { o: w.anoms[w.anoms.length - 1] });
-    Sound.play('whisper', 0.5);
-    toast(`🌀 ${zoneName(Math.floor(x), Math.floor(y))}那邊出現了奇怪的東西……${ANOM6[type].name}！快拍下來。`, 'item');
+    if (!walkable(x, y) || (type !== 'ladder' && type !== 'horse' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !walkable(x + dx, y + dy)))) continue;
+    return { x, y, rot: type === 'steps' ? Math.atan2(p.y - y, p.x - x) : rot };
+  }
+  return null;
+}
+// force：指定哪一種（測試用）。平常挑今天還沒出現過的；20 種都出現過了再重來
+function spawnAnom6(force) {
+  const w = w6();
+  if (typeof Net !== 'undefined' && Net.active && !Net.isHost) return null;   // 跟朋友一起玩：怪東西由房主決定
+  let pool = Object.keys(ANOM6).filter(k => !w.anoms.some(a => a.type === k));
+  const fresh = pool.filter(k => !(w.anomSeen || []).includes(k));
+  if (fresh.length) pool = fresh; else w.anomSeen = [];
+  for (let i = 0; i < 6; i++) {
+    const type = force || pick(pool), sp = type && ANOM6[type] ? anomSpot6(type) : null;
+    if (!sp) { if (force) return null; continue; }
+    const o = { id: rid4(), type, x: sp.x, y: sp.y, t: 0, life: ANOM6[type].life, rot: sp.rot };
+    if (type === 'door') { const q = [...W6.patrol].sort((a, b) => Math.hypot(b.x - o.x, b.y - o.y) - Math.hypot(a.x - o.x, a.y - o.y))[Math.floor(Math.random() * 3)]; o.tx = q.x; o.ty = q.y; }   // 門後面通到園裡很遠的另一個地方
+    w.anoms.push(o); (w.anomSeen = w.anomSeen || []).push(type);
+    net4('an6', { o });
+    anomSay6(o);
+    return o;
+  }
+  return null;
+}
+// 異常的小小玩法（大部分只是讓人不安）
+function anomTick6(dt) {
+  const w = w6(), p = G.p;
+  for (const a of w.anoms) {
+    if (a.type === 'sheep') {
+      const s = sheepPos6(a);
+      if (Math.hypot(s.x - p.x, s.y - p.y) < 3) { p.san -= 1.5 * D().san * dt; if (!G.ev.sheepTip6) { G.ev.sheepTip6 = 1; toast('🐐 兩顆頭的羊標本自己從展台裡走出來了……四隻腳沒有動，牠是用滑的。離牠太近理智會掉。', 'warn'); } }
+    } else if (a.type === 'steps') {
+      const n = Math.min(22, Math.floor(a.t / 0.8));
+      if (n !== (a.n || 0)) { a.n = n; Sound.play('step', nearVol(Math.hypot(a.x + Math.cos(a.rot) * n * 0.42 - p.x, a.y + Math.sin(a.rot) * n * 0.42 - p.y)) * 0.5); }
+    }
+  }
+}
+// 走進「空地上的一扇門」：門後面是園裡很遠的另一個地方
+function enterDoor6(a) {
+  const p = G.p;
+  if (!walkable(a.tx, a.ty)) return;
+  Sound.play('whoosh'); w6().flashT = 0.5;
+  Object.assign(p, { x: a.tx, y: a.ty, z: 0, vz: 0 }); flow = null;
+  a.t = Math.max(a.t, a.life - 1.5);
+  toast(`🚪 你推開門走進去……一眨眼，人已經站在${zoneName(Math.floor(a.tx), Math.floor(a.ty))}了。回頭看，門不見了。`, 'warn');
+}
+// 「亮起來的售票口」：窗口推出一捲膠卷（一次）
+function takeTicket6(a) {
+  if (a.got) return;
+  if (!bagFits('film6')) { toast('🎒 背包滿了，拿不下。', 'warn'); return; }
+  a.got = 1; gainItem('film6', 1); Sound.play('pickup');
+  toast('🎟️ 售票口裡的人影把一捲膠卷推了出來。你說了謝謝，裡面沒有人回答。', 'item');
+}
+
+// ====================================================================
+// 遊樂設施（設計師第十一次紙條 27：摩天輪、旋轉木馬要做真、要能坐、會轉、要實心）
+// 摩天輪：整個輪子一直慢慢轉（一圈 WHEEL6.rev 秒，角度照今天的時間算，跟朋友一起玩大家看到的一樣），12 個車廂保持水平。
+//   走到底座南邊、看著它按 E：坐進轉到最低的那個車廂，跟著轉；轉回最低點（前後 0.45 弧度）才能下來（E 或跳）。
+//   坐在上面的時候地上的怪物碰不到你（game.js 的 outOfReach：你的腳比牠的頭高）。
+//   晚上不能一直躲在上面（公告欄：「天黑後不要坐遊樂設施」）：晚上坐滿一圈，回到最低點車廂的門會自己彈開把你放下來，
+//   之後 RIDE_CD6 秒兩樣設施都坐不了（待設計師確認，docs/world6-plan.md）。
+// 旋轉木馬：一直轉（白天快一點），8 匹木馬一上一下。看著它按 E 坐上離你最近的那匹，跟著轉、跟著上下；E 或跳隨時可以下來。
+//   木馬不高，怪物照樣打得到你。兩樣都是實心的：整個底座走不穿（data.js 的 FURN_TOP_H 沒有它們）。
+// 搭乘的狀態是 game.js 的 ride（{ r6: 'wheel' | 'horse', f, i }）：updatePlayer 每一幀呼叫 updateRide6，重力和走路都停掉
+// ====================================================================
+const WHEEL6 = { R: 7.6, HY: 9.85, N: 12, rev: 60, eye: -0.85 };   // 半徑、軸的高度、車廂數、一圈幾秒、坐著的時候眼睛比車廂的掛點低多少
+const CAR6 = { R: 1.75, N: 8, deck: 0.3, saddle: 1.12 };           // 木馬離中心多遠、幾匹、平台多高、馬鞍比平台高多少（再加上下動）
+const RIDE_CD6 = 90, EYE6 = 1.55;
+const dayClock6 = () => (G.day - 1) * (DAY_LEN + NIGHT_LEN) + (G.phase === 'night' ? DAY_LEN : 0) + G.t;
+const wheelAngle6 = () => (dayClock6() / WHEEL6.rev) * Math.PI * 2;
+const gondolaA6 = i => wheelAngle6() + i * Math.PI * 2 / WHEEL6.N;
+const gondolaOff6 = i => wrap6(gondolaA6(i) + Math.PI / 2);          // 離最低點多少弧度
+const horseA6 = i => (w6().carA || 0) + i * Math.PI * 2 / CAR6.N;
+const horseUp6 = (i, carA) => 0.17 * Math.sin(carA * 3 + i * 2.4);   // 木馬上下動（render3d.js 也用這個）
+const carSpeed6 = () => (anomOn6('carback') ? -1.1 : G.phase === 'night' ? 0.2 : 0.32);
+function ridePos6(r) {
+  const f = r.f, cx = f.x + f.w / 2, cy = f.y + f.h / 2;
+  if (r.r6 === 'wheel') { const a = gondolaA6(r.i); return { x: cx + Math.cos(a) * WHEEL6.R, y: cy, z: WHEEL6.HY + Math.sin(a) * WHEEL6.R + WHEEL6.eye - EYE6 + POSE_DROP.sit }; }
+  const a = horseA6(r.i);
+  return { x: cx + Math.cos(a) * CAR6.R, y: cy + Math.sin(a) * CAR6.R, z: CAR6.deck + CAR6.saddle + horseUp6(r.i, w6().carA || 0) + 0.8 - EYE6 + POSE_DROP.sit };
+}
+function boardRide6(f) {
+  const w = w6(), p = G.p, wheel = f.type === 'wheel6';
+  if (ride || p.grabbed || w.hug || mode !== 'play') return;
+  if (G.phase === 'night' && w.rideCd > 0) { toast(`🎡 ${wheel ? '車廂的門卡住了' : '木馬的安全桿鎖住了'}……再等 ${Math.ceil(w.rideCd)} 秒。公告欄上寫著：「天黑後不要坐遊樂設施。」`, 'warn'); Sound.play('empty'); return; }
+  let best = 0, bd = 99;
+  if (wheel) { for (let i = 0; i < WHEEL6.N; i++) { const d = Math.abs(gondolaOff6(i)); if (d < bd) { bd = d; best = i; } } }
+  else { const cx = f.x + f.w / 2, cy = f.y + f.h / 2; for (let i = 0; i < CAR6.N; i++) { const a = horseA6(i), d = Math.hypot(cx + Math.cos(a) * CAR6.R - p.x, cy + Math.sin(a) * CAR6.R - p.y); if (d < bd) { bd = d; best = i; } } }
+  if (p.pose) standUp();
+  ride = { r6: wheel ? 'wheel' : 'horse', f, i: best, trav: 0, last: wheel ? wheelAngle6() : w.carA || 0, night: G.phase === 'night' };
+  p.camDrop = POSE_DROP.sit; p.vz = 0; p.crouch = false; flow = null;
+  Object.assign(p, ridePos6(ride));
+  if (wheel) { p.face = Math.PI / 2; p.pitch = 0; } else p.face = horseA6(best) + Math.PI / 2 * Math.sign(carSpeed6());
+  Sound.play('click');
+  const off = isTouch() ? '按互動鈕或跳' : '按 E 或空白鍵';
+  if (wheel) toast(G.phase === 'night' ? `🎡 你坐進車廂。晚上只能坐一圈，轉回最低點門就會自己打開……坐在上面，地上的怪物碰不到你。` : `🎡 你坐進摩天輪的車廂，慢慢往上升。可以轉頭看風景；轉回最低點的時候${off}下來。`, 'good');
+  else toast(`🎠 你跨上木馬，它一上一下地帶著你轉。${off}就下來。${G.phase === 'night' ? '（木馬不高，怪物照樣抓得到你！）' : ''}`, 'good');
+}
+// 可以下來的地方：摩天輪是底座南邊、車廂的正前方；木馬是平台外面離你最近的空地
+function rideExit6(r) {
+  const f = r.f, p = G.p;
+  let best = null, bd = 1e9;
+  for (let ty = f.y - 1; ty <= f.y + f.h; ty++) for (let tx = f.x - 1; tx <= f.x + f.w; tx++) {
+    if (tx >= f.x && tx < f.x + f.w && ty >= f.y && ty < f.y + f.h) continue;
+    if (!walkable(tx + 0.5, ty + 0.5)) continue;
+    const d = Math.hypot(tx + 0.5 - p.x, ty + 0.5 - p.y) + (r.r6 === 'wheel' && ty < f.y + f.h ? 4 : 0);   // 摩天輪從南邊（正面）下來
+    if (d < bd) { bd = d; best = { x: tx + 0.5, y: ty + 0.5 }; }
+  }
+  return best;
+}
+const rideCanLeave6 = () => !!ride && (ride.r6 !== 'wheel' || Math.abs(gondolaOff6(ride.i)) < 0.45);
+function leaveRide6(force) {
+  const r = ride, p = G.p;
+  if (!r || !r.r6) return;
+  if (!force && !rideCanLeave6()) { toast(`🎡 現在離地 ${Math.round(p.z + EYE6 - POSE_DROP.sit - 1)} 公尺，下不去。等車廂轉回最低點（還要 ${rideWait6()} 秒）。`, 'warn'); return; }
+  const out = rideExit6(r);
+  ride = null; p.camDrop = 0; p.vz = 0; p.fallTop = 0; flow = null;
+  if (out) Object.assign(p, { x: out.x, y: out.y, z: 0 });
+  if (p.pitch > 0.6) p.pitch = 0;
+  Sound.play('step');
+}
+const rideWait6 = () => { const off = gondolaOff6(ride.i); return Math.ceil((off > 0 ? Math.PI * 2 - off : -off) / (Math.PI * 2) * WHEEL6.rev); };
+function updateRide6(dt) {
+  const r = ride, p = G.p, w = w6();
+  if (!FURN_BY_ID[r.f.id] || !isW6()) { ride = null; p.camDrop = 0; return; }
+  const now = r.r6 === 'wheel' ? wheelAngle6() : w.carA || 0, d = wrap6(now - r.last);
+  r.last = now; r.trav += Math.abs(d);
+  Object.assign(p, ridePos6(r)); p.vz = 0;
+  if (r.r6 === 'horse') {
+    p.face += d;   // 木馬帶著你轉（還是可以自己轉頭）
+    if (anomOn6('carback')) { G.dizzy = Math.max(G.dizzy || 0, 0.9); if (!G.ev.carbackTip6) { G.ev.carbackTip6 = 1; toast('🎠 木馬越轉越快，而且是倒著轉……頭好暈！快下來。', 'warn'); } }
     return;
+  }
+  if (anomOn6('riders')) { p.san -= 2 * D().san * dt; if (!G.ev.ridersTip6) { G.ev.ridersTip6 = 1; toast('🎡 你旁邊的車廂裡坐著人。每一個車廂都坐著人。他們全部看著你。（理智一直掉）', 'warn'); } }
+  if (G.phase === 'night') r.night = true;
+  if (r.trav >= Math.PI * 2 - 0.02) {
+    r.trav = 0;
+    if (r.night) {   // 晚上：坐滿一圈就得下來
+      leaveRide6(true); w.rideCd = RIDE_CD6;
+      toast(`🎡 轉完一圈，車廂的門「喀」一聲自己彈開，把你放回地上。晚上只能坐一圈，${RIDE_CD6} 秒後才能再坐。`, 'warn');
+    } else if (!G.ev.wheelLap6) { G.ev.wheelLap6 = 1; toast(isTouch() ? '🎡 轉完一圈了。現在可以按互動鈕下來，或再坐一圈。' : '🎡 轉完一圈了。現在可以按 E 下來，或再坐一圈。', 'good'); }
+  }
+}
+// 坐在設施上的時候，互動鈕（E）只有「下來」
+function rideTarget6() {
+  if (ride.r6 === 'horse') return { d: -1, id: 'off6', label: '下木馬', hold: 0, action: () => leaveRide6() };
+  if (rideCanLeave6()) return { d: -1, id: 'off6', label: '下車廂', sub: '現在在最低點', hold: 0, action: () => leaveRide6() };
+  return { d: -1, id: 'ride6', label: '坐在車廂裡', sub: `轉回最低點才能下來（還要 ${rideWait6()} 秒）` };
+}
+
+// ====================================================================
+// 真的東西擺在架上（設計師第十一次紙條 29：搜索要能像無盡賣場那樣拿起東西）：攤位的檯面、倉庫的鐵架、紙箱上面
+// 擺著一個一個的東西（位置在 world4.js 的 shelfSlots4），看著哪一個按 E 就拿哪一個（lookedPickup4）。
+// 每天早上補一點（不補滿）；物資表還是 stall6、crate6、store6（只有設計師訂的東西）。售票亭和鐵櫃是關著的，照舊按住 E 搜
+// ====================================================================
+function stock6(first) {
+  const on = new Map();
+  for (const pk of G.pickups) if (pk.s) { if (!on.has(pk.s)) on.set(pk.s, new Set()); on.get(pk.s).add(pk.si); }
+  const k = Math.min(1.3, D().items), chance = q => Math.random() < q * k;
+  for (const f of FURN) {
+    if (!f.loot || !(f.type === 'stall6' || f.type === 'rack6' || f.type === 'crate6')) continue;
+    const slots = shelfSlots4(f), used = on.get(f.id) || new Set(), free = slots.map((_, i) => i).filter(i => !used.has(i));
+    const cap = f.type === 'crate6' ? 1 : f.type === 'rack6' ? 3 : 4;
+    const add = f.type === 'crate6' ? (chance(first ? 0.45 : 0.3) ? 1 : 0) : first ? 2 : (chance(0.7) ? 1 : 0) + (chance(0.2) ? 1 : 0);
+    for (let n = 0; n < add && used.size + n < cap && free.length; n++) {
+      const si = free.splice(Math.floor(Math.random() * free.length), 1)[0], sl = slots[si];
+      const id = rollItem(f.loot, f.room ? f.room.level : 2, G.day);
+      G.pickups.push({ x: sl.x, y: sl.y, z: sl.h, a: sl.a, id, n: LOOT_QTY[id] || 1, s: f.id, si, keep: 1, t: Math.random() * 6 });
+    }
   }
 }
 function update6(dt) {
   const w = w6(), p = G.p, warp = wxOn5('warp'), play = mode === 'play';
   w.shotCd = Math.max(0, (w.shotCd || 0) - dt); w.flashT = Math.max(0, (w.flashT || 0) - dt);
   loadFilm6();
+  // 遊樂設施：倒下了就放下來；讀檔、被傳送之後人卡在設施的底座裡也放到旁邊
+  if (ride && ride.r6 && (p.hp <= 0 || mode === 'down')) leaveRide6(true);
+  if (!ride && play) { const rf = inMap(Math.floor(p.x), Math.floor(p.y)) ? furnGrid[Math.floor(p.y)][Math.floor(p.x)] : null; if (rf && (rf.type === 'wheel6' || rf.type === 'carousel6')) { ride = { r6: rf.type === 'wheel6' ? 'wheel' : 'horse', f: rf, i: 0 }; leaveRide6(true); } }
   // 神仙藥草多出來的血和理智：被扣掉就補回來，補完就沒了
   if (p.over) {
     for (const k of ['hp', 'san']) if (p.over[k] > 0 && p[k] < 100 && p[k] > 0) { const n = Math.min(100 - p[k], p.over[k]); p[k] += n; p.over[k] -= n; }
@@ -418,9 +628,12 @@ function update6(dt) {
   w.bigT = Math.max(0, (w.bigT || 0) - dt); w.flipT = Math.max(0, (w.flipT || 0) - dt);
   for (const a of w.anoms) a.t += dt;
   w.anoms = w.anoms.filter(a => a.t < a.life);
+  anomTick6(dt);
+  w.carA = (w.carA || 0) + carSpeed6() * dt;   // 旋轉木馬一直轉
+  if (w.rideCd > 0) w.rideCd -= dt;
   if (warp) {
-    // 怪東西：一次最多 2 個
-    if ((w.anomT -= dt) <= 0) { w.anomT = rand(28, 45); if (w.anoms.length < 2) spawnAnom6(); }
+    // 怪東西（20 種）：一次最多 3 個
+    if ((w.anomT -= dt) <= 0) { w.anomT = rand(16, 28); if (w.anoms.length < 3) spawnAnom6(); }
     // 場景突然變大／畫面顛倒
     if ((w.pulseT -= dt) <= 0) {
       w.pulseT = rand(35, 55);
@@ -444,7 +657,8 @@ function dayTips6() {
   const ev = G.ev, t = G.t;
   if (t > 3 && !ev.w6tip1) { ev.w6tip1 = 1; toast('🎡 這裡是褪色遊園：一座沒有人的舊遊樂園。白天 5 分鐘、晚上 4 分鐘。這一關你一直都是用跑的。'); }
   if (t > 14 && !ev.w6tip2) { ev.w6tip2 = 1; toast(isTouch() ? '📷 你有一台破爛相機：按「📷」拍照，一張用 1 張膠卷。晚上拍到怪物，白天拿去給攤位街的人形模特兒換錢。' : '📷 你有一台破爛相機：按 V 拍照，一張用 1 張膠卷。晚上拍到怪物，白天拿去給攤位街的人形模特兒換錢。'); }
-  if (t > 30 && !ev.w6tip3) { ev.w6tip3 = 1; toast('🎪 攤位、紙箱、倉庫的鐵架都可以搜（按住 E）：吃的、電池、膠卷、檯燈、方塊。園裡每天藏著幾個寶箱。'); }
+  if (t > 30 && !ev.w6tip3) { ev.w6tip3 = 1; toast('🎪 攤位的檯面、紙箱上面、倉庫的鐵架上擺著真的東西：看著哪一個按 E 就拿哪一個（吃的、電池、膠卷、檯燈、方塊）。售票亭和鐵櫃要按住 E 搜。園裡每天藏著幾個寶箱。'); }
+  if (t > 66 && !ev.w6tip5) { ev.w6tip5 = 1; toast('🎡 北邊的摩天輪和東邊的旋轉木馬還在轉：走過去按 E 可以坐。坐在摩天輪上，地上的怪物碰不到你（晚上只能坐一圈）。'); }
   if (t > 48 && !ev.w6tip4) { ev.w6tip4 = 1; toast('🧱 這一關用方塊蓋房子：選方塊按 Q 放在你看著的地方，疊兩層圍一圈、頭上再放一層就是家。'); }
 }
 function startNight6() {
@@ -463,6 +677,21 @@ function endVictory6() {
 function addTargets6(cands) {
   const p = G.p;
   chestTargets(cands);
+  // 遊樂設施：坐摩天輪、坐旋轉木馬
+  for (const f of FURN) {
+    if (f.type !== 'wheel6' && f.type !== 'carousel6') continue;
+    const rd = rectDist(p.x, p.y, f), wheel = f.type === 'wheel6';
+    if (rd > 1.5 || airborne(p) || p.pose) continue;
+    if (wheel && (p.y < f.y + f.h || Math.abs(p.x - (f.x + f.w / 2)) > 3)) continue;   // 摩天輪從南邊中間的月台上車
+    if (lookAngle(clamp(p.x, f.x, f.x + f.w), clamp(p.y, f.y, f.y + f.h)) > 1.1 && rd > 0.5) continue;
+    const cd = G.phase === 'night' && w6().rideCd > 0;
+    cands.push({ d: rd - 0.2, id: 'ride:' + f.id, label: wheel ? '坐摩天輪' : '坐旋轉木馬', sub: cd ? `再等 ${Math.ceil(w6().rideCd)} 秒` : G.phase === 'night' ? (wheel ? '晚上只能坐一圈' : '木馬不高，怪物抓得到你') : wheel ? '坐進最低的車廂，轉一圈' : '', hold: 0, action: () => boardRide6(f) });
+  }
+  // 異常：空地上的門（走進去）、亮起來的售票口（拿推出來的膠卷）
+  for (const a of w6().anoms) {
+    if (a.type === 'door' && a.t < a.life - 1.5) { const d = Math.hypot(a.x - p.x, a.y - p.y); if (d < 1.6 && (lookAngle(a.x, a.y) < 1.0 || d < 0.5)) cands.push({ d: d - 0.8, id: 'door6', label: '推開門走進去', sub: '門縫裡透著光', hold: 0, action: () => enterDoor6(a) }); }
+    else if (a.type === 'booth' && !a.got) { const f = FURN_BY_ID.booth6; if (f && rectDist(p.x, p.y, f) < 1.3 && lookAngle(f.x + f.w / 2, f.y + f.h / 2) < 1.1) cands.push({ d: -0.6, id: 'ticket6', label: '拿窗口推出來的東西', hold: 0, action: () => takeTicket6(a) }); }
+  }
   for (const f of FURN) {
     if (f.type !== 'exit6' && f.type !== 'board6' && f.type !== 'freak6' && f.type !== 'notice6') continue;
     const rd = rectDist(p.x, p.y, f);
@@ -698,7 +927,7 @@ function updatePlush6(e, dt) {
 // 測試用網址參數（?world=6）：&fog、&warp 強制今天起霧、畸變天，&cold 寂寒、&red 今晚紅月；kit 另外帶方塊、膠卷、鑰匙，相機升到傳說級
 function testStart6(q, night, kit) {
   G.cold = COLD_DAYS_W6.includes(G.day);
-  G.force5 = ['fog', 'warp'].filter(k => q.has(k));
+  G.force5 = ['fog', 'warp'].filter(k => q.has(k) || (k === 'warp' && q.has('anom')));
   if (q.has('cold')) { G.forceCold = true; G.cold = true; }
   if (q.has('red')) G.forceRed = true;
   if (G.day > 1 || G.force5.length) startDay6(G.day);
@@ -707,6 +936,8 @@ function testStart6(q, night, kit) {
     w.cam = { lv: 3, film: CAMERAS[3].film };
     for (const [id, n] of [['blk1', 24], ['blk5', 4], ['film6', 6], ['key', 4]]) addItem(id, n);
   }
+  // &anom=sheep：畸變天馬上出現這一種異常（20 種的名字在 ANOM6；&anom=all 是一次全部）
+  if (q.has('anom')) { const k = q.get('anom'); for (const t of k === 'all' ? Object.keys(ANOM6) : k.split(',')) if (ANOM6[t]) spawnAnom6(t); w6().anomT = 30; }
 }
 // 小地圖：寶箱不畫（要自己找），畫商人和怪東西
 function drawMinimap6(c) {
