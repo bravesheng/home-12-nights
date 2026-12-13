@@ -390,6 +390,7 @@ function saveGame() {
     fire: G.fire.queue.map(q => ({ id: q.id, left: Math.round(q.left) })), temp: Math.round(G.p.temp), baymaxGot: G.baymaxGot || 0,
     chests3: G.chests3.map(c => ({ x: c.x, y: c.y, lv: c.lv, open: !!c.open, out: !!c.out })),
     w4: isW4() ? save4() : undefined,
+    hol: saveHoliday(),   // 節日限定：今天撿過哪些（holiday.js）
     farm: isW2() ? saveFarm2() : undefined,   // 第二世界種水果：土地、種下的東西、成熟進度（farm2.js）   // 第四世界：自己蓋的牆、屋頂、搬過的家具、家、天氣
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 無法存檔時忽略 */ }
@@ -413,6 +414,7 @@ function loadGame() {
   G.day = Math.min(s.day, LAST_NIGHT);
   Object.assign(G.p, s.p);
   G.deathN = s.deaths || 0; G.run = s.run || 'legacy';
+  G.holSave = s.hol || null;   // 節日限定：今天撿過哪些（holiday.js 的 holBuild 用；舊存檔沒有）
   if (world >= 4) load4(s.w4 || null);   // 先把搬過的家具放回去，下面檢查位置和燈才準
   // 地圖改版過（第三世界）的舊存檔：位置不在地板上就回到起點；放在牆裡的燈和掉落物就不要了
   // 存檔時坐在椅子上、站在桌子上：先找旁邊的地板
@@ -650,6 +652,7 @@ function buildLights() {
   // 第六關：亮著的那幾盞路燈（一閃一閃）、商人攤位的彩色燈泡
   if (isW6()) { for (const f of FURN) if (f.type === 'lamp6' && f.lit && Math.sin(G.time * 13 + f.x * 7) > -0.86) L.push({ x: f.x + 0.5, y: f.y + 0.5, r: 5.5, tier: 0, room: ROOMS[0], f: 0.8 + Math.random() * 0.1, color: [255, 200, 120] }); L.push({ x: MERCHANT_POS.x - 2, y: MERCHANT_POS.y - 1, r: 4.5, tier: 0, room: ROOMS[0], f: 0.8, color: [255, 190, 150] }); }
   else if (G.stock && merchantHere()) L.push({ x: MERCHANT_POS.x + 0.3, y: MERCHANT_POS.y, r: 3.2, tier: 0, room: roomAt(MERCHANT_POS.x, MERCHANT_POS.y), f: 0.85 + Math.random() * 0.08, color: [255, 190, 110] });
+  holidayLights(L);   // 節日限定：聖誕樹和節日廣場的燈、金色發光、月亮光環（holiday.js）
   petLights5(L);   // 第五關的寵物「燈籠尾狐」：尾巴發一點光（pets5.js）
   // 小丑突然出現在你面前的時候，身上有一點暗紅色的光（晚上才看得到他的臉）
   for (const e of G.enemies) if (e.kind === 'clown' && (e.pop > 0 || e.back > 0)) { const r = roomGrid[Math.floor(e.y)] && roomGrid[Math.floor(e.y)][Math.floor(e.x)]; if (r) L.push({ x: e.x, y: e.y, r: 2.0, tier: 0, room: r, f: 0.75, color: [255, 150, 140] }); }
@@ -2465,6 +2468,7 @@ function useWeapon(id) {
         whack(t, PAN_DMG, 1.3, 0.9, p.x, p.y);
         if (++hit >= 2) break;
       }
+      hit += holidaySwing(PAN_RANGE, PAN_ARC);   // 節日限定：年獸、南瓜也打得到（holiday.js）
       Sound.play(hit ? 'clang' : 'swish');
       if (hit) { makeNoise(8); G.shake = Math.max(G.shake, 0.12); }
       break;
@@ -2519,6 +2523,7 @@ function useWeapon(id) {
 function explode(x, y) {
   makeNoise(14); // 很吵：鳥腳女會聽到
   Sound.play('bang');
+  holidayBlast(x, y, BOMB_R);   // 節日限定：鞭炮炸到年獸算 5 下、南瓜炸碎（holiday.js）
   G.shake = Math.max(G.shake, clamp(0.6 - Math.hypot(x - G.p.x, y - G.p.y) * 0.06, 0.1, 0.6));
   const tx = Math.floor(x), ty = Math.floor(y);
   const room = inMap(tx, ty) ? roomGrid[ty][tx] || (doorGrid[ty][tx] && doorGrid[ty][tx].rooms[0]) : null;
@@ -2573,6 +2578,7 @@ function updateWeapons(dt) {
         Sound.play('tick', nearVol(Math.hypot(sh.x - p.x, sh.y - p.y)) * 0.5);
         break;
       }
+      if (holidayShot(sh)) { Sound.play('tick'); sh.dead = true; break; }   // 節日限定：年獸、南瓜
       for (const m of [...G.enemies, ...G.flowers]) {
         if (!hittable(m)) continue;
         const r = 0.4 + (m.kind === 'blob' ? 0.4 * (m.size || 1) : 0);
@@ -2861,6 +2867,7 @@ function openChest(f) {
   removeItem('key');
   G.chests[f.id] = true;
   syncTchests();   // 打開之後寶箱就不見了，明天早上再出現
+  if (holidayChest()) return;   // 愚人節：寶箱可能什麼都沒有（holiday.js）
   const b = Math.random() < 0.6 ? pick([STAR_TIER, ANGEL_TIER, SLIME_TIER, HEAL_TIER]) : Math.min(NORMAL_MAX, Math.max(8, rollTier(3, G.day) + 2));
   const items = [['bulb' + b, 1]];
   if (Math.random() < 0.35) items.push(['lamp_chand', 1]);
@@ -3557,6 +3564,7 @@ function getTarget() {
   if (fd < 1.15 && lookAngle(FRONT_DOOR.x + 0.5, FRONT_DOOR.y + 0.5) < 1.0) cands.push({ d: fd, id: 'front', label: isW4() ? '出口的自動門' : isW3() ? '打開連結處的門' : '打開前門', hold: 0, action: openFrontDoor });
   if (isW3()) addTargets3(cands);   // 火爐、寶箱、可以關的機車室門
   if (isW4()) addTargets4(cands);   // 自己蓋的牆和門、板材堆、地上的板子、可以搬的家具
+  addTargetsHoliday(cands);   // 節日限定：節日的 NPC、禮物盒、南瓜（holiday.js）
   if (isW2()) addTargetsFarm2(cands);   // 第二世界種水果：花園商人、溫室的土地、水井接水（farm2.js）
   cands.sort((a, b) => a.d - b.d);
   return cands[0] || null;
@@ -3982,6 +3990,7 @@ function update(dt) {
   G.candles = G.candles.filter(c => c.life > 0);
   updateFx(dt);
   G.shake = Math.max(0, G.shake - dt);
+  updateHoliday(dt);   // 節日限定：收集物、年獸、笑鵝、節日寵物（holiday.js）
   G.target = getTarget();
   updateHold(dt);
   Sound.setDrone(G.phase === 'night' ? 0.7 + musicIntensity() * 0.6 : 0);

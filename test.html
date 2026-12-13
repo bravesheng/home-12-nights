@@ -135,6 +135,8 @@
         <!-- 圖鑑：兩個大世界一樣（四種：怪物、燈泡、手電筒、牆壁；設計師第十一次紙條 33） -->
         <button id="btnDex" class="ghost">圖鑑</button>
         <button id="btnTransfer" class="ghost">存檔轉移</button>
+        <!-- 測試版才有：複製正式版的試玩網址（?try=1～6，game.js 的 startTry） -->
+        <button id="btnTryUrl" class="ghost hidden">🔗 複製試玩網址</button>
       </div>
       <p id="w2Badge" class="t1only w2badge hidden">🌸 第二世界：家的花園 已解鎖</p>
       <p id="w3Badge" class="t1only w2badge w3badge hidden">🚂 第三世界：末班列車 已解鎖</p>
@@ -145,6 +147,18 @@
       <p id="lvInfo" class="small lvinfo"></p>
       <p id="saveInfo" class="small"></p>
       <p id="buildInfo" class="small build"></p>
+    </div>
+  </div>
+
+  <!-- 測試版：複製試玩網址（在正式版打開就能直接玩那一關，不存檔） -->
+  <div id="tryUrl" class="screen hidden">
+    <div class="panel small-panel">
+      <h2>🔗 複製試玩網址</h2>
+      <p class="small">選一關，會複製一個「正式版」的網址。把它傳給想先玩的人：打開就能直接玩那一關（還沒解鎖也可以），那一局不會存檔，也不會改到他原本的存檔和進度。</p>
+      <div id="tryUrlBtns" class="btns col"></div>
+      <input id="tryUrlOut" type="text" readonly style="width:100%;margin-top:10px">
+      <p id="tryUrlMsg" class="small"></p>
+      <div class="btns"><button id="btnTryUrlBack" class="ghost">返回</button></div>
     </div>
   </div>
 
@@ -425,6 +439,7 @@
   <script src="js/world5.js?v=47"></script>
   <script src="js/pets5.js?v=47"></script>
   <script src="js/world6.js?v=47"></script>
+  <script src="js/holiday.js?v=47"></script>
   <script src="js/vendor/peerjs.min.js?v=47"></script>
   <script src="js/net.js?v=47"></script>
   <script src="js/netmon.js?v=47"></script>

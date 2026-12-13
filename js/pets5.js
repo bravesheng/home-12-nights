@@ -43,6 +43,7 @@ const PETS5 = [
 const PET5 = Object.fromEntries(PETS5.map(a => [a.k, a]));
 const PET_MAX = 3, PET_WILD_MAX = 14, PET_PUSH = 0.04, PET_SECS = 12;   // 最多裝備幾隻、草原上最多幾隻、點一下推多少、對決幾秒
 const PET_BAG_BONUS = 4, PET_TP_CD = 60;
+const petMax5 = () => PET_MAX + (typeof holidaySlot5 === 'function' ? holidaySlot5() : 0);   // 聖誕節的限定獎勵「寵物收養 +1」（holiday.js）
 const petWorld5 = () => typeof curWorld !== 'undefined' && curWorld === 5;   // 只有第五關（第六關的 isW5() 也是 true，不能用）
 const petTier5 = k => PET_TIERS[PET5[k].t];
 const petTag5 = t => `<span class="p5tag t${t}">${PET_TIERS[t].name}</span>`;
@@ -58,7 +59,7 @@ function pets5() { return G.pets || (G.pets = newPets5()); }
 function loadPets5(s) {
   const P = newPets5();
   if (s && typeof s === 'object') {
-    for (const k of s.eq || []) if (PET5[k] && P.eq.length < PET_MAX) P.eq.push(k);
+    for (const k of s.eq || []) if (PET5[k] && P.eq.length < petMax5()) P.eq.push(k);
     P.tpT = clamp(+s.tp || 0, 0, PET_TP_CD);
   }
   G.pets = P;
@@ -417,14 +418,14 @@ function openCatch5(k) {
   let swap = false;
   openModal('🐾 對決贏了！', () => {
     if (!P.pending) return '';
-    const full = P.eq.length >= PET_MAX, fits = bagFits('pet_' + k);
+    const full = P.eq.length >= petMax5(), fits = bagFits('pet_' + k);
     if (swap) return `<p class="hint">要換掉哪一隻？（換下來的收進背包，背包放不下就賣掉）</p><div class="p5list">` +
       P.eq.map((e, i) => `<div class="p5row t${PET5[e].t}">${petIcon5(e, '1.6em')}<div class="p5tx"><b>${PET5[e].name}</b>${petTag5(PET5[e].t)}<small>${PET5[e].pow}</small></div><button data-act="swap:${i}">換掉牠</button></div>`).join('') +
       `</div><div class="btns"><button class="ghost" data-act="back">返回</button></div>`;
     return petCard5(k) + `<div class="btns p5btns">` +
       (full ? `<button data-act="swapsel">跟換</button>` : `<button data-act="equip">裝備</button>`) +
       `<button data-act="sell">賣出 🪙${petPrice5(k)}</button><button data-act="keep" ${fits ? '' : 'disabled'}>收</button></div>` +
-      `<p class="hint">${full ? `已經裝備 ${PET_MAX} 隻了：「跟換」選一隻換掉。` : `裝備的寵物會跟在你旁邊（${P.eq.length}/${PET_MAX}），裝備著才有能力。`}「收」是不裝備也不賣，放進背包${fits ? '' : '（背包滿了）'}。</p>`;
+      `<p class="hint">${full ? `已經裝備 ${petMax5()} 隻了：「跟換」選一隻換掉。` : `裝備的寵物會跟在你旁邊（${P.eq.length}/${petMax5()}），裝備著才有能力。`}「收」是不裝備也不賣，放進背包${fits ? '' : '（背包滿了）'}。</p>`;
   }, act => {
     const [a, i] = act.split(':');
     if (a === 'swapsel') { swap = true; return; }
@@ -447,7 +448,7 @@ function resolvePending5() {
 }
 function equipPet5(k) {
   const P = pets5();
-  if (P.eq.length >= PET_MAX) return false;
+  if (P.eq.length >= petMax5()) return false;
   P.eq.push(k); Sound.play('install');
   toast(`🐾 ${PET5[k].name}跟著你了！${PET5[k].pow}`, 'good');
   return true;
@@ -483,7 +484,7 @@ function mergePet5(k) {
   if (bag) { removeItem('pet_' + k, bag); need -= bag; }
   while (need > 0) { const i = P.eq.lastIndexOf(k); P.eq.splice(i, 1); P.fol.splice(i, 1); need--; }
   const up = A.up;
-  if (P.eq.length < PET_MAX) P.eq.push(up); else addItem('pet_' + up, 1);
+  if (P.eq.length < petMax5()) P.eq.push(up); else addItem('pet_' + up, 1);
   invDirty = true;
   Sound.play('cardLegend');
   toast(`✨ 3 隻${A.name}合成了 1 隻${PET_TIERS[PET5[up].t].name}的${PET5[up].name}！`, 'good');
@@ -514,16 +515,16 @@ function openPets5() {
   const P = pets5();
   let swap = null;   // 背包裡要裝備、但已經滿 3 隻：選一隻換掉
   openModal('🐾 寵物', () => {
-    if (swap) return `<p class="hint">已經裝備 ${PET_MAX} 隻了。${PET5[swap].name}要換掉哪一隻？</p><div class="p5list">` +
+    if (swap) return `<p class="hint">已經裝備 ${petMax5()} 隻了。${PET5[swap].name}要換掉哪一隻？</p><div class="p5list">` +
       P.eq.map((e, i) => `<div class="p5row t${PET5[e].t}">${petIcon5(e, '1.6em')}<div class="p5tx"><b>${PET5[e].name}</b>${petTag5(PET5[e].t)}<small>${PET5[e].pow}</small></div><button data-act="swap:${i}">換掉牠</button></div>`).join('') +
       `</div><div class="btns"><button class="ghost" data-act="back">返回</button></div>`;
     const eq = P.eq.map((k, i) => `<div class="p5row t${PET5[k].t}">${petIcon5(k, '1.6em')}<div class="p5tx"><b>${PET5[k].name}</b>${petTag5(PET5[k].t)}<small>${PET5[k].pow}${PET5[k].tbd ? '（暫定）' : ''}</small></div>` +
       `<button data-act="off:${i}" ${bagFits('pet_' + k) ? '' : 'disabled'}>收</button><button data-act="selle:${i}">賣出 🪙${petPrice5(k)}</button></div>`).join('') || '<p class="hint">還沒有裝備寵物。白天在草原上找動物，看著牠按 E「對決」。</p>';
     const bag = PETS5.filter(a => G.inv['pet_' + a.k] > 0).map(a => `<div class="p5row t${a.t}">${petIcon5(a.k, '1.6em')}<div class="p5tx"><b>${a.name} ×${G.inv['pet_' + a.k]}</b>${petTag5(a.t)}<small>${a.pow}${a.tbd ? '（暫定）' : ''}</small></div>` +
-      `<button data-act="on:${a.k}">${P.eq.length >= PET_MAX ? '跟換' : '裝備'}</button><button data-act="sellb:${a.k}">賣出 🪙${petPrice5(a.k)}</button></div>`).join('') || '<p class="hint">背包裡沒有寵物。</p>';
+      `<button data-act="on:${a.k}">${P.eq.length >= petMax5() ? '跟換' : '裝備'}</button><button data-act="sellb:${a.k}">賣出 🪙${petPrice5(a.k)}</button></div>`).join('') || '<p class="hint">背包裡沒有寵物。</p>';
     const merge = PETS5.filter(a => a.up && petCount5(a.k) >= 3).map(a => `<div class="p5row t${PET5[a.up].t}">${petIcon5(a.k, '1.3em')}<span class="p5x">×3 →</span>${petIcon5(a.up, '1.6em')}<div class="p5tx"><b>${PET5[a.up].name}</b>${petTag5(PET5[a.up].t)}<small>3 隻${a.name}（你有 ${petCount5(a.k)} 隻）合成 1 隻</small></div><button data-act="merge:${a.k}">合成</button></div>`).join('');
     const tp = hasPet5('crane') ? `<div class="btns"><button data-act="tp" ${P.tpT > 0 ? 'disabled' : ''}>🦌 傳送回神秘商人${P.tpT > 0 ? `（${Math.ceil(P.tpT)} 秒）` : ''}</button></div>` : '';
-    return `<h4 class="p5h">裝備中（${P.eq.length}/${PET_MAX}）：跟在你旁邊，裝備著才有能力</h4><div class="p5list">${eq}</div>${tp}` +
+    return `<h4 class="p5h">裝備中（${P.eq.length}/${petMax5()}）：跟在你旁邊，裝備著才有能力</h4><div class="p5list">${eq}</div>${tp}` +
       `<h4 class="p5h">背包裡的寵物</h4><div class="p5list">${bag}</div>` +
       `<h4 class="p5h">合成：3 隻一樣的變成 1 隻更高一級的</h4>${merge ? `<div class="p5list">${merge}</div>` : '<p class="hint">還沒有 3 隻一樣的（裝備的和背包裡的一起算）。越高級越難湊。</p>'}` +
       `<p class="hint">等級：${[1, 2, 3, 4, 5, 6].map(petTag5).join(' ')}</p>`;
@@ -533,7 +534,7 @@ function openPets5() {
     else if (a === 'off') unequipPet5(+v);
     else if (a === 'selle') { const k = P.eq[+v]; if (k) { P.eq.splice(+v, 1); P.fol.splice(+v, 1); sellPet5(k); } }
     else if (a === 'sellb') { if (G.inv['pet_' + v] > 0) { removeItem('pet_' + v, 1); sellPet5(v); } }
-    else if (a === 'on') { if (!(G.inv['pet_' + v] > 0)) return; if (P.eq.length >= PET_MAX) swap = v; else { removeItem('pet_' + v, 1); equipPet5(v); } }
+    else if (a === 'on') { if (!(G.inv['pet_' + v] > 0)) return; if (P.eq.length >= petMax5()) swap = v; else { removeItem('pet_' + v, 1); equipPet5(v); } }
     else if (a === 'swap') { if (swap && G.inv['pet_' + swap] > 0) { removeItem('pet_' + swap, 1); swapPet5(+v, swap); } swap = null; }
     else if (a === 'merge') mergePet5(v);
     else if (a === 'tp') { closeModal(); petTeleport5(); }
@@ -562,7 +563,7 @@ function syncPetHud5() {
   const P = pets5(), key = P.eq.join() + '|' + hasPet5('crane') + '|' + Math.ceil(P.tpT);
   if (petHud5.dataset.k === key) return;
   petHud5.dataset.k = key;
-  petHud5.querySelector('.p5open').innerHTML = `🐾<small>${P.eq.length}/${PET_MAX}</small>` + P.eq.map(k => `<i class="t${PET5[k].t}">${PET5[k].icon}</i>`).join('');
+  petHud5.querySelector('.p5open').innerHTML = `🐾<small>${P.eq.length}/${petMax5()}</small>` + P.eq.map(k => `<i class="t${PET5[k].t}">${PET5[k].icon}</i>`).join('');
   const tp = petHud5.querySelector('.p5tp');
   tp.classList.toggle('hidden', !hasPet5('crane'));
   tp.classList.toggle('cd', P.tpT > 0);

@@ -476,6 +476,7 @@ function openChest3(c) {
   c.open = true;
   if (isW6()) net4('ch6', { x: c.x, y: c.y, open: 1, out: c.out ? 1 : 0 });   // 第六關跟朋友一起玩：朋友那邊這個寶箱也開了
   rebuildChestGrid();   // 打開之後寶箱就不見了（設計師第六次紙條），明天到下一站又有新的
+  if (holidayChest()) return;   // 愚人節：寶箱可能什麼都沒有（holiday.js）
   const items = isW6() ? chestLoot6(c.lv) : chestLoot(c.lv), coins = [0, randi(1, 3), randi(2, 5), randi(5, 9), randi(10, 16), randi(22, 34)][c.lv];   // 第六關的寶箱只有設計師訂的東西（world6.js）；第 5 級是鑽石寶箱
   const got = gainAll(items);
   addCoins(coins);

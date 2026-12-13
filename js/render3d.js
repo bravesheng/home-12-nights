@@ -20410,6 +20410,7 @@ function render(dt) {
   syncExtras(t);
   syncFarm2(t);   // 第二世界種水果：土地、長大的樣子、花園商人（最後面那一段）
   syncPets5(t, Math.min(dt, 0.1));   // 第五關的寵物：草原上的動物、跟著你的寵物、賣場大樓（最後面那一段）
+  syncHoliday(t, Math.min(dt, 0.1));   // 節日限定：擺設、收集物、NPC、年獸、節日寵物、朋友的外觀（最後面那一段）
   syncFriends(t, dt, dark);   // 跟朋友一起玩：朋友的人物（要在光照貼圖前面：手電筒照到的地方）
   syncFireballs(t);
   syncProjectiles(t);
@@ -21141,3 +21142,30 @@ function syncMall5(t) {
   wall5.material.opacity = a * (0.5 + 0.15 * Math.sin(t * 4));
 }
 window.pets5Info = () => ({ n: petMap5.size, kinds: [...petMap5.values()].map(o => o.k), builders: Object.keys(PET5_BUILD), mall: !!(mall5 && mall5.parent), mallY: mall5 ? mall5.position.z : null, haze: mall5 ? mall5.material.uniforms.uHaze.value : null, wall: wall5 ? wall5.material.opacity : 0, rings: [...petMap5.values()].map(o => o.k + ':' + o.ring.material.color.getHexString()) });
+
+// ====================================================================
+// 節日限定（設計師第十一次紙條 36）。邏輯在 holiday.js，這裡每一幀照 holidayView() 畫：
+//   v = null（沒有節日、也沒有用節日的寵物和特效）或
+//   { id, world, key（變了就要重蓋擺設）, props: [{ k, x, y, a, s, z?, npc?, stage?, c?, door? }]（不會動的擺設和 NPC）,
+//     items: [{ id, k, x, y, c?, a?, s? }]（收集物：撿走就從清單消失）, ents: [{ id, k, x, y, face, moving, ... }]（年獸 nian、笑鵝 goose、自己的節日寵物 pet_*）,
+//     trail: [{ id, x, y, a, k, side, born }]（自己的愛心／雪花腳印）, particles: 'snow'｜'petal'｜null, fireworks, moon（月亮放大幾倍）, bigHead, giant, me: { wear, fx, pet } }
+// 分兩段：「（一）場景」畫擺設、收集物、粒子、煙火、月亮、巨大的機器、腳印；「（二）角色」畫活的 NPC、年獸、笑鵝、節日寵物、朋友身上的外觀和特效。
+// 自動試玩看 window.holiday3dInfo()。
+// ====================================================================
+const hol3d = { scene: {}, actors: {} };   // 兩段各自的狀態（給 holiday3dInfo 看）
+function syncHoliday(t, dt) {
+  const v = typeof holidayView === 'function' ? holidayView() : null;
+  syncHolidayScene(v, t, dt);
+  syncHolidayActors(v, t, dt);
+}
+window.holiday3dInfo = () => ({ scene: holidaySceneInfo(), actors: holidayActorsInfo() });
+
+// ===== 節日限定（一）場景 開始 =====
+function syncHolidayScene(v, t, dt) { }
+function holidaySceneInfo() { return {}; }
+// ===== 節日限定（一）場景 結束 =====
+
+// ===== 節日限定（二）角色 開始 =====
+function syncHolidayActors(v, t, dt) { }
+function holidayActorsInfo() { return {}; }
+// ===== 節日限定（二）角色 結束 =====
