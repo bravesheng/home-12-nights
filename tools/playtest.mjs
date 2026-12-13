@@ -3435,6 +3435,7 @@ await scenario('net', '跟朋友一起玩（?nettest：同一個瀏覽器開兩�
   await page.evaluate(() => { delete G.inv.pan; G.coins = 0; Object.assign(G.p, { x: W4AX + 0.5, y: W4H - 14, face: -Math.PI / 2 }); });   // 離早晨禮物遠一點
   await guest.evaluate(() => { Object.assign(G.p, { x: W4AX + 0.5, y: W4H - 15.1, face: Math.PI / 2, pitch: 0, hp: 100 }); G.coins = 12; G.inv.pan = 1; G.selId = 'pan'; });
   await guest.waitForFunction(() => Net.friends().some(f => f.ingame && Math.hypot(f.x - G.p.x, f.y - G.p.y) < 1.5), null, { timeout: 5000 }).catch(() => {});
+  await guest.waitForFunction(() => { const t = getTarget(); return t && t.label.startsWith('送平底鍋給'); }, null, { timeout: 5000 }).catch(() => {});   // 朋友的位置、是不是在玩要等下一次對時
   const gt = await guest.evaluate(() => { const t = getTarget(); return t ? t.label : ''; });
   check(gt.startsWith('送平底鍋給'), `看著朋友時 E 要是「送平底鍋給…」（${gt}）`);
   await guest.evaluate(() => { const f = Net.friends()[0]; giveFriend(f, 'pan'); giveFriend(f, 'coin'); });
@@ -3521,6 +3522,7 @@ await scenario('net', '跟朋友一起玩（?nettest：同一個瀏覽器開兩�
     who: document.getElementById('pauseWho').classList.contains('hidden') ? '' : document.getElementById('pauseWho').textContent }));
   await page.evaluate(() => pauseGame());
   await guest.waitForFunction(() => mode === 'pause', null, { timeout: 5000 }).catch(() => {});
+  await sleep(700);   // 客人暫停後還會收到房主最後一次對時（時間跳到房主停住的那一刻），等它到了再記
   const pz1 = await pzState(guest), pz1h = await pzState(page);
   check(pz1.mode === 'pause' && pz1.shown && pz1.who.includes(`${hostName}暫停了`), `房主暫停時客人也要進暫停畫面、寫著是誰暫停的（${JSON.stringify(pz1)}）`);
   check(pz1h.who.includes('你暫停了'), `房主自己的暫停畫面要寫「你暫停了」（${JSON.stringify(pz1h)}）`);
