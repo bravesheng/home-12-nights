@@ -3115,7 +3115,7 @@ function updateTime(dt) {
       // 第四世界的提示在 world4.js 的 updateDay4
     } else if (G.day === 1) {
       if (G.t > 3 && !ev.tip1) { ev.tip1 = 1; toast('👉 走到櫃子、箱子旁邊按住 E 搜索，找燈泡！'); }
-      if (G.t > 18 && !ev.tip2) { ev.tip2 = 1; toast('👉 選中燈泡，看著圓形的天花板燈座按 E 安裝；手上沒拿燈泡時按 E 就是拿起來。'); }
+      if (G.t > 18 && !ev.tip2) { ev.tip2 = 1; toast(`👉 選中燈泡，看著${isW2() ? '路燈' : '圓形的天花板燈座'}按 E 安裝；手上沒拿燈泡時按 E 就是拿起來。`); }
       if (G.t > 27 && !ev.tipPan && !G.inv.pan) { ev.tipPan = 1; toast('🍳 廚房的抽屜裡好像有一個平底鍋，可以拿來打怪物！'); }
       if (G.t > 36 && !ev.tip3) { ev.tip3 = 1; toast('👉 檯燈可以按 Q 放在地上，再裝上燈泡。燈泡等級越高照越遠。'); }
       if (G.t > 55 && !ev.tip4) { ev.tip4 = 1; toast('🪙 搜索會找到硬幣：地下室的神秘商人會賣東西，車庫有扭蛋機，儲藏室有工作台。'); }
@@ -3346,7 +3346,7 @@ function nearestFixture() {
   }
   return best;
 }
-function fixtureName(o) { return LAMP_TYPES[o.type].name; }
+function fixtureName(o) { return o.type === 'socket' && isW2() ? (o.id === 's_bedroom' ? '溫室吊燈' : '路燈') : LAMP_TYPES[o.type].name; }   // 第二世界的燈座是路燈（溫室裡是吊燈）
 
 // ====================================================================
 // 跟朋友一起玩：看著身邊的朋友按 E 送東西（點一下送選著的東西 1 個、按住給 5 枚硬幣）；朋友倒下了按住 E 把他扶起來
@@ -3636,7 +3636,7 @@ function useSelected() {
     case 'bulb': {
       if (isW4()) { useBulb4(it.tier); break; }   // 燈泡全變檯燈：選燈泡按 Q 就在前面放一盞檯燈
       const fx = nearestFixture();
-      if (!fx) { toast('靠近天花板燈座或燈具才能安裝燈泡。'); return; }
+      if (!fx) { toast(isW2() ? '靠近路燈或燈具才能安裝燈泡。' : '靠近天花板燈座或燈具才能安裝燈泡。'); return; }
       installBulb(fx, it.tier);
       break;
     }
@@ -4104,7 +4104,7 @@ function updateCutscene(dt) {
       newGame(c.carry.diff, 2, c.carry);
       mode = 'cutscene';
       $('hud').classList.add('hidden');
-      cutCaption('第二世界：家的花園', '用樹當牆、有天花板、地上開滿花的怪花園');
+      cutCaption('第二世界：家的花園', '樹籬圍起來、沒有天花板、地上開滿花的怪花園');
     }
     white = 1 - clamp((t - CUT_SWITCH) / 1.6, 0, 1);
     c.cam = { x: G.p.x, y: G.p.y, h: 0, face: G.p.face, pitch: G.p.pitch };
@@ -4836,7 +4836,7 @@ $('btnNew').onclick = () => {
   // 先選世界（第二世界要打贏第一世界才會解鎖），再選難度
   const open = w2Unlocked(), b2 = document.querySelector('#worldPick .worldbtn.w2');
   b2.disabled = !open;
-  b2.querySelector('small').textContent = open ? '用樹當牆、有天花板、地上開滿花的怪花園。新怪物、新技能「跳」！' : '🔒 打贏第一世界的 12 夜就會解鎖';
+  b2.querySelector('small').textContent = open ? '樹籬圍起來、沒有天花板的怪花園：路燈、溫室、噴水池和池塘。新怪物、新技能「跳」！' : '🔒 打贏第一世界的 12 夜就會解鎖';
   const open3 = w3Unlocked(), b3 = document.querySelector('#worldPick .worldbtn.w3');
   b3.disabled = !open3;
   b3.querySelector('small').textContent = open3 ? '白天下車找物資和寶箱，晚上顧火爐讓列車一直開。紅月、寒寂之境、大白燈、4 隻新怪物！' : '🔒 打贏第二世界的 12 夜就會解鎖';

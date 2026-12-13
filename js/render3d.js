@@ -520,7 +520,7 @@ function makeTextures() {
 }
 
 // 第二世界：樹牆、藍天白雲天花板（萬物甦醒時雲會睜開眼睛）、草葉、牆上的眼睛、門外的光
-let treeWallTex, skyTex, skyEyeTex, bladeTex, wallEyeTex, doorGlowTex, clothTex, grassFaceTex, girlFaceTex, sunPetalTex, flowerEyeTex, capTex;
+let treeWallTex, hedgeTex, skyTex, skyEyeTex, bladeTex, wallEyeTex, doorGlowTex, clothTex, grassFaceTex, girlFaceTex, sunPetalTex, flowerEyeTex, capTex;
 let grassStrandTex, snailSkinTex, gillTex, stemTex, sunDiscTex, pleatTex, bigEyeTex;
 function makeGardenTextures() {
   // 小眼球（球面貼圖：正面 u = 0.25 是瞳孔）
@@ -629,6 +629,18 @@ function makeGardenTextures() {
     const cols = ['#ffb3d6', '#ffffff', '#fff3a8'];
     for (let i = 0; i < 10; i++) { c.fillStyle = cols[(rnd() * 3) | 0]; c.beginPath(); c.arc(rnd() * w, rnd() * h * 0.9, 1.6, 0, 7); c.fill(); }
   });
+  // 第二世界的樹籬：密密的小葉子（寫實的黃楊／女貞綠籬），底下比較暗、上面有一點新芽的亮綠
+  hedgeTex = canvasTex(128, 128, (c, w, h) => {
+    c.fillStyle = '#26401f'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1400; i++) {
+      const y = rnd() * h, top = 1 - y / h;
+      const g = 70 + rnd() * 60 + top * 30 | 0;
+      c.fillStyle = `rgb(${g * 0.42 | 0},${g},${g * 0.36 | 0})`;
+      c.beginPath(); c.ellipse(rnd() * w, y, 1.6 + rnd() * 2.2, 1 + rnd() * 1.3, rnd() * 3.14, 0, 7); c.fill();
+    }
+    for (let i = 0; i < 260; i++) { c.fillStyle = 'rgba(10,22,8,.45)'; c.beginPath(); c.arc(rnd() * w, rnd() * h, 1 + rnd() * 2.5, 0, 7); c.fill(); }
+    for (let i = 0; i < 90; i++) { c.fillStyle = 'rgba(170,210,110,.55)'; c.beginPath(); c.arc(rnd() * w, rnd() * h * 0.5, 0.8 + rnd(), 0, 7); c.fill(); }
+  });
   const drawSky = (c, w, h, eyes) => {
     const g = c.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#9fcfff'); g.addColorStop(1, '#c6e2ff');
     c.fillStyle = eyes === 'glow' ? '#000' : g; c.fillRect(0, 0, w, h);
@@ -728,17 +740,19 @@ function updateLightmap(dark) {
   const cold = isW3() && G.cold;   // 寒寂之境：偏白偏藍
   const cold4 = isW4() && G.cold;   // 第四世界：日光燈偏白偏冷，寒寂之境更藍
   const w5 = isW5(), tg = isW2() ? 0.95 : cold ? 1.0 : isW3() ? 0.9 : cold4 ? 1.02 : w5 ? 0.98 : isW4() ? 0.99 : 0.97, tb = isW2() ? 1.02 : cold ? 1.08 : isW3() ? 0.74 : cold4 ? 1.12 : w5 ? 0.98 : isW4() ? 1.0 : 0.92; // 第二世界的白天帶一點粉紫色，第三世界偏褐色（像老照片）
-  const blood = !!(G.ev && G.ev.blood && G.phase === 'night'), moon = (1 - day) * 0.05;   // 車頂晚上有一點月光（紅月偏紅）
+  const blood = !!(G.ev && G.ev.blood && G.phase === 'night'), moon = (1 - day) * 0.05, w2 = isW2();   // 車頂晚上有一點月光（紅月偏紅）
   for (let i = 0, n = LMW * LMH; i < n; i++) {
     const r = texRoom[i];
     const a = r ? amb * (1 - (r.dayDark || 0)) : texDoor[i] ? amb * 0.9 : 0;
     lmAcc[i * 3] = a; lmAcc[i * 3 + 1] = a * tg; lmAcc[i * 3 + 2] = a * tb;
     if (r && r.roof) { lmAcc[i * 3] += moon * (blood ? 1 : 0.5); lmAcc[i * 3 + 1] += moon * (blood ? 0.3 : 0.62); lmAcc[i * 3 + 2] += moon * (blood ? 0.25 : 1); }
+    else if (w2 && (r || texDoor[i])) { const m = moon * 0.8 * (1 - (r && r.dayDark || 0)); lmAcc[i * 3] += m * (blood ? 1 : 0.45); lmAcc[i * 3 + 1] += m * (blood ? 0.22 : 0.55); lmAcc[i * 3 + 2] += m * (blood ? 0.2 : 1); }   // 第二世界沒有屋頂：整個花園都有月光
   }
   const w4 = isW4();   // 第四世界的光被自己蓋的牆擋住（addLight4）
   for (const L of G.lights) {
     const c = L.color || (L.candle ? [255, 160, 70] : bulbRGB(L.tier));
     const col = [toLin(c[0]), toLin(c[1]), toLin(c[2])];
+    if (w2 && blood) { col[1] *= 0.55; col[2] *= 0.5; }   // 第二世界萬物甦醒的晚上：花園的燈光偏紅
     const k = L.f * (L.candle ? 0.9 : 0.85 + L.tier * 0.04);
     if (w4) addLight4(L, col, k); else addLight(L.x, L.y, L.r, L.room, col, k);
   }
@@ -811,7 +825,7 @@ function setWorld() {
     });
   }
   windows.length = 0; decoFlowers.length = 0;
-  frontDoorPanel = null; doorGlow = null; wallEyes = null; flowerEyes = null; ceilMat = null;
+  frontDoorPanel = null; doorGlow = null; wallEyes = null; flowerEyes = null; ceilMat = null; sky2 = null;
   if (backdrop) { disposeGroup(backdrop.g); backdrop = null; }
   doorPanels.clear(); panes3 = []; walnutMat = stationMat = ironMat = wallMat3 = null; stopEyes = null; curtains = []; locoSmoke = null;
   for (const [c, r] of chestMap) { disposeGroup(r.g); chestMap.delete(c); }
@@ -836,14 +850,10 @@ function buildHouse() {
   for (const r of ROOMS) addFloor(r.x, r.y, r.w, r.h, r.floor, r.roof ? ROOF_H : 0);   // 車頂的地板比較高
   for (const d of DOORS) addFloor(d.x, d.y, 1, 1, d.rooms[0] ? d.rooms[0].floor : 'wood');
 
-  // 天花板：第二世界是藍天白雲（萬物甦醒時雲會睜開眼睛發光）
+  // 天花板：第二世界沒有天花板（設計師第十一次紙條：是花園），是跟戶外關卡一樣的天空（buildSky2）
   let cm;
-  if (w2) {
-    const sky = skyTex.clone(); sky.needsUpdate = true; sky.repeat.set(MAP_W / 6, MAP_H / 6);
-    const glow = skyEyeTex.clone(); glow.needsUpdate = true; glow.repeat.set(MAP_W / 6, MAP_H / 6);
-    cm = ceilMat = patchLM(new THREE.MeshLambertMaterial({ map: sky, emissiveMap: glow, emissive: 0x000000 }));
-    cm.userData.own = true;
-  } else if (w3) {
+  if (w2) buildSky2();
+  else if (w3) {
     // 第三世界：象牙白、一格一格線板的天花板（泛黃、有水漬）
     const ct = ceil3Tex.clone(); ct.needsUpdate = true;
     cm = patchLM(new THREE.MeshLambertMaterial({ map: ct })); cm.userData.own = true;
@@ -857,11 +867,11 @@ function buildHouse() {
       const m = new THREE.Mesh(g, cm); m.userData.ownGeo = true; m.rotation.x = Math.PI / 2; m.position.set(r.x + r.w / 2, CEIL_W3, r.y + r.h / 2); houseGroup.add(m);
       if (r.station) { const tp = new THREE.Mesh(g, top); tp.rotation.x = -Math.PI / 2; tp.position.set(r.x + r.w / 2, CEIL_W3 + 0.03, r.y + r.h / 2); houseGroup.add(tp); }
     }
-  } else {
+  } else if (!w2) {
     const ceil = new THREE.Mesh(new THREE.PlaneGeometry(MAP_W, MAP_H), cm);
-    ceil.userData.ownGeo = true;
+    ceil.userData.ownGeo = true; ceil.name = 'ceil';
     ceil.rotation.x = Math.PI / 2;
-    ceil.position.set(MAP_W / 2, ceilH(), MAP_H / 2);   // 第二世界的藍天比較高
+    ceil.position.set(MAP_W / 2, ceilH(), MAP_H / 2);
     houseGroup.add(ceil);
   }
 
@@ -876,11 +886,12 @@ function buildHouse() {
     }
     if (near) list.push([x, y]);
   }
-  const wallMat = patchLM(new THREE.MeshLambertMaterial({ map: w2 ? treeWallTex : wallTex }));
+  const wallMat = patchLM(new THREE.MeshLambertMaterial({ map: w2 ? hedgeTex : wallTex }));
   wallMat.userData.own = true;
   if (w3) { buildTrainWalls(list); buildPosters3(); }   // 第三世界：車廂的壁板、車站的磚牆、車身、真的窗戶、牆上的海報
+  else if (w2) buildGardenWalls(list, wallMat);   // 第二世界：外圍高樹籬加鐵欄杆、隔間矮樹籬、溫室的玻璃牆
   else {
-    const H = ceilH();   // 第二世界的樹牆跟著天花板一起變高
+    const H = ceilH();
     const walls = new THREE.InstancedMesh(new THREE.BoxGeometry(1, H, 1), wallMat, list.length);
     walls.userData.ownGeo = true;
     const mtx = new THREE.Matrix4();
@@ -895,7 +906,8 @@ function buildHouse() {
   const archFlowers = [];
   for (const d of DOORS) {
     const g = new THREE.Group(); g.position.set(d.x, 0, d.y); houseGroup.add(g);
-    box(g, 0, 1, 2.15, ceilH(), 0, 1, w3 ? wallMat3(d.x, d.y) : wallMat);
+    if (!w2) box(g, 0, 1, 2.15, ceilH(), 0, 1, w3 ? wallMat3(d.x, d.y) : wallMat);
+    else if (d.front) box(g, 0, 1, 2.15, GARDEN_W2.hedgeOut, 0, 1, wallMat);   // 第二世界沒有天花板：只有大門上面接著外圍的高樹籬
     // 門上下是牆 → 通道東西向，門框在南北兩側；否則在東西兩側
     const eastWest = !!(tiles[d.y - 1] && tiles[d.y - 1][d.x] === 0);
     if (w3 && !d.front) addDoorPanel(d, g, eastWest);
@@ -968,6 +980,9 @@ function buildGardenDeco(wallList) {
     for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) {
       const f = furnGrid[y][x];
       if (f) continue;
+      const P = GARDEN_W2.pond;
+      if (x >= P.x && x < P.x + P.w && y >= P.y && y < P.y + P.h) continue;   // 池塘
+      if (FURN.some(o => o.type === 'plots' && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h)) continue;   // 菜圃
       const bed = FURN.some(o => o.solid === false && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h);
       if (r() < pg) grass.push([x + 0.15 + r() * 0.7, y + 0.15 + r() * 0.7, 0.6 + r() * 0.6, r() * Math.PI]);
       for (let k = 0, n = bed ? 3 : 1; k < n; k++) {
@@ -1015,16 +1030,169 @@ function buildGardenDeco(wallList) {
   wallEyes.material.userData.own = true; wallEyes.userData.ownGeo = true;
   wallEyes.visible = false;
   houseGroup.add(wallEyes);
+  buildPond2();
 }
-// 萬物甦醒的夜晚：天花板的雲睜開眼睛、牆上和花上冒出眼睛
+// ====================================================================
+// 第二世界「不是房子，是花園」（設計師第十一次紙條 6～7）：沒有天花板，天空跟戶外關卡一樣（makeSky5 的天空球）、晚上有月亮；
+// 外圍是高樹籬加鐵欄杆、隔間是矮樹籬；臥室變成玻璃溫室（裡面 6 塊菜圃）；噴水池南邊有池塘。位置都在 data.js 的 GARDEN_W2
+// 「萬物甦醒會變紅」（設計師還沒回覆確切意思）：萬物甦醒的晚上（G.ev.blood），天空、月亮和花園的燈光都偏紅
+// ====================================================================
+let sky2 = null, moon2Tex = null;
+const cSky2 = {
+  top: new THREE.Color('#7fb0e6'), hor: new THREE.Color('#e6ddef'), duskT: new THREE.Color('#5d5f9e'), duskH: new THREE.Color('#f0ae86'),
+  nightT: new THREE.Color('#03051a'), nightH: new THREE.Color('#10132e'), redT: new THREE.Color('#1e0204'), redH: new THREE.Color('#3e070b'),
+};
+const awake2 = () => !!(G && G.ev && G.ev.blood && G.phase === 'night' && mode !== 'title');
+function sky2Colors(k, top, hor) {
+  top.copy(cSky2.top); hor.copy(cSky2.hor);
+  const dusk = G.phase === 'day' ? clamp((G.t - (DAY_LEN - DUSK * 2)) / (DUSK * 2), 0, 1) * (1 - k) : 0;
+  if (dusk > 0) { top.lerp(cSky2.duskT, dusk * 0.7); hor.lerp(cSky2.duskH, dusk * 0.7); }
+  const red = awake2();
+  top.lerp(red ? cSky2.redT : cSky2.nightT, k); hor.lerp(red ? cSky2.redH : cSky2.nightH, k);
+}
+// 一次放很多個一樣的零件（items：[x, y, z, 寬, 高, 深, 繞 y 轉幾度]）
+function instParts(geom, mat, items) {
+  if (!items.length) return null;
+  const im = new THREE.InstancedMesh(geom, mat, items.length), sc = new THREE.Vector3();
+  items.forEach((b, i) => { _q.setFromAxisAngle(UP, b[6] || 0); _m4.compose(_v.set(b[0], b[1], b[2]), _q, sc.set(b[3], b[4], b[5])); im.setMatrixAt(i, _m4); });
+  im.computeBoundingSphere();
+  houseGroup.add(im);
+  return im;
+}
+function buildSky2() {
+  if (!moon2Tex) moon2Tex = canvasTex(128, 128, (c) => {
+    const rr = seeded(919);
+    const g = c.createRadialGradient(56, 56, 4, 64, 64, 60); g.addColorStop(0, '#fffef6'); g.addColorStop(1, '#e4dcc4');
+    c.fillStyle = g; c.beginPath(); c.arc(64, 64, 58, 0, 7); c.fill();
+    for (let i = 0; i < 16; i++) { const a = rr() * 7, d = rr() * 44; c.fillStyle = `rgba(140,128,108,${(0.12 + rr() * 0.2).toFixed(2)})`; c.beginPath(); c.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 3 + rr() * 9, 0, 7); c.fill(); }
+  });
+  const sky = makeSky5(); houseGroup.add(sky);
+  const moon = ownSprite(moon2Tex, 0xfff4d0, { blending: THREE.NormalBlending }); moon.scale.setScalar(8); moon.renderOrder = -8; houseGroup.add(moon);
+  const halo = ownSprite(glowTex, 0x9fb6ff); halo.scale.setScalar(30); halo.renderOrder = -9; houseGroup.add(halo);
+  // 樹籬外面：一大片草地和一圈樹（高過外圍的樹籬，看得出外面還很大）；不吃光照貼圖，顏色跟著天色變
+  const far = [];
+  const gm = ownBasic({ color: 0x4d6b40 }); far.push([gm, new THREE.Color(0x4d6b40)]);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(320, 320), gm); ground.userData.ownGeo = true;
+  ground.rotation.x = -Math.PI / 2; ground.position.set(MAP_W / 2, -0.03, MAP_H / 2); houseGroup.add(ground);
+  const rr = seeded(7171), trunks = [], crowns = [];
+  for (let i = 0; i < 90; i++) {
+    const side = i % 4, d = 3 + rr() * 12, u = rr();
+    const x = side === 0 ? -d : side === 1 ? MAP_W + d : -14 + u * (MAP_W + 28), z = side === 2 ? -d : side === 3 ? MAP_H + d : -14 + u * (MAP_H + 28);
+    const h = 3.5 + rr() * 4, cr = 1.6 + rr() * 1.6;
+    trunks.push([x, h / 2, z, 1, h, 1]); crowns.push([x, h + cr * 0.4, z, cr, cr * (0.9 + rr() * 0.5), cr, rr() * 6]);
+  }
+  const tm = ownBasic({ color: 0x3e2e22 }), cm = ownBasic({ color: 0x2f5128 }); far.push([tm, new THREE.Color(0x3e2e22)], [cm, new THREE.Color(0x2f5128)]);
+  instParts(geo('tree2t', () => new THREE.CylinderGeometry(0.16, 0.26, 1, 6)), tm, trunks);
+  const ci = instParts(geo('tree2c', () => new THREE.IcosahedronGeometry(1, 1)), cm, crowns);
+  const col = new THREE.Color();
+  for (let i = 0; i < crowns.length; i++) ci.setColorAt(i, col.setHSL(0.27 + rr() * 0.08, 0.35 + rr() * 0.2, 0.75 + rr() * 0.5));
+  sky2 = { sky, moon, halo, far };
+}
+const _red2 = new THREE.Color(0.11, 0.008, 0.008);
+function updateSky2(t, dark) {
+  const k = clamp(dark / NIGHT_DARK, 0, 1), red = awake2();
+  sky2.sky.position.copy(camera.position);
+  const u = sky2.sky.material.uniforms;
+  sky2Colors(k, u.uTop.value, u.uHor.value);
+  u.uCloud.value = 0.6 * (1 - k * 0.8); u.uT.value = t; u.uStar.value = k * (red ? 0.4 : 1);
+  _v.set(-0.45, 0.42, -0.78).normalize().multiplyScalar(118).add(camera.position);
+  sky2.moon.position.copy(_v); sky2.halo.position.copy(_v);
+  const mk = clamp((k - 0.25) / 0.5, 0, 1);
+  sky2.moon.visible = sky2.halo.visible = mk > 0;
+  sky2.moon.material.color.set(red ? 0xff3a2a : 0xfff4d0); sky2.moon.material.opacity = mk;
+  sky2.halo.material.color.set(red ? 0xff2a1a : 0x9fb6ff); sky2.halo.material.opacity = mk * (red ? 0.6 : 0.3);
+  const L = 1 - k * 0.92;
+  for (const [m, c] of sky2.far) { m.color.copy(c).multiplyScalar(L); if (red) m.color.lerp(_red2, k * 0.6); }
+}
+// 牆：外圍（地圖的邊）高樹籬，前面一排鑄鐵欄杆；隔間矮樹籬；溫室的牆格是玻璃牆（矮石牆、白色鐵框）
+function buildGardenWalls(list, mat) {
+  const GW = GARDEN_W2, GH = GW.greenhouse, r = seeded(2112);
+  const outer = [], inner = [], glass = [];
+  const border = (x, y) => x === 0 || y === 0 || x === MAP_W - 1 || y === MAP_H - 1;
+  for (const [x, y] of list) {
+    if (x >= GH.x0 && x <= GH.x1 && y >= GH.y0 && y <= GH.y1) glass.push([x, y]);
+    else if (border(x, y)) outer.push([x, y]);
+    else inner.push([x, y]);
+  }
+  const om = patchLM(new THREE.MeshLambertMaterial({ map: hedgeTex.clone() })); om.map.needsUpdate = true; om.map.repeat.set(1, 2);
+  om.userData.own = true; om.userData.maps = [om.map];
+  const hedge = (cells, H, m) => instParts(BOX, m, cells.map(([x, y]) => { const h = H * (0.95 + r() * 0.08); return [x + 0.5, h / 2, y + 0.5, 1, h, 1]; }));
+  hedge(inner, GW.hedge, mat);
+  hedge(outer, GW.hedgeOut, om);
+  // 鑄鐵欄杆：外圍樹籬面向花園的那一面，往前 0.12 公尺；每格 5 根直桿、上下兩條橫桿、桿頂是尖的
+  const bars = [], tips = [];
+  for (const [x, y] of outer) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nx = x + dx, ny = y + dy;
+    if (!inMap(nx, ny) || tiles[ny][nx] === 0 || border(nx, ny)) continue;   // 隔壁是牆、或是大門（也在地圖的邊上）就不放
+    const fx = x + 0.5 + dx * 0.62, fz = y + 0.5 + dy * 0.62, ax = dy ? 1 : 0, az = dx ? 1 : 0;
+    for (let i = 0; i < 5; i++) { const u = (i + 0.5) / 5 - 0.5; bars.push([fx + ax * u, 1.1, fz + az * u, 0.035, 2.2, 0.035]); tips.push([fx + ax * u, 2.26, fz + az * u, 1, 1, 1, Math.PI / 4]); }
+    for (const hy of [0.18, 1.95]) bars.push([fx, hy, fz, ax ? 1 : 0.045, 0.05, az ? 1 : 0.045]);
+  }
+  const iron = lm('#1d1c1f');
+  instParts(BOX, iron, bars);
+  instParts(geo('spear2', () => new THREE.ConeGeometry(0.04, 0.13, 4)), iron, tips);
+  // 溫室：玻璃牆格（下面 0.45 公尺是石頭矮牆，上面玻璃，四個角是白色鐵柱，中間一條橫框）
+  const E = GH.eave, R = GH.ridge, knee = 0.45, frame = lm('#e6e9e3');
+  const gmat = patchLM(new THREE.MeshLambertMaterial({ color: 0xd8efe6, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }));
+  gmat.userData.own = true;
+  instParts(BOX, lm('#a59f94'), glass.map(([x, y]) => [x + 0.5, knee / 2, y + 0.5, 1, knee, 1]));
+  instParts(BOX, gmat, glass.map(([x, y]) => [x + 0.5, (knee + E) / 2, y + 0.5, 0.97, E - knee, 0.97]));
+  const posts = [], isGlass = (x, y) => glass.some(([gx, gy]) => gx === x && gy === y);
+  for (const [x, y] of glass) {
+    posts.push([x + 0.5, (knee + E) / 2, y + 0.5, 0.05, E - knee, 0.05]);   // 每一格中間一根細鐵柱
+    // 橫框只沿著玻璃牆的方向（隔壁也是玻璃的那一邊）：屋簷、2 公尺、矮牆頂
+    const ew = isGlass(x - 1, y) || isGlass(x + 1, y), ns = isGlass(x, y - 1) || isGlass(x, y + 1);
+    for (const [hy, th] of [[E - 0.03, 0.06], [2.05, 0.035], [knee + 0.02, 0.04]]) {
+      if (ew || !ns) posts.push([x + 0.5, hy, y + 0.5, 1, th, 0.05]);
+      if (ns) posts.push([x + 0.5, hy, y + 0.5, 0.05, th, 1]);
+    }
+  }
+  instParts(BOX, frame, posts);
+  // 玻璃屋頂：沿著東西向的屋脊，兩片斜的玻璃加兩端的三角形
+  const X0 = GH.x0, X1 = GH.x1 + 1, Z0 = GH.y0, Z1 = GH.y1 + 1, ZM = (Z0 + Z1) / 2;
+  const pos = [X0, E, Z0, X1, E, Z0, X1, R, ZM, X0, E, Z0, X1, R, ZM, X0, R, ZM,
+    X0, E, Z1, X0, R, ZM, X1, R, ZM, X0, E, Z1, X1, R, ZM, X1, E, Z1,
+    X0, E, Z0, X0, R, ZM, X0, E, Z1, X1, E, Z0, X1, E, Z1, X1, R, ZM];
+  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.computeVertexNormals();
+  const roof = new THREE.Mesh(rg, gmat); roof.userData.ownGeo = true; roof.name = 'greenhouse2'; houseGroup.add(roof);
+  for (let x = X0; x <= X1; x++) { limb(houseGroup, [x, E, Z0], [x, R, ZM], 0.03, frame); limb(houseGroup, [x, R, ZM], [x, E, Z1], 0.03, frame); }
+  box(houseGroup, X0, X1, R - 0.05, R + 0.04, ZM - 0.06, ZM + 0.06, frame, false);
+  for (const z of [Z0, Z1]) box(houseGroup, X0, X1, E - 0.05, E + 0.03, z - 0.05, z + 0.05, frame, false);
+  for (const s of [0.5]) { limb(houseGroup, [X0, E + (R - E) * s, Z0 + (ZM - Z0) * s], [X1, E + (R - E) * s, Z0 + (ZM - Z0) * s], 0.02, frame); limb(houseGroup, [X0, E + (R - E) * s, Z1 - (Z1 - ZM) * s], [X1, E + (R - E) * s, Z1 - (Z1 - ZM) * s], 0.02, frame); }
+}
+// 給自動試玩看的：第二世界有沒有天空、天花板、月亮（顏色）、溫室和池塘
+window.garden2Info = () => {
+  const has = name => !!(houseGroup && houseGroup.getObjectByName(name));
+  return { sky: !!sky2, ceiling: has('ceil'), moon: !!(sky2 && sky2.moon.visible), moonCol: sky2 ? '#' + sky2.moon.material.color.getHexString() : null,
+    fog: '#' + scene.fog.color.getHexString(), greenhouse: has('greenhouse2'), pond: has('pond2'), lamps: [...fixMap.values()].filter(f => f.g.name === 'streetlamp2').length, ghLamp: [...fixMap.values()].some(f => f.g.name === 'ghlamp2') };
+};
+// 噴水池南邊的池塘：圍一圈石頭，水面、睡蓮葉、幾朵睡蓮、池邊的蘆葦
+function buildPond2() {
+  const P = GARDEN_W2.pond, rr = seeded(5150);
+  const water = ownLM('#3d6a78', { transparent: true, opacity: 0.85, emissive: 0x061418 });
+  const wm = new THREE.Mesh(new THREE.PlaneGeometry(P.w - 0.2, P.h - 0.2), water); wm.userData.ownGeo = true;
+  wm.rotation.x = -Math.PI / 2; wm.position.set(P.x + P.w / 2, 0.035, P.y + P.h / 2); wm.name = 'pond2'; houseGroup.add(wm);
+  const stones = [], pads = [], reeds = [];
+  const ring = (x, z) => { const s = 0.13 + rr() * 0.08; stones.push([x + (rr() - 0.5) * 0.08, 0.04, z + (rr() - 0.5) * 0.08, s * 1.3, s * 0.6, s * 1.1, rr() * 6]); };
+  for (let x = P.x; x <= P.x + P.w + 0.01; x += 0.32) { ring(x, P.y); ring(x, P.y + P.h); }
+  for (let z = P.y + 0.32; z < P.y + P.h; z += 0.32) { ring(P.x, z); ring(P.x + P.w, z); }
+  for (let i = 0; i < 9; i++) { const s = 0.14 + rr() * 0.1; pads.push([P.x + 0.5 + rr() * (P.w - 1), 0.045, P.y + 0.4 + rr() * (P.h - 0.8), s, 1, s, rr() * 6]); }
+  for (let i = 0; i < 26; i++) {
+    const c = i % 2, x = c ? P.x + 0.15 + rr() * 0.5 : P.x + P.w - 0.15 - rr() * 0.5, z = P.y + 0.2 + rr() * 0.9 + (c ? P.h - 1.3 : 0), h = 0.6 + rr() * 0.6;
+    reeds.push([x, h / 2, z, 1, h, 1]);
+  }
+  instParts(geo('pstone', () => new THREE.SphereGeometry(1, 7, 5)), lm('#8d877d'), stones);
+  instParts(geo('lilypad', () => new THREE.CylinderGeometry(1, 1, 0.01, 12, 1, false, 0.3, Math.PI * 1.85)), lm('#3f7a3a'), pads);
+  instParts(geo('reed', () => new THREE.CylinderGeometry(0.006, 0.012, 1, 4)), lm('#6d8a44'), reeds);
+  const lily = lm('#f6d6e4');
+  for (let i = 0; i < 3; i++) { const p = pads[i * 3]; sph(houseGroup, 0.06, p[0] + 0.04, 0.08, p[2], lily, 1, 0.6, 1, 8); }
+}
+// 萬物甦醒的夜晚：牆上和花上冒出眼睛（天空變紅在 updateSky2）
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler();
 function updateAwaken(t, dark) {
-  if (!isW2() || !ceilMat) return;
-  const on = !!(G.ev && G.ev.blood && G.phase === 'night' && mode !== 'title');
-  // 晚上天花板的藍天變成深藍紫色（就算有燈照著也是夜空）
-  const k = clamp(dark / NIGHT_DARK, 0, 1);
-  ceilMat.color.setRGB(1 - 0.62 * k, 1 - 0.66 * k, 1 - 0.38 * k);
-  ceilMat.emissive.setRGB(on ? 0.55 : 0, on ? 0.3 : 0, on ? 0.45 : 0);
+  if (!isW2() || !sky2) return;
+  const on = awake2();
+  updateSky2(t, dark);
   if (wallEyes) { wallEyes.visible = on; if (on) wallEyes.material.opacity = 0.55 + 0.45 * Math.abs(Math.sin(t * 0.7)); }
   if (flowerEyes) {
     flowerEyes.visible = on;
@@ -1203,11 +1371,12 @@ function buildOneFurn(f) {
         break;
       }
       case 'bed': {
-        box(g, 0, W, 0, 0.35, 0, D, lm('#5a4032'));
-        box(g, 0.05, W - 0.05, 0.35, 0.55, 0.05, D - 0.05, lm('#d6d9e8'));
-        box(g, 0.2, W - 0.2, 0.55, 0.68, 0.12, 0.55, lm('#ffffff'));
-        box(g, 0.04, W - 0.04, 0.55, 0.63, 1.0, D - 0.03, lm('#5a7bb5'));
-        box(g, 0, W, 0, 1.1, 0, 0.08, lm('#4a3226'));
+        const b2 = isW2();   // 第二世界（溫室）：柚木的花園躺椅、帆布墊子
+        box(g, 0, W, 0, 0.35, 0, D, lm(b2 ? '#8a6440' : '#5a4032'));
+        box(g, 0.05, W - 0.05, 0.35, 0.55, 0.05, D - 0.05, lm(b2 ? '#e6dfcc' : '#d6d9e8'));
+        box(g, 0.2, W - 0.2, 0.55, 0.68, 0.12, 0.55, lm(b2 ? '#f4efe2' : '#ffffff'));
+        box(g, 0.04, W - 0.04, 0.55, 0.63, 1.0, D - 0.03, lm(b2 ? '#6f8f5a' : '#5a7bb5'));
+        box(g, 0, W, 0, 1.1, 0, 0.08, lm(b2 ? '#7a5636' : '#4a3226'));
         // 床底下伸出來的手
         r.hand = new THREE.Group(); g.add(r.hand); r.hand.visible = false;
         const skin = lm('#cfc6c0');
@@ -1583,6 +1752,21 @@ function gardenFurniture(f, g, r, W, D, side, len, cabinet) {
       r.top = 0.4;
       return true;
     }
+    case 'plots': { // 溫室的菜圃（GARDEN_W2.plots）：木框圍起來的土，上面一條一條的畦；第 4 批種的東西掛在 r.plots[id]
+      const soil = lm('#4a3424'), soil2 = lm('#3a281b'), plank = lm('#8a6a48'), sprout = lm('#6fae4a');
+      r.plots = [];
+      for (const pl of GARDEN_W2.plots) {
+        const x0 = pl.x - f.x, z0 = pl.y - f.y, x1 = x0 + pl.w, z1 = z0 + pl.h;
+        box(g, x0 + 0.08, x1 - 0.08, 0, 0.16, z0 + 0.08, z1 - 0.08, soil);
+        for (let k = 0; k < 2; k++) { const z = z0 + 0.32 + k * (pl.h - 0.64); box(g, x0 + 0.14, x1 - 0.14, 0.16, 0.21, z - 0.07, z + 0.07, soil2, false); }
+        box(g, x0 + 0.04, x1 - 0.04, 0, 0.23, z0 + 0.04, z0 + 0.1, plank); box(g, x0 + 0.04, x1 - 0.04, 0, 0.23, z1 - 0.1, z1 - 0.04, plank);
+        box(g, x0 + 0.04, x0 + 0.1, 0, 0.23, z0 + 0.1, z1 - 0.1, plank); box(g, x1 - 0.1, x1 - 0.04, 0, 0.23, z0 + 0.1, z1 - 0.1, plank);
+        const sg = new THREE.Group(); sg.position.set((x0 + x1) / 2, 0.2, (z0 + z1) / 2); g.add(sg); r.plots[pl.id] = sg;
+        for (let k = 0; k < 4; k++) sph(sg, 0.025, -0.6 + k * 0.4 + rnd() * 0.1, 0.03, (k % 2 ? 0.18 : -0.18), sprout, 1, 1.8, 1, 6);   // 剛冒出來的小芽（還沒種東西）
+      }
+      r.top = 0.23;
+      return true;
+    }
     case 'birdbath': // 鳥浴盆
       cyl(g, 0.12, 0.16, 0.75, 0.5, 0, 0.5, stone, 10);
       cyl(g, 0.38, 0.2, 0.12, 0.5, 0.75, 0.5, stone, 16);
@@ -1607,6 +1791,7 @@ function gardenFurniture(f, g, r, W, D, side, len, cabinet) {
       return true;
     case 'hollow': // 三棵靠在一起的大樹，中間那棵有樹洞
       for (let i = 0; i < 3; i++) cyl(g, 0.4, 0.46, ceilH(), (i + 0.5) * W / 3, 0, D / 2, bark, 12);
+      for (let i = 0; i < 3; i++) sph(g, 1.25, (i + 0.5) * W / 3, ceilH() + 0.3, D / 2 + (i - 1) * 0.3, leaf, 1, 0.75, 1, 10);   // 沒有天花板了：樹冠
       fb(g, f, side, len / 2 - 0.22, len / 2 + 0.22, 0.5, 1.15, 0, 0.07, hole, false);
       r.top = 1.2;
       return true;
@@ -1636,8 +1821,9 @@ function gardenFurniture(f, g, r, W, D, side, len, cabinet) {
       r.top = 1.8;
       return true;
     }
-    case 'roots': // 從天花板長下來的大樹根
+    case 'roots': // 大樹（樹根洞穴裡的樹幹，上面是樹冠）
       cyl(g, 0.45, 0.6, ceilH(), W / 2, 0, D / 2, bark, 12);
+      sph(g, 2.0, W / 2, ceilH() + 0.4, D / 2, leaf, 1, 0.7, 1, 12);
       for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; limb(g, [W / 2 + Math.cos(a) * 0.4, 0.8 + rnd() * 0.6, D / 2 + Math.sin(a) * 0.4], [W / 2 + Math.cos(a) * 0.95, 0.02, D / 2 + Math.sin(a) * 1.3], 0.08, bark); }
       r.top = 1.5;
       return true;
@@ -1866,8 +2052,11 @@ function buildFixture(o) {
   const bh = bulbPos(o).h;
   const res = { g, bulbs: [], halos: [], spin: null, rays: null, gems: null };
   if (o.bulb === SLIME_TIER) addSlimePuddle(g, o);
-  if (o.type === 'socket' && o.room && o.room.open) {
-    // 露天的月台：燈座做成鑄鐵燈柱，燈泡吊在彎出來的燈臂下面
+  const lamp2 = o.type === 'socket' && isW2(), gh2 = lamp2 && o.id === 's_bedroom';   // 第二世界：燈座變路燈；溫室的燈吊在玻璃屋頂下
+  if (lamp2) g.name = gh2 ? 'ghlamp2' : 'streetlamp2';
+  if (o.type === 'socket' && (o.room && o.room.open || lamp2 && !gh2)) {
+    // 露天的月台（和第二世界的花園）：燈座做成鑄鐵燈柱，燈泡吊在彎出來的燈臂下面
+    if (lamp2) { cyl(g, 0.14, 0.17, 0.2, 0.32, 0, 0, edge, 10); cyl(g, 0.08, 0.1, 0.12, 0.32, 0.2, 0, edge, 10); sph(g, 0.045, 0.32, bh + 0.42, 0, edge, 1, 1.3, 1, 8); }   // 路燈的底座和柱頂
     cyl(g, 0.05, 0.07, bh + 0.38, 0.32, 0, 0, edge, 8);
     box(g, -0.02, 0.36, bh + 0.3, bh + 0.36, -0.03, 0.03, edge);
     cyl(g, 0.01, 0.01, 0.2, 0, bh + 0.1, 0, edge, 6);
@@ -1875,8 +2064,9 @@ function buildFixture(o) {
     addBulb(res, g, 0, bh - 0.02, 0, o.bulb);
     addDecor(res, g, bh - 0.02, o.bulb, th);
   } else if (o.type === 'socket') {
-    cyl(g, 0.16, 0.16, 0.04, 0, ceilH() - 0.04, 0, edge);   // 第二世界的天花板比較高，吊線比較長
-    cyl(g, 0.01, 0.01, ceilH() - 0.04 - (bh + 0.1), 0, bh + 0.1, 0, edge, 6);
+    const top = gh2 ? GARDEN_W2.greenhouse.ridge - 0.05 : ceilH();   // 溫室的燈從屋脊吊下來
+    cyl(g, 0.16, 0.16, 0.04, 0, top - 0.04, 0, edge);
+    cyl(g, 0.01, 0.01, top - 0.04 - (bh + 0.1), 0, bh + 0.1, 0, edge, 6);
     cyl(g, 0.07, 0.25, 0.17, 0, bh - 0.02, 0, metal2, 18, true);
     addBulb(res, g, 0, bh - 0.02, 0, o.bulb);
     addDecor(res, g, bh - 0.02, o.bulb, th);
@@ -17182,9 +17372,9 @@ function makeWater5Tex() {
 // 天空：一顆跟著鏡頭走的大球（裡面朝外），上面是天頂的顏色、往地平線越來越白（霧），加上淡淡的一團一團的雲
 function makeSky5() {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTop: { value: new THREE.Color('#8fbce8') }, uHor: { value: new THREE.Color('#eef2f6') }, uCloud: { value: 0.6 }, uT: { value: 0 } },
+    uniforms: { uTop: { value: new THREE.Color('#8fbce8') }, uHor: { value: new THREE.Color('#eef2f6') }, uCloud: { value: 0.6 }, uT: { value: 0 }, uStar: { value: 0 } },   // uStar：晚上的星星（第二世界才用）
     vertexShader: 'varying vec3 vP; void main() { vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform vec3 uTop, uHor; uniform float uCloud, uT; varying vec3 vP;
+    fragmentShader: `uniform vec3 uTop, uHor; uniform float uCloud, uT, uStar; varying vec3 vP;
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
       void main() {
@@ -17194,6 +17384,11 @@ function makeSky5() {
         float cl = n(q) * 0.55 + n(q * 2.1) * 0.3 + n(q * 4.3) * 0.15;
         cl = smoothstep(0.52, 0.8, cl) * smoothstep(0.03, 0.25, vP.y) * uCloud;
         c = mix(c, mix(uHor, vec3(1.0), 0.6), cl);
+        if (uStar > 0.0) {   // 星星：把方向切成一格一格，少數格子的正中間有一個小亮點
+          vec3 d = normalize(vP) * 150.0, ci = floor(d), cf = fract(d) - 0.5;
+          float r = fract(sin(dot(ci, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+          c += vec3(step(0.985, r) * smoothstep(0.32, 0.05, length(cf)) * (0.5 + 0.5 * fract(r * 91.0)) * uStar * smoothstep(0.05, 0.3, vP.y) * (1.0 - cl));
+        }
         gl_FragColor = vec4(c, 1.0);
       }`,
     side: THREE.BackSide, depthWrite: false, fog: false,
@@ -18700,8 +18895,7 @@ function furnChanged4(f, removed) {
 // ====================================================================
 const cDayFog = new THREE.Color('#1b1720'), cNightFog = new THREE.Color('#020104'), cBloodFog = new THREE.Color('#160205');
 const cWinDay = new THREE.Color('#dcebf5'), cWinDusk = new THREE.Color('#e89a5a'), cWinNight = new THREE.Color('#0a1022'), cWinBlood = new THREE.Color('#4a0610');
-// 第二世界：白天是淡淡的粉紫色霧，晚上深藍紫色；萬物甦醒時在紫色和綠色之間變來變去
-const cW2Day = new THREE.Color('#cdbfe0'), cW2Night = new THREE.Color('#05041a'), cAwakeA = new THREE.Color('#1c0a2c'), cAwakeB = new THREE.Color('#06221a');
+// 第二世界的天空和霧在 sky2Colors（沒有天花板的花園）
 // 第三世界：白天是淡藍色的薄霧（窗外是夢核風的藍天白雲），晚上黑；紅月偏紅
 const cW3Day = new THREE.Color('#a9c9e8'), cW3Night = new THREE.Color('#030204'), cW3Blood = new THREE.Color('#1a0406');
 const cW4Day = new THREE.Color('#bfc3c6'), cW4Cold = new THREE.Color('#c8d6e6'), cW4Acid = new THREE.Color('#b9bea2');
@@ -18734,11 +18928,10 @@ function updateAtmosphere(dark, t) {
     return;
   }
   if (isW2()) {
-    const awake = G.ev.blood && G.phase === 'night';
-    const night = awake ? tmpC2.copy(cAwakeA).lerp(cAwakeB, 0.5 + 0.5 * Math.sin(t * 0.5)) : cW2Night;
-    tmpC.copy(cW2Day).lerp(night, k);
+    // 第二世界沒有天花板：霧的顏色就是天空地平線的顏色（遠處融進天空）；萬物甦醒的晚上偏紅
+    sky2Colors(k, _s5a, tmpC);
     scene.fog.color.copy(tmpC); scene.background.copy(tmpC);
-    scene.fog.near = 10 - 8.5 * k; scene.fog.far = 45 - 32 * k;
+    scene.fog.near = 12 - 9.5 * k; scene.fog.far = 60 - 45 * k;
     return;
   }
   const night = G.ev.blood && G.phase === 'night' ? cBloodFog : cNightFog;
