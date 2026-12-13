@@ -2586,6 +2586,7 @@ function markGot(kind, n) {
   const p = readProg();
   p[kind] = p[kind] || {}; p[kind][n] = 1;
   writeProg(p);
+  addXp(XP_GAIN[kind], { flash: '拿到新的手電筒', planks: '找到新的木板', bulbs: '拿到新的燈泡' }[kind]);   // 人的 LV（game.js）
 }
 const markBulb = t => markGot('bulbs', t), markFlash = lv => markGot('flash', lv), markPlank = t => markGot('planks', t);
 const gotIt = (kind, n) => TEST_MODE || gotSets()[kind].has(n);

@@ -117,6 +117,54 @@ function unlockW3() { const p = readProg(); p.w2 = true; p.w3 = true; writeProg(
 function unlockW4() { const p = readProg(); p.w2 = true; p.w3 = true; p.w4 = true; writeProg(p); }
 function unlockW5() { const p = readProg(); p.w2 = true; p.w3 = true; p.w4 = true; p.w5 = true; writeProg(p); }
 
+// ====================================================================
+// 人也有 LV（設計師第十一次紙條 20～22，所有關卡）：LV 和經驗值是玩家的，不是某一局的，
+// 存在 home99_progress_v1 的 lv、xp（舊進度沒有就是 1 級 0 經驗；測試版不寫 localStorage，只記在記憶體裡）。
+// 經驗：看到新的怪 +100（world3.js 的 markSeen）、拿到新手電筒／新木板／新燈泡 +50（world4.js 的 markGot）、
+// 活過 1 天 +150（startDay）、倒下 +10（gameOver）、破一個小世界直接 +1 等（victory）。
+// 升級要的經驗：1 級 150、2 級 250、3 級 350……每級多 100（xpNeed）。LV 現在只是顯示（有什麼用等設計師回覆）。
+// ====================================================================
+const XP_GAIN = { seen: 100, flash: 50, planks: 50, bulbs: 50, day: 150, down: 10 };
+const LV_MAX = 999;
+const xpNeed = lv => 50 + 100 * lv;
+let lvCache = null;
+function playerLv() {
+  if (!lvCache) { const p = readProg(); lvCache = { lv: clamp(Math.floor(+p.lv) || 1, 1, LV_MAX), xp: Math.max(0, Math.floor(+p.xp) || 0) }; }
+  return lvCache;
+}
+function saveLv() { const s = playerLv(), p = readProg(); p.lv = s.lv; p.xp = s.xp; writeProg(p); syncLvHud(); }
+function syncLvHud() {
+  const s = playerLv(), need = xpNeed(s.lv);
+  if ($('lvText')) { $('lvText').textContent = 'Lv ' + s.lv; $('xpFill').style.width = (clamp(s.xp / need, 0, 1) * 100).toFixed(1) + '%'; $('lvBar').title = `經驗 ${s.xp}／${need}`; }
+  if ($('lvInfo')) $('lvInfo').textContent = `⭐ 你的等級：Lv ${s.lv}（經驗 ${s.xp}／${need}）`;
+}
+function lvUpFx() {
+  const s = playerLv();
+  if (!G || mode === 'title') return;
+  toast(`🎉 升級了！你現在是 Lv ${s.lv}`, 'good');
+  Sound.play('levelUp');
+  const b = $('lvBar');
+  if (b) { b.classList.remove('up'); void b.offsetWidth; b.classList.add('up'); }
+}
+function addXp(n, why) {
+  const s = playerLv();
+  let up = false;
+  s.xp += n;
+  while (s.lv < LV_MAX && s.xp >= xpNeed(s.lv)) { s.xp -= xpNeed(s.lv); s.lv++; up = true; }
+  saveLv();
+  if (G && mode !== 'title') { toast(`⭐ 經驗 +${n}（${why}）`, 'good'); if (!up) Sound.play('xp'); }
+  if (up) lvUpFx();
+}
+// 破一個小世界：直接升 1 級（經驗條留著）
+function addLevel(why) {
+  const s = playerLv();
+  if (s.lv >= LV_MAX) return;
+  s.lv++;
+  saveLv();
+  if (G && mode !== 'title') toast(`⭐ ${why}：直接升 1 級`, 'good');
+  lvUpFx();
+}
+
 function buildMap() {
   tiles = grid(0); roomGrid = grid(null); doorGrid = grid(null); furnGrid = grid(null); solid = grid(true); dynSolid = null;
   for (const r of ROOMS)
@@ -2950,6 +2998,7 @@ const bossFull = () => curWorld >= 2 && G.enemies.filter(e => BOSSES.includes(e.
 // 房間名字（會跟著世界變）
 const RN = id => (ROOMS.find(r => r.id === id) || { name: id }).name;
 function startDay(d) {
+  if (d > 1 && G.day === d - 1 && G.phase === 'night') addXp(XP_GAIN.day, `活過第 ${d - 1} 天`);   // 人的 LV：活過 1 天（客人跟著房主換天也算；讀檔、剛進房間不算）
   G.day = d; G.phase = 'day'; G.t = 0; G.power = true;
   for (const e of G.enemies) puff(e.x, e.y);
   G.enemies = []; G.ghosts = []; G.fireballs = []; G.shots = []; G.bombs = []; G.spray = 0;
@@ -4003,6 +4052,7 @@ function showGameover(dead, cause) {
 const SOLO_DOWN_SECS = 5;
 let soloDownT = 0, soloCause = '', soloDowned = false;
 function gameOver(cause = '') {
+  if (mode === 'play' && !(NET_OK && Net.shared && Net.downed)) addXp(XP_GAIN.down, '倒下了');   // 人的 LV：死掉（倒下）也有一點經驗
   if (NET_OK && Net.shared) { deathInfo($('netDownInfo'), cause, true); Net.down(cause); return; }   // 跟朋友一起玩（房主也一樣）：倒下不用重來，天亮時醒過來、朋友也可以扶（net.js）
   if (mode !== 'play') return;
   const p = G.p;
@@ -4034,6 +4084,7 @@ function soloDownTick(dt) {
 }
 function victory() {
   // 第一世界破關：播開門動畫，走進第二世界；第二世界破關：坐上末班列車；第三世界：列車到站
+  addLevel(`${WORLD_NAMES[curWorld] || '這一關'}破關`);   // 人的 LV：破一個小世界直接 +1 等
   if (isW4()) { victory4(); return; }   // 第四世界：天亮了，賣場的燈亮起來……
   if (isW3()) { victory3(); return; }
   if (isW2()) { startCutscene2(); return; }
@@ -4809,6 +4860,7 @@ $('savesList').addEventListener('click', e => {
   $('saves').classList.add('hidden');
   $('btnContinue').onclick();
 });
+// 圖鑑：兩個大世界的主選單都是同一個「圖鑑」（四種：怪物、燈泡、手電筒、牆壁；設計師第十一次紙條 33）
 // 生存12夜2 的「開始」：新遊戲，第六關「褪色遊園」（設計師第九次紙條）
 $('btnStart2').onclick = () => { Sound.init(); pickWorld = 6; $('title').classList.add('hidden'); $('diffPick').classList.remove('hidden'); };
 $('btnSoonBack').onclick = () => { $('soon2').classList.add('hidden'); $('title').classList.remove('hidden'); };
@@ -4907,14 +4959,13 @@ $('mBody').addEventListener('click', e => {
   modalAct(b.dataset.act);
   refreshModal();
 });
-$('btnBook').onclick = () => openBook('title');
 // 燈泡圖鑑（world4.js）
-$('btnBulbs').onclick = () => openBulbBook('title');
 $('btnPauseBulbs').onclick = () => openBulbBook('pause');
 $('btnBulbsBack').onclick = () => { $('bulbBook').classList.add('hidden'); $(bulbFrom).classList.remove('hidden'); };
 for (const b of document.querySelectorAll('#bulbTabs button')) b.onclick = () => showBulbPage(b.dataset.t);
 bindBuildButtons();   // 第四世界的觸控按鈕（蓋房子、📍、🎒、蹲下、跑）
 $('btnPauseBook').onclick = () => openBook('pause');
+syncLvHud();   // 人的 LV：狀態列和主選單
 $('btnBookBack').onclick = () => {
   $('book').classList.add('hidden'); $(bookFrom).classList.remove('hidden');
   if ($('book').classList.contains('model')) { $('book').classList.remove('model'); $('book').querySelector('h2').textContent = '生物圖鑑'; Renderer.book.aim(null); }   // 從看模型回來

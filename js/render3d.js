@@ -14296,7 +14296,7 @@ function poseFriend(f, r, t, dt, darkK) {
   // 頭：轉向看的方向、抬頭低頭（身體往前彎時頭抬回來）
   if (!lying) { r.headYaw.rotation.y = diff; r.headPose.rotation.set(clamp(-f.pitch * 0.75, -0.6, 0.5) - lean * 0.7, 0, 0); }
   r.g.position.set(f.x, y, f.y); r.g.rotation.y = r.yaw;
-  const text = f.down ? '💤 ' + f.name : f.name, hp = f.down ? 0 : clamp(f.hp === undefined ? 100 : f.hp, 0, 100), key = text + '|' + Math.ceil(hp / 5);
+  const text = (f.down ? '💤 ' + f.name : f.name) + '  Lv ' + (f.lv || 1), hp = f.down ? 0 : clamp(f.hp === undefined ? 100 : f.hp, 0, 100), key = text + '|' + Math.ceil(hp / 5);
   if (key !== r.labelKey) friendLabel(r, text, f.color, hp, key);
   r.label.position.set(0, lying ? 0.55 : (FRIEND_HIP + 0.93 - cr * 0.27 - (sit ? 0.42 : 0)) * p.sc, 0);
   r.lens.visible = flash; r.beam.visible = flash;
