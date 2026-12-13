@@ -675,3 +675,12 @@ body.phone #cam6 { font-size: 11px; padding: 2px 8px; margin-bottom: 2px; }
   26% { box-shadow: -2px 0 0 #ff2ad4, 2px 0 0 #22f0ff; transform: translate(0, 0); } 61% { box-shadow: 2px -2px 0 #22f0ff, -2px 2px 0 #ff2ad4; } 64% { box-shadow: 6px 0 0 #ff2ad4, -6px 0 0 #22f0ff; transform: translate(-1px, 1px); } 68% { box-shadow: -3px 0 0 #ff2ad4, 3px 0 0 #22f0ff; transform: translate(0, 0); }
 }
 @keyframes gfNoise { 0% { opacity: .9; } 50% { opacity: .5; } }
+
+/* 人的 LV（設計師第十一次紙條）：狀態列的經驗條、主選單的等級、排行榜的 Lv */
+.fill.xp { background: linear-gradient(90deg, #b06cff, #ffd166); }
+.lvtier { color: #ffd166; border-color: rgba(255, 209, 102, .6); white-space: nowrap; }
+#lvBar.up .lvtier { animation: lvup 1.2s ease-out; }
+@keyframes lvup { 0% { transform: scale(1); } 25% { transform: scale(1.7); background: rgba(255, 209, 102, .5); } 100% { transform: scale(1); } }
+.lvinfo { color: #ffd166; }
+.rank-lv { margin-left: 6px; font-size: 11px; font-weight: 800; color: #ffd166; border: 1px solid rgba(255, 209, 102, .6); border-radius: 8px; padding: 0 5px; }
+.rank-row.best { background: rgba(176, 108, 255, .14); }

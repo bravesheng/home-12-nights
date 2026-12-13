@@ -82,6 +82,8 @@ const Sound = (() => {
     friendCall() { tone(330, 0.35, 'triangle', 0.08, 440); tone(440, 0.5, 'triangle', 0.07, 300, 0.35); noise(0.6, 0.03, 800, 0, 1); },
     hubertRaise() { tone(200, 0.9, 'sawtooth', 0.06, 600); noise(0.9, 0.12, 3500, 0, 6); },
     emberRain() { noise(1.2, 0.25, 600, 0, 0.7); for (let i = 0; i < 10; i++) noise(0.03, 0.15, 4000, rnd(0, 1.2), 5); },
+    xp() { tone(880, 0.1, 'sine', 0.06); tone(1320, 0.16, 'sine', 0.06, null, 0.08); },
+    levelUp() { [523, 659, 784, 1046, 1568].forEach((f, i) => tone(f, 0.28, 'triangle', 0.09, null, i * 0.09)); noise(0.5, 0.06, 6000, 0.3, 1); },
     pickup() { tone(660, 0.08, 'square', 0.08); tone(990, 0.12, 'square', 0.07, null, 0.07); },
     empty() { tone(220, 0.12, 'triangle', 0.1); },
     click() { noise(0.04, 0.3, 3000, 0, 2); tone(1200, 0.05, 'square', 0.05); },

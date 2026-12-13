@@ -50,6 +50,8 @@
       <div class="bar"><span class="ico">🏃</span><div class="track"><div id="stamFill" class="fill stam"></div></div></div>
       <div class="bar hidden" id="fireBar"><span class="ico">🔥</span><div class="track"><div id="fireFill" class="fill fire"></div></div><b id="fireText" class="ftier">0 秒</b></div>
       <div class="bar hidden" id="tempBar"><span class="ico">🌡️</span><div class="track"><div id="tempFill" class="fill temp"></div></div></div>
+      <!-- 人的 LV 和經驗條（game.js 的 syncLvHud） -->
+      <div class="bar" id="lvBar"><span class="ico">⭐</span><div class="track"><div id="xpFill" class="fill xp"></div></div><b id="lvText" class="ftier lvtier">Lv 1</b></div>
       <div class="coins"><span id="coinIco">🪙</span> <b id="coinText">0</b><span id="bagCount" class="bagcount w4only"></span></div>
       <div id="alt4" class="hidden"></div>
       <div class="bar hidden" id="noiseBar"><span class="ico">👂</span><div class="track"><div id="noiseFill" class="fill noise"></div></div></div>
@@ -125,14 +127,13 @@
         <!-- 生存12夜2（第二大世界，設計師第八次紙條）：存檔、開始、圖鑑；其他按鈕兩個大世界共用 -->
         <button id="btnSaves" class="t2only">存檔</button>
         <button id="btnStart2" class="t2only">開始</button>
-        <button id="btnDex" class="ghost t2only">圖鑑</button>
         <button id="btnContinue" class="t1only">繼續遊戲</button>
         <button id="btnNew" class="t1only">新遊戲</button>
         <button id="btnFriends" class="ghost">👥 朋友</button>
         <button id="btnRank" class="ghost">🏆 排行榜</button>
         <button id="btnHelp" class="ghost">玩法說明</button>
-        <button id="btnBook" class="ghost t1only">生物圖鑑</button>
-        <button id="btnBulbs" class="ghost t1only">燈泡圖鑑</button>
+        <!-- 圖鑑：兩個大世界一樣（四種：怪物、燈泡、手電筒、牆壁；設計師第十一次紙條 33） -->
+        <button id="btnDex" class="ghost">圖鑑</button>
         <button id="btnTransfer" class="ghost">存檔轉移</button>
       </div>
       <p id="w2Badge" class="t1only w2badge hidden">🌸 第二世界：家的花園 已解鎖</p>
@@ -141,6 +142,7 @@
       <p id="w5Badge" class="t1only w2badge w5badge hidden">🌫️ 第五世界：世界夾層 已解鎖</p>
       <p id="netNote" class="w2badge netbadge hidden"></p>
       <p id="testBadge" class="w2badge testbadge hidden">🧪 測試版：所有世界和怪物都開著，新遊戲可以從任一夜開始</p>
+      <p id="lvInfo" class="small lvinfo"></p>
       <p id="saveInfo" class="small"></p>
       <p id="buildInfo" class="small build"></p>
     </div>
@@ -329,7 +331,7 @@
     </div>
   </div>
 
-  <!-- 跟朋友一起玩的排行榜（netrank.js） -->
+  <!-- 排行榜（netrank.js）：自己玩的紀錄、跟朋友一起玩的排行 -->
   <div id="rank" class="screen hidden">
     <div class="panel">
       <h2>🏆 排行榜</h2>
@@ -349,7 +351,7 @@
       <div class="btns"><button id="btnSavesBack">返回</button></div>
     </div>
   </div>
-  <!-- 生存12夜2：圖鑑（四種：怪物、燈泡、手電筒、牆壁） -->
+  <!-- 圖鑑（兩個大世界的主選單都用；四種：怪物、燈泡、手電筒、牆壁） -->
   <div id="dex2" class="screen hidden">
     <div class="panel small-panel">
       <h2>圖鑑</h2>

@@ -753,8 +753,8 @@ await scenario('phone', '手機版面（橫放 852×393、直放 393×852：介�
 
 await scenario('book', '怪物圖鑑（沒見過的只有問號；見過的卡片上是會動的 3D 怪物：三個世界各拍一張；舊存檔會照進度標成見過；?model= 看第五世界七隻怪物的模型）', { limit: 180000 }, async ({ page, shot, check }) => {   // 圖鑑一頁有十幾隻重做過的 3D 怪物一起畫，軟體算繪很慢
   await page.goto(BASE, { waitUntil: 'load' });
-  await page.waitForSelector('#btnBook');
-  await page.click('#btnBook');
+  await page.waitForSelector('#btnDex');
+  await page.click('#btnDex'); await page.click('#dex2 [data-dex="book"]');   // 第一大世界的主選單也是「圖鑑」→ 四種（設計師第十一次紙條 33）
   await sleep(1500);
   const stat = () => page.evaluate(() => ({ ok: Renderer.book.ok(), stages: document.querySelectorAll('#bookList .stage:not(.unseen)').length, unseen: document.querySelectorAll('#bookList .stage.unseen').length, cards: document.querySelectorAll('#bookList .card').length, rendered: Renderer.book.stats.rendered, built: Renderer.book.stats.built, note: !document.getElementById('bookUnseen').classList.contains('hidden') }));
   // 全新的玩家：什麼都沒見過，每張卡片都是問號
@@ -802,7 +802,7 @@ await scenario('book', '怪物圖鑑（沒見過的只有問號；見過的卡�
   await page.evaluate(() => { document.querySelector('#book .panel').scrollTop = 99999; });
   await sleep(1500);
   await shot('5-world3-scrolled');
-  await page.click('#btnBookBack');
+  await page.click('#btnBookBack'); await page.click('#btnDexBack');
   check(await page.evaluate(() => !document.getElementById('title').classList.contains('hidden')), '返回要回到主選單');
   // 舊玩家：有存檔（第一世界第 5 天）但沒有見過的紀錄 → 第 1～4 夜登場的怪物自動標成見過，第 5 夜的「它」還是問號
   await page.evaluate(() => {
@@ -810,7 +810,7 @@ await scenario('book', '怪物圖鑑（沒見過的只有問號；見過的卡�
     localStorage.setItem('home99_save_v1', JSON.stringify({ v: 1, day: 5, diff: 'normal', world: 1, p: { x: 19.5, y: 23, hp: 100, san: 100, hunger: 100, bat: 100, flashLv: 1 }, inv: { bulb1: 1 }, sockets: [], lamps: [], containers: {}, stats: { searched: 0, dissolved: 0, bestTier: 1 } }));
   });
   await page.reload({ waitUntil: 'load' });
-  await page.waitForSelector('#btnBook');
+  await page.waitForSelector('#btnDex');
   const mig = await page.evaluate(() => { const s = seenSet(); return { stick: s.has('stick'), momo: s.has('momo'), tall: s.has('tall'), grass: s.has('grass') }; });
   check(mig.stick && mig.momo && !mig.tall && !mig.grass, `舊存檔要照進度標成見過（火柴人 ${mig.stick}、鳥腳女 ${mig.momo}、它 ${mig.tall}、草叢人 ${mig.grass}）`);
   // 看模型（?model=cradle）：還沒有第五世界，搖籃囈語先用這個看；拖曳會轉，返回之後圖鑑照常
@@ -826,7 +826,7 @@ await scenario('book', '怪物圖鑑（沒見過的只有問號；見過的卡�
   await sleep(1200);
   await shot('7-cradle-turned');
   await page.click('#btnBookBack');
-  await page.click('#btnBook');
+  await page.click('#btnDex'); await page.click('#dex2 [data-dex="book"]');
   await sleep(1500);
   const back = await page.evaluate(() => ({ title: document.querySelector('#book h2').textContent, cards: document.querySelectorAll('#bookList .card').length, tabs: getComputedStyle(document.getElementById('bookTabs')).display }));
   check(back.title === '生物圖鑑' && back.cards > 0 && back.tabs !== 'none', `看完模型返回，再打開圖鑑要照常（${JSON.stringify(back)}）`);
@@ -2274,8 +2274,8 @@ await scenario('big2', '第二大世界「生存12夜2」（設計師第八次�
   await shot('1-anim');
   await page.click('#big2Anim');
   check(await page.evaluate(() => document.getElementById('big2Anim').classList.contains('hidden')), '點一下畫面要跳過動畫');
-  const v2 = await vis(['btnSaves', 'btnStart2', 'btnDex', 'btnRank', 'btnFriends', 'btnHelp', 'btnTransfer', 'btnBig1', 'btnContinue', 'btnNew', 'btnBook', 'btnBulbs', 'btnBig2']);
-  check(v2 === '1111111100000', `生存12夜2 的選單：存檔、開始、圖鑑、排行榜、朋友、玩法說明、存檔轉移、回（${v2}）`);
+  const v2 = await vis(['btnSaves', 'btnStart2', 'btnDex', 'btnRank', 'btnFriends', 'btnHelp', 'btnTransfer', 'btnBig1', 'btnContinue', 'btnNew', 'btnBig2']);
+  check(v2 === '11111111000', `生存12夜2 的選單：存檔、開始、圖鑑、排行榜、朋友、玩法說明、存檔轉移、回（${v2}）`);
   await sleep(400);
   await shot('2-menu');
   // 圖鑑四種
@@ -2314,8 +2314,103 @@ await scenario('big2', '第二大世界「生存12夜2」（設計師第八次�
   await page.click('#btnSavesBack');
   const still = await page.evaluate(() => document.getElementById('title').classList.contains('big2'));
   await page.click('#btnBig1');
-  const v1 = await vis(['btnContinue', 'btnNew', 'btnBook', 'btnBulbs', 'btnBig2', 'btnSaves', 'btnStart2', 'btnDex', 'btnBig1']);
-  check(n1 === 2 && n2 === 1 && still && v1 === '111110000', `刪除要按兩次；按「回」回第一大世界的選單（${JSON.stringify({ n1, n2, still, v1 })}）`);
+  const v1 = await vis(['btnContinue', 'btnNew', 'btnDex', 'btnRank', 'btnBig2', 'btnSaves', 'btnStart2', 'btnBig1']);
+  check(n1 === 2 && n2 === 1 && still && v1 === '11111000', `刪除要按兩次；按「回」回第一大世界的選單（${JSON.stringify({ n1, n2, still, v1 })}）`);
+});
+
+await scenario('lv', '設計師第十一次紙條第 9 批：人的 LV（經驗值、升級、存在進度裡、舊進度從 1 級開始）、狀態列的經驗條、自己玩也有排行榜（這一局、最好的紀錄、上一次跟朋友的排行）、第一大世界的圖鑑跟第二大世界一樣（四種）、測試版不寫進度', {}, async ({ page, shot, check }) => {
+  await page.goto(BASE, { waitUntil: 'load' });
+  await page.waitForSelector('#btnDex');
+  // 舊玩家：進度裡沒有 lv、排行榜是舊格式（只有跟朋友玩的 rows）
+  await page.evaluate(() => {
+    localStorage.setItem('home99_progress_v1', JSON.stringify({ w2: true, seen: { stick: 1 }, seenInit: true, gotInit: true }));
+    localStorage.setItem('home99_rank_v1', JSON.stringify({ rows: [['a', { name: '小明', a: 50, c: 3, n: 1, dn: 0, me: false }], ['b', { name: '阿華', a: 20, c: 9, n: 0, dn: 2, me: true }]] }));
+    localStorage.removeItem('home99_save_v1'); localStorage.removeItem('home99_saves_v1');
+  });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('#btnDex');
+  const old = await page.evaluate(() => ({ lv: playerLv().lv, xp: playerLv().xp, need: [1, 2, 3, 10].map(xpNeed).join(), info: document.getElementById('lvInfo').textContent, w2: w2Unlocked(), seen: seenSet().has('stick') }));
+  check(old.lv === 1 && old.xp === 0 && old.need === '150,250,350,1050' && old.info.includes('Lv 1') && old.w2 && old.seen, `舊進度沒有 LV：從 1 級 0 經驗開始，原本的進度不能不見；升級要 150、250、350……（${JSON.stringify(old)}）`);
+  // 第一大世界的主選單：一個「圖鑑」，裡面四種，跟第二大世界一樣
+  const btn = await page.evaluate(() => ({ dex: getComputedStyle(document.getElementById('btnDex')).display !== 'none', big2: document.getElementById('title').classList.contains('big2'), oldBook: !!document.getElementById('btnBook'), oldBulbs: !!document.getElementById('btnBulbs') }));
+  await page.click('#btnDex');
+  const dex = await page.evaluate(() => ({ open: !document.getElementById('dex2').classList.contains('hidden') && document.getElementById('title').classList.contains('hidden'), kinds: [...document.querySelectorAll('#dex2 [data-dex]')].map(x => x.dataset.dex).join() }));
+  await shot('1-dex');
+  await page.click('#dex2 [data-dex="plank"]');
+  const pl = await page.evaluate(() => ({ book: !document.getElementById('bulbBook').classList.contains('hidden'), tab: (document.querySelector('#bulbTabs button.on') || {}).dataset?.t }));
+  await page.click('#btnBulbsBack');
+  await page.click('#dex2 [data-dex="book"]');
+  const bk = await page.evaluate(() => !document.getElementById('book').classList.contains('hidden'));
+  await page.click('#btnBookBack');
+  const backDex = await page.evaluate(() => !document.getElementById('dex2').classList.contains('hidden'));
+  await page.click('#btnDexBack');
+  const backTitle = await page.evaluate(() => !document.getElementById('title').classList.contains('hidden'));
+  check(btn.dex && !btn.big2 && !btn.oldBook && !btn.oldBulbs && dex.open && dex.kinds === 'book,bulb,flash,plank' && pl.book && pl.tab === 'plank' && bk && backDex && backTitle, `第一大世界主選單的「圖鑑」要跟第二大世界一樣（四種：怪物、燈泡、手電筒、牆壁），返回一層一層回來（${JSON.stringify({ btn, dex, pl, bk, backDex, backTitle })}）`);
+  // 排行榜：沒跟朋友玩也打得開；舊格式的紀錄照樣看得到上一次跟朋友的排行
+  await page.click('#btnRank');
+  const r0 = await page.evaluate(() => ({ text: document.getElementById('rankList').textContent, rows: document.querySelectorAll('#rankList .rank-row:not(.solo)').length, solo: document.querySelectorAll('#rankList .rank-row.solo').length }));
+  await page.click('#btnRankBack');
+  check(r0.text.includes('自己玩的紀錄') && r0.text.includes('還沒有紀錄') && r0.text.includes('Lv 1') && r0.text.includes('上一次跟朋友一起玩') && r0.rows === 2 && r0.text.includes('小明'), `主選單的排行榜：自己玩的紀錄（還沒有）加上一次跟朋友的排行（${JSON.stringify(r0)}）`);
+  // 進遊戲：經驗值和升級
+  await page.goto(BASE + '?world=1', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play');
+  await sleep(800);
+  const hud0 = await page.evaluate(() => { const b = document.getElementById('lvBar').getBoundingClientRect(); return { text: document.getElementById('lvText').textContent, w: b.width, h: b.height, inBars: !!document.querySelector('#bars #lvBar') }; });
+  check(hud0.text === 'Lv 1' && hud0.w > 30 && hud0.h > 4 && hud0.h < 30 && hud0.inBars, `狀態列要看得到自己的 LV 和經驗條（${JSON.stringify(hud0)}）`);
+  const xp = await page.evaluate(() => {
+    const out = [], snap = () => out.push(playerLv().lv + ':' + playerLv().xp);
+    markSeen('ghost'); snap();          // 新的怪 +100
+    markSeen('ghost'); markSeen('stick'); snap();   // 見過的不再加
+    markFlash(2); snap();               // 新手電筒 +50 → 150：升 2 級
+    markPlank(1); snap();               // 新木板 +50
+    markBulb(3); snap();                // 新燈泡 +50
+    markFlash(2); markPlank(1); markBulb(3); snap();
+    const p = JSON.parse(localStorage.getItem('home99_progress_v1'));
+    return { out: out.join(' '), saved: p.lv + ':' + p.xp, w2: p.w2, seen: !!(p.seen.stick && p.seen.ghost), toasts: [...document.querySelectorAll('#toasts .toast')].map(e => e.textContent).join('|'), hud: document.getElementById('lvText').textContent, fill: parseFloat(document.getElementById('xpFill').style.width) };
+  });
+  check(xp.out === '1:100 1:100 2:0 2:50 2:100 2:100' && xp.saved === '2:100' && xp.w2 && xp.seen && xp.hud === 'Lv 2' && Math.abs(xp.fill - 40) < 1 && xp.toasts.includes('經驗 +') && xp.toasts.includes('升級'), `經驗值：新的怪 +100、新手電筒／木板／燈泡 +50，滿 150 升 2 級，存進進度、狀態列和提示都要更新（${JSON.stringify(xp)}）`);
+  await shot('2-hud');
+  // 活過一天 +150（也算一個沒倒下的夜晚）、賺到的硬幣、倒下 +10
+  await page.evaluate(() => { addCoins(7); startNight(); });
+  await sleep(1200);
+  await page.evaluate(() => startDay(G.day + 1));
+  await page.waitForFunction(() => NetRank.solo.n >= 1, null, { timeout: 15000 }).catch(() => {});
+  const day = await page.evaluate(() => ({ lv: playerLv().lv, xp: playerLv().xp, day: G.day, solo: { ...NetRank.solo } }));
+  check(day.lv === 3 && day.xp === 0 && day.day === 2 && day.solo.n === 1 && day.solo.c === 7 && day.solo.a > 0.5 && day.solo.dn === 0, `活過 1 天 +150（250 升 3 級）；自己玩也要算活著的時間、硬幣、沒倒下的夜晚（${JSON.stringify(day)}）`);
+  await page.evaluate(() => gameOver(''));
+  await page.waitForFunction(() => NetRank.solo.dn >= 1, null, { timeout: 15000 }).catch(() => {});
+  const dn = await page.evaluate(() => { const o = { mode, xp: playerLv().xp, dn: NetRank.solo.dn }; soloDownTick(10); return { ...o, after: mode }; });
+  check(dn.mode === 'down' && dn.xp === 10 && dn.dn === 1 && dn.after === 'play', `倒下 +10 經驗，排行榜的倒下次數 +1（${JSON.stringify(dn)}）`);
+  // 破一個小世界：直接 +1 等（經驗留著）
+  const up = await page.evaluate(() => { addLevel('第一世界：家破關'); return { lv: playerLv().lv, xp: playerLv().xp, saved: JSON.parse(localStorage.getItem('home99_progress_v1')).lv }; });
+  check(up.lv === 4 && up.xp === 10 && up.saved === 4, `破關直接升 1 級（${JSON.stringify(up)}）`);
+  // 暫停畫面的排行榜：自己玩也看得到這一局和最好的紀錄
+  await page.evaluate(() => { pauseGame(); });
+  await page.click('#btnPauseRank');
+  await page.click('#rankTabs button[data-t="c"]');
+  const r1 = await page.evaluate(() => ({ text: document.getElementById('rankList').textContent, solo: document.querySelectorAll('#rankList .rank-row.solo').length, note: document.getElementById('rankNote').textContent }));
+  await page.click('#rankTabs button[data-t="sum"]');
+  await sleep(300);
+  await shot('3-rank-solo');
+  await page.click('#btnRankBack');
+  const backPause = await page.evaluate(() => { const ok = !document.getElementById('pause').classList.contains('hidden'); NetRank.save(); resumeGame(); return ok; });
+  check(r1.solo === 2 && r1.text.includes('這一局') && r1.text.includes('最好的紀錄') && r1.text.includes('🪙 7') && r1.text.includes('Lv 4') && r1.text.includes('小明') && backPause, `暫停畫面的排行榜：這一局、最好的紀錄、LV、上一次跟朋友的排行（${JSON.stringify(r1)}）`);
+  // 重新打開：LV 和最好的紀錄都還在
+  await page.goto(BASE, { waitUntil: 'load' });
+  await page.waitForSelector('#btnDex');
+  const re = await page.evaluate(() => ({ lv: playerLv().lv, xp: playerLv().xp, info: document.getElementById('lvInfo').textContent, best: NetRank.best.c, n: NetRank.best.n, rows: NetRank.rows.size }));
+  check(re.lv === 4 && re.xp === 10 && re.info.includes('Lv 4') && re.best === 7 && re.n === 1 && re.rows === 2, `重新打開，LV、經驗和自己玩最好的紀錄都要還在（${JSON.stringify(re)}）`);
+  // 測試版：LV 只記在記憶體，不寫正式版的進度和自己玩的紀錄
+  await page.goto(BASE + 'test.html?world=1', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play');
+  await sleep(500);
+  const tm = await page.evaluate(() => {
+    const lv0 = playerLv().lv;
+    addXp(200, '測試'); addCoins(50); NetRank.save();
+    const p = JSON.parse(localStorage.getItem('home99_progress_v1')), r = JSON.parse(localStorage.getItem('home99_rank_v1'));
+    return { lv0, lv: playerLv().lv, hud: document.getElementById('lvText').textContent, saved: p.lv + ':' + p.xp, best: r.best && r.best.c, rows: r.rows.length };
+  });
+  check(tm.lv0 === 1 && tm.lv === 2 && tm.hud === 'Lv 2' && tm.saved === '4:10' && tm.best === 7 && tm.rows === 2, `測試版的 LV 不寫進正式版的進度，也不改自己玩的紀錄（${JSON.stringify(tm)}）`);
 });
 
 await scenario('w4wx', '第四世界的天氣（寒寂之境下雪、酸雨、紅月長草）、燈泡圖鑑（燈泡、手電筒 1～7 級、板子五級）、生物圖鑑的第四世界', {}, async ({ page, shot, check }) => {
@@ -2365,9 +2460,9 @@ await scenario('w4wx', '第四世界的天氣（寒寂之境下雪、酸雨、�
   check(blink === 4, `手電筒第 4～7 級的卡片邊框要會閃（${blink} 張）`);
   // 生物圖鑑的第四世界：見過之後是 3D 模型
   await page.goto(BASE, { waitUntil: 'load' });
-  await page.waitForSelector('#btnBook');
+  await page.waitForSelector('#btnDex');
   await page.evaluate(() => { unlockW4(); for (const m of BESTIARY) markSeen(m.kind || 'f:' + m.flower); });
-  await page.click('#btnBook');
+  await page.click('#btnDex'); await page.click('#dex2 [data-dex="book"]');
   await sleep(800);
   await page.click('#bookTabs button[data-w="4"]');
   await sleep(2500);
@@ -2558,11 +2653,11 @@ await scenario('net', '跟朋友一起玩（?nettest：同一個瀏覽器開兩�
   const s3 = { h: await page.evaluate(s => ((G.containers[s.cab] || {}).items || []).join(), s1), g: await guest.evaluate(s => ({ cab: ((G.containers[s.cab] || {}).items || []).join(), sp: !!FURN_BY_ID[s.sp], marble: G.inv.marble || 0 }), s1) };
   check(!s3.h.includes('marble') && s3.h === s3.g.cab && !s3.g.sp && s3.g.marble > 0, `客人從櫃子拿走的彈珠、房主拿完的特別板材堆，另一邊也要跟著變（櫃子裡原本可能就有東西）（${JSON.stringify(s3)}）`);
   // 朋友頭上的血量條、手上拿的東西：客人拿著平底鍋、血剩 37 → 房主看得到；客人揮平底鍋，房主那邊的手臂也揮
-  await guest.evaluate(() => { G.inv.pan = 1; G.selId = 'pan'; G.p.hp = 37; invDirty = true; });
-  await page.waitForFunction(() => { const f = Net.friends()[0]; return f && f.hand === 'pan' && f.hp === 37; }, null, { timeout: 5000 }).catch(() => {});
+  await guest.evaluate(() => { G.inv.pan = 1; G.selId = 'pan'; G.p.hp = 37; invDirty = true; playerLv().lv = 6; });   // 人的 LV：朋友頭上是「名字 Lv 6」
+  await page.waitForFunction(() => { const f = Net.friends()[0]; return f && f.hand === 'pan' && f.hp === 37 && f.lv === 6; }, null, { timeout: 5000 }).catch(() => {});
   await sleep(800);
-  const hf = await page.evaluate(() => ({ f: Net.friends().map(f => ({ hand: f.hand, hp: f.hp })), r: Renderer.friends().map(r => ({ held: r.held, label: r.label })) }));
-  check(hf.f[0] && hf.f[0].hand === 'pan' && hf.f[0].hp === 37 && hf.r[0] && hf.r[0].held === 'pan' && hf.r[0].label.endsWith('|8'), `房主要看到客人手上的平底鍋和血量（${JSON.stringify(hf)}）`);
+  const hf = await page.evaluate(() => ({ f: Net.friends().map(f => ({ hand: f.hand, hp: f.hp, lv: f.lv })), r: Renderer.friends().map(r => ({ held: r.held, label: r.label })) }));
+  check(hf.f[0] && hf.f[0].hand === 'pan' && hf.f[0].hp === 37 && hf.r[0] && hf.r[0].held === 'pan' && hf.r[0].label.endsWith('|8') && hf.f[0].lv === 6 && hf.r[0].label.includes('Lv 6'), `房主要看到客人手上的平底鍋、血量和頭上的 LV（${JSON.stringify(hf)}）`);
   await page.evaluate(() => Object.assign(G.p, { x: W4AX + 0.5, y: W4H - 3.6, face: -Math.PI / 2, pitch: -0.1 }));
   await guest.evaluate(() => { Object.assign(G.p, { x: W4AX + 0.5, y: W4H - 5.4, face: Math.PI / 2, pitch: 0, flash: false }); G.swingT = 1; G.swingId = 'pan'; });
   await sleep(250);
