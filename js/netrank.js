@@ -39,6 +39,7 @@ const NetRank = (() => {
     } catch (e) { /* 壞掉的紀錄不理 */ }
   }
   function save() {
+    if (typeof noSaveRun !== 'undefined' && noSaveRun === 'try') return;   // 試玩網址的一局：排行榜整個不寫
     const out = { rows: [...S.rows] };
     if (!testMode()) { out.solo = { ...S.solo, a: Math.floor(S.solo.a) }; out.best = { ...S.best, a: Math.floor(S.best.a) }; }
     else if (S.kept) { if (S.kept.solo) out.solo = S.kept.solo; if (S.kept.best) out.best = S.kept.best; }

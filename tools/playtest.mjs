@@ -2636,6 +2636,211 @@ await scenario('lv', '設計師第十一次紙條第 9 批：人的 LV（經驗�
   check(tm.lv0 === 1 && tm.lv === 2 && tm.hud === 'Lv 2' && tm.saved === '4:10' && tm.best === 7 && tm.rows === 2, `測試版的 LV 不寫進正式版的進度，也不改自己玩的紀錄（${JSON.stringify(tm)}）`);
 });
 
+await scenario('holiday', '設計師第十一次紙條第 12 批：節日限定（照日期決定節日、&holiday= 強制；8 個節日各開一次：地圖的擺設、收集物、NPC、活動、限定獎勵存進進度、舊進度讀得到；朋友看得到的外觀）', { limit: 480000 }, async ({ page, shot, check }) => {
+  await page.goto(BASE, { waitUntil: 'load' });
+  await page.waitForSelector('#btnDex');
+  // 舊玩家的進度沒有 hol：要從空的開始，原本的進度不能不見
+  await page.evaluate(() => { localStorage.setItem('home99_progress_v1', JSON.stringify({ w2: true, w3: true, w4: true, w5: true, lv: 3, xp: 20, seenInit: true, gotInit: true })); localStorage.removeItem('home99_save_v1'); });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('#btnHoliday');
+  const d0 = await page.evaluate(() => {
+    const on = (m, d) => (holidayByDate(new Date(2026, m - 1, d)) || { id: '' }).id;
+    return { dates: [[2, 1], [2, 20], [2, 21], [3, 10], [3, 26], [4, 1], [4, 4], [4, 14], [4, 20], [4, 21], [6, 15], [7, 1], [9, 15], [10, 1], [10, 2], [10, 31], [12, 9], [12, 13], [12, 30], [12, 31], [1, 15]].map(([m, d]) => on(m, d)).join(','),
+      auto: holidayNow(), n: HOLIDAYS.length, prog: holProg(), lv: playerLv().lv, btn: document.getElementById('btnHoliday').textContent, rewards: Object.keys(HOL_REWARDS).length,
+      types: HOLIDAYS.map(h => ['wear', 'fx', 'pet'].filter(t => Object.values(HOL_REWARDS).some(R => R.hol === h.id && R.type === t)).length).join('') };
+  });
+  check(d0.dates === 'newyear,newyear,,white,kids,fool,kids,fool,fool,,dragon,dragon,moon,moon,halloween,halloween,,xmas,xmas,,' && d0.n === 8, `照日期決定節日（兒童節 3/25 起；重疊的日子 4/1 和 4/8 以後算愚人節、4/2～4/7 算兒童節；10/1 算中秋）（${d0.dates}）`);
+  check(d0.auto === null && d0.btn.includes('節日'), `自動試玩不看日期（沒給 &holiday= 就沒有節日，別的情境才不會跟著日期變）；主選單有「節日」按鈕（${d0.btn}）`);
+  check(d0.lv === 3 && Object.keys(d0.prog.got).length === 0 && d0.prog.n.xmas === 0 && d0.rewards === 21 && /^[23]+$/.test(d0.types), `舊進度沒有節日的紀錄：從空的開始、LV 還在；每個節日至少兩種限定獎勵（${d0.types}）`);
+  await page.click('#btnHoliday');
+  const menu = await page.evaluate(() => ({ open: !document.getElementById('holMenu').classList.contains('hidden'), locks: document.querySelectorAll('#holMenu .hm-it.lock').length, rows: document.querySelectorAll('#holMenu table tr').length }));
+  await shot('0-menu');
+  await page.click('#holMenu .hm-close');
+  check(menu.open && menu.locks === 21 && menu.rows === 8, `主選單的節日畫面：21 個獎勵都還鎖著、8 個節日的表（${JSON.stringify(menu)}）`);
+
+  const info = () => page.evaluate(() => ({ h: holidayInfo(), d: holiday3dInfo(), view: (() => { const v = holidayView(); return v && { props: v.props.length, items: v.items.length, ents: v.ents.length }; })() }));
+  const open = async (w, id, extra = '') => {
+    await page.goto(`${BASE}?world=${w}&holiday=${id}${extra}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => mode === 'play' && window.holiday3dInfo, null, { timeout: 90000 });
+    await sleep(1500);
+    await page.evaluate(() => { const n = holidayInfo().npc; if (n) { const a = Math.atan2(n.y - G.p.y, n.x - G.p.x); G.p.face = a; } });
+    await sleep(700);
+    return info();
+  };
+  const base = (r, id, w, npc, kinds, minItems) => check(r.h.id === id && r.h.world === w && r.h.npc && r.h.npc.k === npc && kinds.every(k => r.h.props[k] > 0) && r.h.items >= minItems && r.d.scene.items === r.h.items && r.d.scene.props > 0,
+    `${id}（第 ${w} 關）：擺設 ${kinds.join('、')}、NPC ${npc}、收集物至少 ${minItems} 個，3D 都畫出來（${JSON.stringify({ props: r.h.props, items: r.h.items, npc: r.h.npc && r.h.npc.k, d: r.d })}）`);
+
+  // ---- 聖誕節（第一世界）：聖誕樹、禮物盒、聖誕老人、雪花；換聖誕帽、寵物收養 +1；存進進度 ----
+  let r = await open(1, 'xmas');
+  base(r, 'xmas', 1, 'santa', ['xtree', 'giftbox'], 17);
+  check(r.h.particles === 'snow' && r.d.scene.particles === 'snow' && r.d.actors.npcs.includes('santa') && r.d.scene.kinds.includes('xtree'), `聖誕節：飄雪、聖誕老人和聖誕樹的模型（${JSON.stringify(r.d)}）`);
+  await shot('1-xmas');
+  const x1 = await page.evaluate(() => {
+    const p = G.p, it = G.hol.items.find(i => i.k === 'snow'), box = G.hol.items.find(i => i.k === 'giftbox');
+    p.x = it.x; p.y = it.y; update(0.05);
+    const one = holTokens();
+    p.x = box.x + 0.6; p.y = box.y; p.face = Math.PI; const tg = getTarget();
+    const boxLabel = tg && tg.label; if (tg && tg.action) tg.action();
+    const afterBox = holTokens();
+    holidayTest('pickall');
+    const n = G.hol.npc; p.x = n.x - 1; p.y = n.y; p.face = 0; const t2 = getTarget();
+    return { one, boxLabel, afterBox, all: holTokens(), left: G.hol.items.length, npcLabel: t2 && t2.label, max0: petMax5() };
+  });
+  check(x1.one === 1 && x1.boxLabel === '打開禮物盒' && x1.afterBox > 1 && x1.all >= 16 && x1.left === 0 && x1.npcLabel && x1.npcLabel.includes('聖誕老人') && x1.max0 === 3, `走過去撿到雪花、按住 E 開禮物盒、看著聖誕老人可以互動（${JSON.stringify(x1)}）`);
+  await page.evaluate(() => { holidayTest('tok', 80); getTarget().action(); });
+  await page.waitForSelector('#modal:not(.hidden) [data-act="r:santa"]');
+  await shot('1-xmas-shop');
+  await page.click('#modal [data-act="r:santa"]');
+  await page.click('#modal [data-act="r:slot4"]');
+  await page.click('#modal [data-act="r:deer"]');
+  await page.click('#modal [data-act="coins"]');
+  const x2 = await page.evaluate(() => { const P = JSON.parse(localStorage.getItem('home99_progress_v1')); closeModal(); saveGame(); const s = JSON.parse(localStorage.getItem('home99_save_v1')); return { got: Object.keys(P.hol.got).sort().join(), wear: P.hol.wear, pet: P.hol.pet, tok: P.hol.n.xmas, max: petMax5(), ck: holidayCk(), look: holidayLook(holidayCk()), lv: P.lv, save: s.hol && s.hol.got.length, coins: G.coins }; });
+  check(x2.got === 'deer,santa,slot4' && x2.wear === 'santa' && x2.pet === 'deer' && x2.max === 4 && x2.ck === 'santa||deer' && x2.look.wear === 'santa' && x2.lv === 3 && x2.save >= 17 && x2.coins >= 15, `跟聖誕老人換聖誕帽、馴鹿、寵物收養 +1（第五關可以裝備 4 隻），存進進度；今天撿過的存在存檔裡（${JSON.stringify(x2)}）`);
+  await sleep(900);
+  r = await info();
+  check(r.d.actors.ents.includes('pet_deer'), `節日寵物（馴鹿）跟著你（${JSON.stringify(r.d.actors)}）`);
+  // 重新打開：獎勵還在（別的節日、別的關卡也在）
+  // ---- 新年（第二世界）：財神桌、燈籠、春聯、地上的錢和金元寶；年獸、煙火 ----
+  r = await open(2, 'newyear');
+  base(r, 'newyear', 2, 'altar', ['altar', 'lantern', 'couplet'], 15);
+  const ny = await page.evaluate(() => {
+    const keep = { got: Object.keys(holProg().got).sort().join(), xmas: holProg().n.xmas, pet: holProg().pet };
+    const c0 = G.coins, it = G.hol.items.find(i => i.k === 'ingot'); G.p.x = it.x; G.p.y = it.y; update(0.05);
+    const ingot = { coins: G.coins - c0, tok: holTokens() };
+    holidayTest('nian'); const e = G.hol.nian; e.x = G.p.x + 1; e.y = G.p.y; G.p.face = 0; e.t = 99;
+    const need = e.need, hit = holidaySwing(1.6, 1), h1 = e.hits;
+    holidayBlast(e.x, e.y, 2); const h2 = e.hits;
+    const lv0 = playerLv().lv * 10000 + playerLv().xp, c1 = G.coins;
+    holNianHit(99);
+    G.phase = 'day'; G.hol.phase = 'day'; startNight(); update(0.05);
+    return { keep, ingot, need, hit, h1, h2, st: e.st, done: G.hol.nianDone, coins: G.coins - c1, xp: playerLv().lv * 10000 + playerLv().xp - lv0, tok: holTokens(), fire: G.hol.fireT };
+  });
+  check(ny.keep.got === 'deer,santa,slot4' && ny.keep.xmas > 0 && ny.keep.pet === 'deer', `換了節日、換了關卡，之前拿到的獎勵和代幣還在（${JSON.stringify(ny.keep)}）`);
+  check(ny.ingot.coins === 5 && ny.ingot.tok === 1 && ny.need >= 10 && ny.need <= 20 && ny.hit === 1 && ny.h1 === 1 && ny.h2 === 6 && ny.st === 'flee' && ny.done === 1 && ny.coins >= 20 && ny.xp > 0 && ny.tok === 6 && ny.fire > 19, `金元寶 1 個 5 元；年獸要打 10～20 下（平底鍋 1 下、鞭炮 5 下），趕走給錢和經驗；天黑放 20 秒煙火（${JSON.stringify(ny)}）`);
+  await sleep(1500);
+  r = await info();
+  check(r.h.fireworks && r.d.scene.fireworks > 0, `煙火畫出來了（${JSON.stringify(r.d.scene)}）`);
+  await page.evaluate(() => { holidayTest('nian'); const e = G.hol.nian; e.x = G.p.x + 2.2; e.y = G.p.y; e.t = 99; e.st = 'prowl'; G.p.face = 0; G.p.pitch = 0; });
+  await sleep(1200);
+  r = await info();
+  check(r.d.actors.ents.includes('nian'), `年獸的模型（${JSON.stringify(r.d.actors)}）`);
+  await shot('2-newyear-nian');
+  // ---- 白色情人節（第三世界）----
+  r = await open(3, 'white');
+  base(r, 'white', 3, 'cupid', ['cupid', 'balloon'], 10);
+  const wh = await page.evaluate(() => { holidayTest('pickall'); const t = holTokens(); const x0 = playerLv().lv * 10000 + playerLv().xp; openHolShop(); modalAct('gift'); const r = { t, after: holTokens(), xp: playerLv().lv * 10000 + playerLv().xp - x0, pet: !!document.querySelector('#modal [data-act="giftpet"]') }; closeModal(); return r; });
+  check(r.h.particles === 'petal' && wh.t >= 10 && wh.after === wh.t - 3 && wh.xp > 0 && wh.pet, `白色情人節：飄花瓣、巧克力和愛心，送 3 個心意給丘比特換禮物和經驗，有寵物也可以送給寵物（${JSON.stringify(wh)}）`);
+  await shot('3-white');
+  // ---- 愚人節（第一世界）----
+  r = await open(1, 'fool');
+  const fo = await page.evaluate(() => {
+    const e = G.hol.ents[0], t0 = holTokens(); G.p.x = e.x + 0.3; G.p.y = e.y; update(0.05);
+    const goose = holTokens() - t0;
+    const rnd = Math.random; Math.random = () => 0.1; const empty = holidayChest(), title = document.getElementById('mTitle').textContent; Math.random = () => 0.9; const full = holidayChest(); Math.random = rnd; closeModal();
+    return { goose, empty, title, full, tok: holTokens() };
+  });
+  check(r.h.id === 'fool' && r.h.npc.k === 'jester' && r.h.ents.length === 4 && r.h.bigHead && r.d.actors.ents.filter(k => k === 'goose').length === 4 && r.d.actors.bigHead && fo.goose === 1 && fo.empty && fo.title.includes('愚人節') && !fo.full && fo.tok === 2,
+    `愚人節：頭變大、4 隻笑鵝（碰到拔一根鵝毛）、小丑箱；寶箱可能什麼都沒有（${JSON.stringify({ fo, h: r.h.ents, d: r.d.actors })}）`);
+  await shot('4-fool');
+  // ---- 兒童節（第五關）----
+  r = await open(5, 'kids');
+  base(r, 'kids', 5, 'kid', ['castle', 'duck'], 10);
+  const ki = await page.evaluate(() => { holidayTest('tok', 13); const hp0 = (G.p.hp = 50); holKidsGive(holTokens()); return { kids: holProg().kids, got: ['copter', 'blockman', 'robot'].every(holHas), stage: G.hol.props.find(o => o.k === 'castle').stage, hp: G.p.hp, hp0, ducks: G.hol.props.filter(o => o.k === 'duck').length }; });
+  await sleep(900);
+  const kd = (await info()).d;
+  check(r.h.giant && kd.scene.giant && ki.kids >= 13 && ki.got && ki.stage === 12 && ki.hp === 100 && ki.ducks >= 3 && kd.actors.npcs.includes('kid'), `兒童節：積木交給小孩蓋城堡（4／8／12 塊各送一個獎勵、蓋好有祝福）、沐浴球機變巨大、池塘有大黃鴨（${JSON.stringify({ ki, kd })}）`);
+  await shot('5-kids');
+  // ---- 端午節（第六關）----
+  r = await open(6, 'dragon');
+  check(r.h.id === 'dragon' && r.h.npc.k === 'dragonboat' && r.h.props.flag > 0 && r.d.scene.kinds.includes('dragonboat'), `端午節：大龍舟和彩旗（${JSON.stringify({ p: r.h.props, d: r.d.scene })}）`);
+  await shot('6-dragon');
+  const dr = await page.evaluate(async () => {
+    const c0 = G.coins;
+    holFishStart(); const started = mode === 'modal' && !document.getElementById('holFish').classList.contains('hidden');
+    const f6 = holFishSpawn(6), f2 = holFishSpawn(2); holFishCatch(f6.i); f2.el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    const got = holFish.got.slice(); holFish.left = 0;
+    await new Promise(res => setTimeout(res, 600));
+    const done = holFish.done, btn = document.querySelector('#holFish .hf-end [data-a="coins"]'); const txt = btn && btn.textContent; if (btn) btn.click();
+    return { started, got, done, txt, coins: G.coins - c0, tok: holTokens(), pet: holHas('fish'), mode, tries: G.hol.fish, lvs: HOL_FISH.length - 1 };
+  });
+  check(dr.started && dr.got[6] === 1 && dr.got[2] === 1 && dr.done && dr.coins === 22 && dr.tok === 2 && dr.pet && dr.mode === 'play' && dr.tries === 1 && dr.lvs === 6, `端午節：限時撈魚（魚有 6 個 LV，點到就撈到），賣錢；撈到 Lv6 金龍魚變成寵物（${JSON.stringify(dr)}）`);
+  // ---- 中秋節（第二世界：月亮變大）----
+  r = await open(2, 'moon', '&night=2');
+  base(r, 'moon', 2, 'moonrabbit', ['osmanthus', 'bunny'], 8);
+  const mo = await page.evaluate(() => { holidayTest('pickall'); const m = holProg().moon.slice(); holMoonFeed(); return { m, sets: holProg().sets, pet: holHas('moonrabbit'), left: holProg().moon.slice(), cols: MOON_COLS.length }; });
+  check(r.h.moon > 2 && r.d.scene.moon > 2 && mo.m.every(v => v >= 1) && mo.cols === 6 && mo.sets === 1 && mo.pet && r.d.actors.npcs.includes('moonrabbit'), `中秋節：月亮變大、六色月餅各至少一個，餵月神兔一組變成寵物（${JSON.stringify({ mo, d: r.d })}）`);
+  await sleep(2500);
+  await shot('7-moon');
+  // ---- 萬聖節（第四世界）----
+  r = await open(4, 'halloween');
+  base(r, 'halloween', 4, 'scarecrow', ['scarecrow', 'tomb'], 10);
+  const ha = await page.evaluate(() => { const it = G.hol.items[0]; G.p.x = it.x - 0.8; G.p.y = it.y; G.p.face = 0; const tg = getTarget(), lab = tg && tg.label; const n1 = holidaySwing(1.6, 1); const left1 = G.hol.items.length; const it2 = G.hol.items[0]; holidayShot({ x: it2.x, y: it2.y, h: 0.3 }); holidayBlast(G.p.x, G.p.y, 99); return { lab, n1, left1, left: G.hol.items.length, tok: holTokens() }; });
+  check(ha.lab === '打碎南瓜' && ha.n1 >= 1 && ha.left1 <= 9 && ha.left === 0 && ha.tok >= 10, `萬聖節：南瓜可以按住 E、拿平底鍋、彈珠、鞭炮打碎，拿到糖果（${JSON.stringify(ha)}）`);
+  await shot('8-halloween');
+  // ---- 聖誕節在第五關（大的聖誕樹）、朋友看得到的外觀 ----
+  r = await open(5, 'xmas', '&holall');
+  const big = await page.evaluate(() => ({ s: G.hol.props.find(o => o.k === 'xtree').s, all: Object.keys(holProg().got).length }));
+  check(r.h.props.xtree === 1 && big.s > 3 && big.all === 21, `第五關的聖誕樹是巨大的；&holall 拿到全部 21 個獎勵（${JSON.stringify(big)}）`);
+  await shot('9-xmas5');
+  // 沒有節日的時候：擺設都收掉，拿到的外觀照樣可以用
+  const none = await page.evaluate(() => { holidayForce('none'); update(0.05); const v = holidayView(); return { id: holidayInfo().id, props: holidayInfo().props, view: v && v.props.length, pet: v && v.ents.map(e => e.k).join() }; });
+  await sleep(800);
+  const nd = (await info()).d;
+  check(none.id === '' && none.view === 0 && nd.scene.props === 0 && nd.scene.items === 0 && none.pet.startsWith('pet_'), `沒有節日的時候擺設和收集物都收掉，節日寵物還是跟著你（${JSON.stringify({ none, nd })}）`);
+  // 測試版：不寫進度
+  await page.goto(BASE + 'test.html?world=1&holiday=xmas', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play' && window.holiday3dInfo, null, { timeout: 90000 });
+  const tv = await page.evaluate(() => { const before = localStorage.getItem('home99_progress_v1'); holidayTest('tok', 30); holUnlock('snow'); return { same: before === localStorage.getItem('home99_progress_v1'), has: holHas('snow'), fx: holProg().fx, tok: holTokens() }; });
+  check(tv.same && tv.has && tv.fx === 'snow' && tv.tok === 30, `測試版拿到的節日獎勵只記在記憶體裡，不寫進正式的進度（${JSON.stringify(tv)}）`);
+});
+
+await scenario('try', '設計師第十一次紙條 35：測試版「複製試玩網址」→ 正式版用 ?try=6 直接玩還沒解鎖的關卡，這一局不寫存檔和進度', { limit: 240000 }, async ({ page, shot, check, ctx }) => {
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  // 測試版主選單：複製試玩網址
+  await page.goto(BASE + 'test.html', { waitUntil: 'load' });
+  await page.waitForSelector('#btnTryUrl:not(.hidden)');
+  await page.click('#btnTryUrl');
+  const n = await page.evaluate(() => document.querySelectorAll('#tryUrlBtns button').length);
+  await page.click('#tryUrlBtns button[data-w="6"]');
+  await sleep(300);
+  const t = await page.evaluate(async () => ({ out: document.getElementById('tryUrlOut').value, msg: document.getElementById('tryUrlMsg').textContent, clip: await navigator.clipboard.readText().catch(() => '') }));
+  await shot('1-test-url');
+  check(n === 6 && t.out === BASE + '?try=6' && (t.clip === t.out || t.msg.includes('複製')), `測試版的「複製試玩網址」：6 關各一顆，產生正式版的網址（${JSON.stringify({ n, ...t })}）`);
+  await page.click('#btnTryUrlBack');
+  // 正式版：沒有這顆按鈕；放一份存檔和進度（第一世界第 3 天、什麼都沒解鎖）
+  await page.goto(BASE, { waitUntil: 'load' });
+  await page.waitForSelector('#btnNew');
+  const hid = await page.evaluate(() => document.getElementById('btnTryUrl').classList.contains('hidden'));
+  await page.evaluate(() => {
+    localStorage.setItem('home99_save_v1', JSON.stringify({ v: 1, day: 3, diff: 'easy', world: 1, p: { x: 19.5, y: 23, hp: 100, san: 100, hunger: 100, bat: 100, flashLv: 1 }, inv: { bulb1: 1 }, sockets: [], lamps: [], containers: {}, stats: { searched: 0, dissolved: 0, bestTier: 1 }, coins: 7 }));
+    localStorage.setItem('home99_progress_v1', JSON.stringify({ lv: 2, xp: 10 }));
+    localStorage.removeItem('home99_saves_v1'); localStorage.removeItem('home99_rank_v1');
+  });
+  const snap = () => page.evaluate(() => ['home99_save_v1', 'home99_progress_v1', 'home99_saves_v1', 'home99_rank_v1'].map(k => localStorage.getItem(k)).join('§'));
+  const before = await snap();
+  await page.goto(BASE + '?try=6', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play', null, { timeout: 90000 });
+  await sleep(1000);
+  const p1 = await page.evaluate(() => { markSeen('smile6'); addXp(500, '測試'); addCoins(50); G.t = 5; startDay(2); saveGame(); return { w: curWorld, run: noSaveRun, noSave: noSave(), noProg: noProg(), locked: !w2Unlocked(), day: G.day, lv: playerLv().lv }; });
+  await shot('2-try6');
+  const mid = await snap();
+  check(hid && p1.w === 6 && p1.run === 'try' && p1.noSave && p1.noProg && p1.locked && p1.day === 2 && p1.lv > 2, `正式版打開 ?try=6：直接在第六關（還沒解鎖也可以），這一局是試玩（${JSON.stringify(p1)}）`);
+  const diff = (x, y) => { const a = x.split('§'), b = y.split('§'); return ['存檔', '進度', '存檔清單', '排行榜'].filter((k, i) => a[i] !== b[i]).map((k, i) => k).join('、') + ' ' + JSON.stringify(b.map((v, i) => v !== a[i] ? v.slice(0, 160) : '').filter(Boolean)); };
+  check(mid === before, `試玩的時候存檔、進度（LV、圖鑑）、存檔清單、排行榜都不能被寫到（${mid === before ? '' : diff(before, mid)}）`);
+  // 回主選單：重新載入回到正常的正式版（網址沒有 ?try=），原本的存檔和進度都在
+  await page.evaluate(() => toTitle());
+  await page.waitForFunction(() => !location.search && typeof mode !== 'undefined' && mode === 'title' && document.getElementById('btnContinue'), null, { timeout: 60000 });
+  await sleep(500);
+  const p2 = await page.evaluate(() => ({ run: noSaveRun, lv: playerLv().lv, cont: !document.getElementById('btnContinue').disabled, save: readSave().day }));
+  check(p2.run === '' && p2.lv === 2 && p2.cont && p2.save === 3 && (await snap()).split('§')[0] === before.split('§')[0], `試玩結束回主選單：回到正常的正式版，原本的存檔（第 3 天）和 LV 2 都沒變（${JSON.stringify(p2)}）`);
+  // 測試版不吃 ?try=（本來就全開）；亂寫的關卡數字不會壞
+  const before2 = await snap();
+  await page.goto(BASE + '?try=99', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play', null, { timeout: 90000 });
+  const p3 = await page.evaluate(() => ({ w: curWorld, run: noSaveRun }));
+  check(p3.w === 6 && p3.run === 'try' && (await snap()) === before2, `?try= 的數字超過範圍就當成最後一關，照樣不存檔（${JSON.stringify(p3)}）`);
+});
+
 await scenario('w4wx', '第四世界的天氣（寒寂之境下雪、酸雨、紅月長草）、燈泡圖鑑（燈泡、手電筒 1～7 級、板子五級）、生物圖鑑的第四世界', {}, async ({ page, shot, check }) => {
   await page.goto(BASE + '?world=4&night=3&kit=1&cold', { waitUntil: 'load' });
   await page.waitForFunction(() => mode === 'play');

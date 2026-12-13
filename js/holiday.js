@@ -20,11 +20,12 @@
 const HOLIDAYS = [
   { id: 'newyear', name: '新年', icon: '🧧', from: [2, 1], to: [2, 20], tok: '福氣', tico: '🧧' },
   { id: 'white', name: '白色情人節', icon: '💝', from: [3, 1], to: [3, 20], tok: '心意', tico: '💝' },
-  { id: 'fool', name: '愚人節', icon: '🤡', from: [4, 1], to: [4, 20], tok: '鵝毛', tico: '🪶' },
-  { id: 'kids', name: '兒童節', icon: '🧸', from: [3, 25], to: [4, 14], tok: '積木', tico: '🧱' },   // 手稿寫 3/25～3/14，當成 3/25～4/14；跟愚人節重疊的 4/1～4/14 算愚人節（排前面的先）
+  { id: 'fool', name: '愚人節', icon: '🤡', from: [4, 1], to: [4, 20], tok: '鵝毛', tico: '🪶', show: '4/1、4/8～4/20' },
+  // 兒童節：手稿寫 3/25～3/14，當成 3/25～4/14；跟愚人節重疊的那兩個星期這樣分：4/1 當天是愚人節、4/2～4/7 是兒童節（4/4 兒童節當天）、4/8 以後是愚人節（holidayByDate；待設計師確認）
+  { id: 'kids', name: '兒童節', icon: '🧸', from: [3, 25], to: [4, 14], tok: '積木', tico: '🧱', show: '3/25～3/31、4/2～4/7' },
   { id: 'dragon', name: '端午節', icon: '🐉', from: [6, 1], to: [7, 1], tok: '魚', tico: '🐟' },
   { id: 'moon', name: '中秋節', icon: '🥮', from: [9, 1], to: [10, 1], tok: '月餅', tico: '🥮' },
-  { id: 'halloween', name: '萬聖節', icon: '🎃', from: [10, 1], to: [10, 31], tok: '糖果', tico: '🍬' },   // 10/1 那天算中秋節
+  { id: 'halloween', name: '萬聖節', icon: '🎃', from: [10, 1], to: [10, 31], tok: '糖果', tico: '🍬', show: '10/2～10/31' },   // 10/1 那天算中秋節
   { id: 'xmas', name: '聖誕節', icon: '🎄', from: [12, 10], to: [12, 30], tok: '雪花', tico: '❄️' },
 ];
 const HOLIDAY = Object.fromEntries(HOLIDAYS.map(h => [h.id, h]));
@@ -67,6 +68,7 @@ const KIDS_NEED = 12;
 const holMD = (m, d) => m * 100 + d;
 function holidayByDate(date = new Date()) {
   const v = holMD(date.getMonth() + 1, date.getDate());
+  if (v >= 402 && v <= 407) return HOLIDAY.kids;   // 4/2～4/7 算兒童節，重疊的其他日子算愚人節（清單裡排前面的先）
   return HOLIDAYS.find(h => v >= holMD(...h.from) && v <= holMD(...h.to)) || null;
 }
 let holForced = HOL_Q.has('holiday') ? HOL_Q.get('holiday') : null;   // 自動試玩也可以用 holidayForce() 換
@@ -76,7 +78,7 @@ function holidayNow() {
   if (holForced !== null) return HOLIDAY[holForced] || null;
   return HOL_AUTO ? null : holidayByDate();
 }
-const holDates = h => `${h.from[0]}/${h.from[1]}～${h.to[0]}/${h.to[1]}`;
+const holDates = h => h.show || `${h.from[0]}/${h.from[1]}～${h.to[0]}/${h.to[1]}`;
 
 // ---------- 進度（代幣、獎勵、現在用的外觀） ----------
 let holCache = null;

@@ -24,7 +24,7 @@ const PROG_KEY = 'home99_progress_v1';   // 已解鎖的世界（跟存檔分開
 const TEST_MODE = !!window.TEST_MODE;
 // 這一局不存檔、不寫進度（設計師第十一次紙條 35）：'try' 是用測試版複製的網址（?try=6）在正式版試玩還沒解鎖的關卡，
 // 'party' 是從派對大廳出發的新的一局（lobby.js）。讀照常讀，所有寫 localStorage 的存檔和進度的地方都先問 noSave()；回主選單時結束（toTitle）
-let noSaveRun = '';
+let noSaveRun = !TEST_MODE && /[?&]try=/.test(location.search) ? 'try' : '';   // 試玩網址一載入就算（載入時補圖鑑、排行榜的紀錄也不能寫）
 const noSave = () => TEST_MODE || !!noSaveRun;
 const noProg = () => TEST_MODE || noSaveRun === 'try';   // 進度（解鎖、圖鑑、LV、節日獎勵）：派對大廳出發的那一局照樣記，只是不動存檔
 // 跟朋友一起玩（js/net.js，在這個檔案之前載入）：客人玩的是房主的世界，不存檔、時間跟著房主
