@@ -18318,86 +18318,381 @@ function smlSync(e, r, t, p, dt) {
 }
 UPG.smile6 = { build: smlBuild, sync: smlSync, view: { h: 2.4, d: 4.6, cy: 1.2 } };
 
-// ---------- 沸騰醫生（酆都）：一條又粗又長、焦黑的身體直直立著，尾巴拖在後面的地上；頂著一顆燒紅、冒泡的頭，黑色的笑臉 ----------
+// 第六關雕刻人頭共用的貼圖座標（正面臉部分到比較多像素，跟 sculptGeo／headPainter 對齊）
+const faceU6 = crWarp(-Math.PI, Math.PI, a => 1 + 1.8 * Math.exp(-((a / 0.72) ** 2)));
+const faceV6 = crWarp(0, Math.PI, th => 1 + 1.6 * Math.exp(-(((th - 1.62) / 0.65) ** 2)));
+const headGeo6 = (key, pt) => sculptGeo(key, pt, faceU6, faceV6,
+  th => sstep(0.65, 0.9, th) * (1 - sstep(2.45, 2.75, th)),
+  a => sstep(-1.15, -0.88, a) * (1 - sstep(0.88, 1.15, a)),
+  [0.024, 0.026], [0.068, 0.072]);
+
+// ---------- 沸騰先生（酆都，原名沸騰醫生）：粗長焦黑的蛇蟲軀幹拖在地上，頂著一顆燙傷腫脹、皮肉焦爛的頭；
+// 照設計師第十一次紙條手稿：兩個深深凹陷的大黑眼窩往下流著兩道粗長黑血淚痕，下面一張大大張開的漆黑巨口，頭上冒著滾燙水泡 ----------
 function docPaintBody(c, w, h) {
-  const r = mottle6(c, w, h, '#2e2a28', ['12,10,10', '70,62,58', '40,34,32', '6,6,6'], 6602, 500);
-  for (let i = 0; i < 60; i++) {   // 往下流的焦痕和裂縫
-    let x = r() * w, y = r() * h * 0.7;
-    c.strokeStyle = `rgba(${r() < 0.75 ? '6,5,5' : '120,48,30'},${(0.35 + r() * 0.4).toFixed(2)})`; c.lineWidth = 0.8 + r() * 2.2; c.beginPath(); c.moveTo(x, y);
-    for (let k = 0; k < 9; k++) { x += (r() - 0.5) * 12; y += 8 + r() * 16; c.lineTo(x, y); }
+  // tubeGeo 的貼圖座標：x（u）沿著身體上下走，y（v）繞著身體一圈
+  const r = mottle6(c, w, h, '#221d1c', ['8,6,6', '54,44,40', '30,24,22', '4,4,4', '86,28,16'], 6602, 560);
+  // 正面一條深深的縱向焦裂縫（沿著 x 軸從頭一路裂到尾，照 IMG_7620 左下）
+  c.strokeStyle = 'rgba(5,3,3,.92)'; c.lineWidth = 9; c.beginPath(); c.moveTo(0, h * 0.5);
+  let sy = h * 0.5;
+  for (let x = 0; x <= w; x += 18) { sy += (r() - 0.5) * 14; c.lineTo(x, sy); }
+  c.stroke();
+  c.strokeStyle = 'rgba(180,48,18,.38)'; c.lineWidth = 2.2; c.stroke();
+  for (let i = 0; i < 90; i++) {   // 縱向焦黑龜裂紋與靠近頭部透出的暗紅餘燼
+    let x = r() * w * 0.72, y = r() * h;
+    const hot = i < 26 && x < w * 0.42;
+    c.strokeStyle = hot ? `rgba(205,58,20,${(0.32 + r() * 0.35).toFixed(2)})` : `rgba(5,3,3,${(0.48 + r() * 0.4).toFixed(2)})`;
+    c.lineWidth = hot ? 1 + r() * 1.8 : 1 + r() * 2.6; c.beginPath(); c.moveTo(x, y);
+    for (let k = 0; k < 10; k++) { x += 8 + r() * 18; y += (r() - 0.5) * 14; c.lineTo(x, y); }
     c.stroke();
   }
+  for (let i = 0; i < 70; i++) {   // 燙爛結痂的焦瘡
+    const x = r() * w * 0.7, y = r() * h, q = 3 + r() * 10;
+    c.fillStyle = `rgba(${r() < 0.5 ? '12,7,7' : '110,30,16'},${(0.22 + r() * 0.28).toFixed(2)})`;
+    c.beginPath(); c.arc(x, y, q, 0, 7); c.fill();
+  }
+}
+function docHeadPt(x, y, z, out) {
+  // 燙傷腫脹、略寬而下巴微收的詭異焦爛人頭
+  let X = x, Y = y, Z = z;
+  if (Y < 0) { const t = -Y; X *= 1 - 0.14 * t * t; Z *= 1 - 0.06 * t; }
+  const bump = 0.032 * Math.sin(x * 13 + y * 9) * Math.sin(z * 11 - y * 7) + 0.018 * Math.cos(x * 21 - z * 17);
+  let d = bump;
+  if (z > 0.05) {
+    const f = sstep(0.05, 0.35, z);
+    // 沉重腫脹的眉骨與顴骨
+    d += 0.075 * Math.exp(-((x / 0.58) ** 2) - (((y - 0.46) / 0.14) ** 2)) * f;
+    for (const s of [-1, 1]) {
+      // 兩個又大又深的漆黑眼窩
+      d -= 0.25 * Math.exp(-(((x - s * 0.33) / 0.21) ** 2) - (((y - 0.19) / 0.16) ** 2)) * f;
+      // 腫脹焦爛的顴骨
+      d += 0.065 * Math.exp(-(((x - s * 0.45) / 0.18) ** 2) - (((y + 0.02) / 0.14) ** 2)) * f;
+      // 眼窩底下直直垂落的黑血淚溝
+      d -= 0.055 * Math.exp(-(((x - s * 0.34) / 0.065) ** 2) - (((y + 0.22) / 0.32) ** 2)) * f;
+    }
+    // 燒塌扁平的鼻樑與鼻孔凹洞
+    d += 0.035 * Math.exp(-((x / 0.09) ** 2) - (((y - 0.06) / 0.11) ** 2)) * f;
+    d -= 0.065 * Math.exp(-((x / 0.09) ** 2) - (((y + 0.03) / 0.06) ** 2)) * f;
+    // 大大張開、深深凹進去的漆黑巨口（略方圓的慘叫大洞）
+    const mx = x / 0.33, my = (y + 0.33) / 0.23, m2 = mx * mx + my * my;
+    d -= 0.30 * Math.exp(-m2 * m2 * 0.7 - m2 * 0.6) * f;
+    // 嘴緣腫起撕裂的焦肉
+    d += 0.055 * Math.exp(-((Math.sqrt(m2) - 1.15) ** 2) / 0.14) * f;
+  }
+  const k = 1 + d;
+  out.set(X * k * 0.44, Y * k * 0.40, Z * k * 0.42);
+  return out;
 }
 function docPaintHead(c, w, h) {
-  const r = mottle6(c, w, h, '#9a2c20', ['200,70,40', '90,18,14', '150,40,26', '60,10,10'], 6603, 360);
-  for (let i = 0; i < 90; i++) { const x = r() * w, y = r() * h, q = 2 + r() * 7; c.strokeStyle = `rgba(255,${150 + r() * 70 | 0},110,${(0.25 + r() * 0.35).toFixed(2)})`; c.lineWidth = 1; c.beginPath(); c.arc(x, y, q, 0, 7); c.stroke(); }   // 一顆一顆的泡泡
-  const P = facePt6(w, h, 0.2, 0.42);
-  for (const s of [-1, 1]) { const [x, y] = P(s * 0.3, 0.12); c.fillStyle = '#080404'; c.beginPath(); c.ellipse(x, y, 13, 9, s * 0.25, 0, 7); c.fill(); }
-  const [mx, my] = P(0, -0.3);
-  c.strokeStyle = '#080404'; c.lineWidth = 9; c.lineCap = 'round'; c.beginPath(); c.moveTo(mx - 62, my - 20); c.quadraticCurveTo(mx, my + 34, mx + 62, my - 20); c.stroke();
-  c.fillStyle = '#080404'; c.beginPath(); c.moveTo(mx - 58, my - 18); c.quadraticCurveTo(mx, my + 30, mx + 58, my - 18); c.quadraticCurveTo(mx, my + 2, mx - 58, my - 18); c.fill();
+  const { at, soft } = headPainter(c, w, h, faceU6, faceV6);
+  const r = mottle6(c, w, h, '#8a2218', ['198,62,32', '64,12,10', '142,32,20', '34,8,8', '186,98,62'], 6603, 520);
+  // 焦皮裂縫：頭頂與兩側裂開、暗紅餘燼透出
+  for (let i = 0; i < 65; i++) {
+    let x = r() * w, y = r() * h, a = r() * 6.28;
+    c.strokeStyle = i < 25 ? `rgba(255,112,48,${(0.28 + r() * 0.35).toFixed(2)})` : `rgba(22,4,4,${(0.45 + r() * 0.38).toFixed(2)})`;
+    c.lineWidth = i < 25 ? 0.9 + r() * 1.4 : 1.2 + r() * 2.2;
+    c.beginPath(); c.moveTo(x, y);
+    for (let k = 0; k < 8; k++) { a += (r() - 0.5) * 1.1; x += Math.cos(a) * 12; y += Math.sin(a) * 12; c.lineTo(x, y); }
+    c.stroke();
+  }
+  // 燙傷破掉的水泡圈與膿泡斑
+  for (let i = 0; i < 120; i++) {
+    const x = r() * w, y = r() * h, q = 2.5 + r() * 9;
+    c.fillStyle = `rgba(${r() < 0.4 ? '230,132,82' : '54,10,8'},${(0.18 + r() * 0.25).toFixed(2)})`;
+    c.beginPath(); c.arc(x, y, q, 0, 7); c.fill();
+    c.strokeStyle = `rgba(255,${148 + r() * 75 | 0},96,${(0.24 + r() * 0.32).toFixed(2)})`;
+    c.lineWidth = 1; c.beginPath(); c.arc(x, y, q, 0, 7); c.stroke();
+  }
+  // 臉部整體暗焦陰影（眉骨壓低、下巴焦黑）
+  at(0, 0.48, () => soft(0, 0, 48, 16, '#1a0404', 0.65));
+  at(0, -0.72, () => soft(0, 0, 46, 22, '#120404', 0.72));
+  // 兩個大黑眼窩＋往下直直垂流的粗黑血淚痕（照第十一次紙條小圖）
+  for (const s of [-1, 1]) {
+    at(s * 0.33, 0.2, () => {
+      soft(0, 0, 32, 26, '#140202', 0.92);
+      // 垂流下來的焦黑血淚（兩道又粗又長、一直流到下巴邊緣，照第十一次紙條小圖）
+      c.fillStyle = '#030000';
+      c.beginPath(); c.moveTo(-16, -2); c.lineTo(-21, -68); c.lineTo(-7, -78); c.lineTo(5, -66); c.lineTo(17, -74); c.lineTo(19, -2); c.closePath(); c.fill();
+      c.fillStyle = 'rgba(34,2,2,.78)';
+      c.beginPath(); c.moveTo(-22, -4); c.lineTo(-26, -62); c.lineTo(23, -66); c.lineTo(22, -4); c.closePath(); c.fill();
+      // 深黑凹陷的寬眼洞（上方被厚眉骨壓平）
+      c.fillStyle = '#020000';
+      c.beginPath(); c.moveTo(-22, 8); c.quadraticCurveTo(0, 16, 22, 6); c.quadraticCurveTo(24, -15, 0, -16); c.quadraticCurveTo(-24, -15, -22, 8); c.closePath(); c.fill();
+      c.strokeStyle = 'rgba(130,26,14,.52)'; c.lineWidth = 2.2; c.stroke();
+    }, s);
+  }
+  // 燒塌的鼻孔暗影
+  at(0, -0.02, () => {
+    soft(0, 0, 12, 8, '#1e0404', 0.72);
+    c.fillStyle = '#050101';
+    for (const s of [-1, 1]) { c.beginPath(); c.ellipse(s * 4.5, -1, 2.6, 4.2, s * 0.25, 0, 7); c.fill(); }
+  });
+  // 大大張開的漆黑巨口（佔據下半張臉中央、死黑空洞，照第十一次紙條小圖）
+  at(0, -0.33, () => {
+    soft(0, 0, 46, 36, '#1c0202', 0.9);
+    c.fillStyle = '#010000';
+    c.beginPath();
+    c.moveTo(-34, 13); c.quadraticCurveTo(0, 23, 34, 13);
+    c.quadraticCurveTo(40, -7, 29, -22); c.quadraticCurveTo(0, -29, -29, -22);
+    c.quadraticCurveTo(-40, -7, -34, 13); c.closePath(); c.fill();
+    // 嘴緣撕裂燙爛的暗紅焦肉與往外拉扯的血裂紋
+    c.strokeStyle = '#520a08'; c.lineWidth = 4.5; c.stroke();
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * 6.28, x0 = Math.cos(a) * 33, y0 = Math.sin(a) * 23;
+      c.strokeStyle = 'rgba(10,2,2,.85)'; c.lineWidth = 1.6;
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x0 * 1.28, y0 * 1.35); c.stroke();
+    }
+  });
 }
 function docBuild(r, g) {
-  const body = withDetail(ownPhong('#ffffff', { map: tex6('docBody', 512, 1024, docPaintBody), specular: 0x1c1816, shininess: 26, shade: 0.75, ...T6 }), 'corpse', 2.5, 0.9);
-  const head = ownPhong('#ffffff', { map: tex6('docHead', 1024, 512, docPaintHead), emissive: 0x5a1208, specular: 0x802010, shininess: 50, shade: 0.5, ...T6 });
-  const bub = ownPhong('#d8482c', { emissive: 0x7a1c0a, specular: 0xffa080, shininess: 80, transparent: true, opacity: 0.85 });
-  r.mats.push(body, head, bub);
+  const body = withDetail(ownPhong('#ffffff', { map: tex6('docBody2', 1024, 512, docPaintBody), specular: 0x261a16, shininess: 28, shade: 0.72, ...T6 }), 'corpse', 2.5, 0.95);
+  // 降低頭的自發光，讓黑眼窩、黑血淚和張開的漆黑巨口保持死黑不發紅
+  const head = withDetail(ownPhong('#ffffff', { map: tex6('docHead3', 1024, 512, docPaintHead), emissive: 0x100201, specular: 0x802412, shininess: 42, shade: 0.58, ...T6 }), 'corpse', 3.2, 0.75);
+  const bub = ownPhong('#d84824', { emissive: 0x7c1c08, specular: 0xffb088, shininess: 85, transparent: true, opacity: 0.86 });
+  const toothM = withDetail(ownPhong('#423228', { specular: 0x241812, shininess: 22, shade: 0.72, ...T6 }), 'bone', 8, 0.7);
+  const eyeM = ownPhong('#050202', { specular: 0x604840, shininess: 90, ...T6 });
+  const pinM = ownBasic({ color: 0x9c8c80, ...T6 });
+  r.mats.push(body, head, bub, toothM, eyeM, pinM);
   r.body = new THREE.Group(); g.add(r.body);
-  const tube = new THREE.Mesh(tubeGeo('docBody', [[0, 2.5, 0], [0.02, 1.9, 0.06], [-0.03, 1.2, 0.02], [0, 0.6, -0.08], [0.12, 0.22, -0.5], [0.5, 0.14, -1.15], [1.15, 0.1, -1.7], [1.9, 0.07, -2.0], [2.5, 0.04, -2.05]], [0.2, 0.3, 0.37, 0.4, 0.36, 0.3, 0.2, 0.11, 0.03], 16, 44), body);
+  // 粗長焦黑的蛇蟲軀幹（尾巴拖在後面的地上）
+  const tube = new THREE.Mesh(tubeGeo('docBody2', [[0, 2.48, 0], [0.02, 1.92, 0.06], [-0.03, 1.24, 0.03], [0, 0.62, -0.08], [0.12, 0.24, -0.5], [0.52, 0.15, -1.16], [1.18, 0.1, -1.72], [1.92, 0.07, -2.02], [2.52, 0.04, -2.06]], [0.22, 0.31, 0.38, 0.41, 0.36, 0.3, 0.2, 0.11, 0.03], 18, 46), body);
   tube.castShadow = true; r.body.add(tube);
-  r.head = new THREE.Mesh(geo('docHead', () => { const s = new THREE.SphereGeometry(0.44, 30, 22); const P = s.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = 1 + 0.07 * Math.sin(x * 14) * Math.sin(y * 11 + z * 13); P.setXYZ(i, x * k * 1.18, y * k * 0.72, z * k); } s.computeVertexNormals(); return s; }), head);
-  r.head.position.set(0, 2.68, 0.02); r.head.castShadow = true; r.body.add(r.head);
-  r.bubs = [];
+  // 脖子接縫處焦爛腫脹的皮肉摺與肉瘤
   const rr = seeded(6613);
-  for (let i = 0; i < 9; i++) { const a = rr() * 6.28, b = sph(r.head, 0.05 + rr() * 0.05, Math.cos(a) * 0.36 * rr(), 0.22 + rr() * 0.08, Math.sin(a) * 0.3 * rr(), bub, 1, 1, 1, 8); b.userData.ph = rr() * 6; r.bubs.push(b); }
-  r.glow = ownSprite(glowTex, 0xff5a2a); r.glow.position.set(0, 2.7, 0.1); r.glow.scale.setScalar(1.7); g.add(r.glow);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * 6.28 + rr() * 0.3;
+    sph(r.body, 0.07 + rr() * 0.05, Math.cos(a) * 0.21, 2.38 + (rr() - 0.5) * 0.16, Math.sin(a) * 0.19, body, 1.1, 1.3, 0.9, 8);
+  }
+  // 雕刻出來的燒紅焦爛恐怖人頭
+  r.head = new THREE.Group(); r.head.position.set(0, 2.74, 0.03); r.body.add(r.head);
+  const hm = new THREE.Mesh(headGeo6('docHead2', docHeadPt), head);
+  hm.castShadow = true; r.head.add(hm);
+  // 深黑眼窩深處若隱若現的極小死灰針孔眼（遠看是空洞黑眼窩，近看寒毛直豎）
+  for (const s of [-1, 1]) {
+    const eg = new THREE.Group(); eg.position.set(s * 0.135, 0.078, 0.295); r.head.add(eg);
+    sph(eg, 0.042, 0, 0, 0, eyeM, 1, 1, 1, 10);
+    sph(eg, 0.006, 0, 0.002, 0.041, pinM, 1, 1, 0.5, 6);
+  }
+  // 漆黑巨口深處隱約浮出的焦黑爛牙（退後一點，不破壞大黑洞的視覺壓迫感）
+  for (const up of [1, -1]) for (let i = 0; i < 6; i++) {
+    const u = -0.72 + 1.44 * (i + 0.5) / 6, ang = u * 0.5;
+    const t = new THREE.Mesh(geo('docTooth', () => new THREE.ConeGeometry(0.012, 1, 5).translate(0, -0.5, 0)), toothM);
+    const L = 0.022 + rr() * 0.018;
+    t.scale.set(0.8 + rr() * 0.3, L, 0.7);
+    t.position.set(Math.sin(ang) * 0.165, up > 0 ? -0.098 : -0.185, 0.238 + Math.cos(ang) * 0.055);
+    t.rotation.set(up > 0 ? 0.18 : Math.PI - 0.18, 0, (rr() - 0.5) * 0.35);
+    r.head.add(t);
+  }
+  // 頭頂、太陽穴與下顎冒出的滾燙水泡（動態鼓脹破裂）
+  r.bubs = [];
+  for (let i = 0; i < 14; i++) {
+    const a = rr() * 6.28, top = i < 9;
+    const bx = Math.cos(a) * (top ? 0.1 + rr() * 0.28 : 0.32 + rr() * 0.08);
+    const by = top ? 0.24 + rr() * 0.14 : -0.12 + rr() * 0.32;
+    const bz = Math.sin(a) * (top ? 0.1 + rr() * 0.26 : 0.24) - (top ? 0 : 0.06);
+    const b = sph(r.head, 0.038 + rr() * 0.048, bx, by, bz, bub, 1, 0.9, 1, 8);
+    b.userData.ph = rr() * 6; r.bubs.push(b);
+  }
+  r.glow = ownSprite(glowTex, 0xff5222); r.glow.position.set(0, 2.75, 0.12); r.glow.scale.setScalar(1.85); g.add(r.glow);
   r.mats.push(r.glow.material);
 }
 function docSync(e, r, t) {
   r.body.rotation.z = Math.sin(t * 0.9 + e.wob) * 0.06; r.body.rotation.x = Math.sin(t * 0.7) * 0.04;
-  r.head.rotation.z = Math.sin(t * 1.3) * 0.12;
-  for (const b of r.bubs) { const k = (t * 1.6 + b.userData.ph) % 1; b.scale.setScalar(0.3 + k * 1.1); b.visible = k < 0.9; }
-  r.glow.material.opacity *= 0.35 + 0.12 * Math.sin(t * 6);
+  const tw = Math.sin(t * 19 + e.wob) > 0.95 ? (Math.sin(t * 53) * 0.06) : 0;   // 偶爾微抽搐
+  r.head.rotation.z = Math.sin(t * 1.2) * 0.1 + tw;
+  r.head.rotation.x = Math.sin(t * 0.85) * 0.05;
+  for (const b of r.bubs) { const k = (t * 1.65 + b.userData.ph) % 1; b.scale.setScalar(0.28 + k * 1.15); b.visible = k < 0.9; }
+  r.glow.material.opacity *= 0.32 + 0.14 * Math.sin(t * 6);
 }
-UPG.doctor6 = { build: docBuild, sync: docSync, view: { h: 3.2, d: 6.6, cy: 1.5 } };
+UPG.doctor6 = { build: docBuild, sync: docSync, view: { h: 3.2, d: 6.6, cy: 1.55 } };
 
-// ---------- 冷頭怪物（閻羅）：粉紅色、像駱馬的四腳獸，背上一點一點的斑；長長的紅脖子上一顆深紅色的頭，黑色的笑臉 ----------
+// ---------- 人頭怪物（閻羅，原名冷頭怪物）：粉紅色、像駱馬的四腳獸，背上有暗紅斑點；長長的血肉脖子上一顆光禿禿的恐怖人頭
+// （照設計師第十一次紙條手稿「頭是這樣 不要亂改」：沒有動物耳朵、圓圓深黑大眼、清楚的人鼻、大幅往上咧開的漆黑詭異笑嘴） ----------
 function cldPaintBody(c, w, h) {
-  const r = mottle6(c, w, h, '#c98a94', ['168,96,110', '226,170,176', '150,80,96', '236,196,196'], 6604, 420);
-  for (let i = 0; i < 150; i++) { const x = w * (0.2 + r() * 0.6), y = h * (0.1 + r() * 0.45); c.fillStyle = `rgba(110,52,60,${(0.3 + r() * 0.4).toFixed(2)})`; c.beginPath(); c.arc(x, y, 1.2 + r() * 2.2, 0, 7); c.fill(); }   // 背上的斑點
-  for (let i = 0; i < 700; i++) { const x = r() * w, y = r() * h; c.strokeStyle = `rgba(${r() < 0.5 ? '120,60,72' : '240,200,204'},${(0.12 + r() * 0.2).toFixed(2)})`; c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (r() - 0.5) * 3, y + 4 + r() * 7); c.stroke(); }   // 短短的毛
+  const r = mottle6(c, w, h, '#c47c88', ['152,72,88', '214,154,162', '128,54,70', '228,184,188', '92,36,48'], 6604, 480);
+  // 背上的暗紅褐斑點與血絲肌紋（照 IMG_7620 右上）
+  for (let i = 0; i < 190; i++) {
+    const x = w * (0.14 + r() * 0.72), y = h * (0.08 + r() * 0.5);
+    c.fillStyle = `rgba(${86 + r() * 36 | 0},${32 + r() * 22 | 0},${42 + r() * 20 | 0},${(0.32 + r() * 0.42).toFixed(2)})`;
+    c.beginPath(); c.ellipse(x, y, 1.4 + r() * 3.2, 1 + r() * 2.4, r() * 3, 0, 7); c.fill();
+  }
+  for (let i = 0; i < 900; i++) {   // 稀疏粗糙的短毛
+    const x = r() * w, y = r() * h;
+    c.strokeStyle = `rgba(${r() < 0.55 ? '108,44,58' : '236,192,196'},${(0.14 + r() * 0.22).toFixed(2)})`;
+    c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (r() - 0.5) * 3.5, y + 4 + r() * 8); c.stroke();
+  }
+}
+function cldPaintNeck(c, w, h) {
+  // tubeGeo 的貼圖座標：x（u）沿著脖子從下往上走，y（v）繞著脖子一圈；讓血管與筋腱順著脖子垂直延伸，底部顏色跟胸口融合
+  const r = mottle6(c, w, h, '#ba606e', ['148,46,62', '204,132,140', '96,26,40', '176,84,96'], 6614, 380);
+  const g0 = c.createLinearGradient(0, 0, w, 0);
+  g0.addColorStop(0, 'rgba(196,124,136,.65)'); g0.addColorStop(0.28, 'rgba(176,72,86,0)'); g0.addColorStop(1, 'rgba(156,56,70,.35)');
+  c.fillStyle = g0; c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 42; i++) {
+    let x = 0, y = r() * h;
+    c.strokeStyle = `rgba(${r() < 0.6 ? '102,24,38' : '222,158,166'},${(0.18 + r() * 0.24).toFixed(2)})`;
+    c.lineWidth = 1.2 + r() * 2.2; c.beginPath(); c.moveTo(x, y);
+    for (let k = 0; k < 10; k++) { x += w / 10; y += (r() - 0.5) * 10; c.lineTo(x, y); }
+    c.stroke();
+  }
+  for (let i = 0; i < 420; i++) {   // 脖子表面稀稀落落的短毛
+    const x = r() * w, y = r() * h;
+    c.strokeStyle = `rgba(${r() < 0.5 ? '110,40,54' : '232,188,194'},${(0.1 + r() * 0.16).toFixed(2)})`;
+    c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 4 + r() * 6, y + (r() - 0.5) * 2.5); c.stroke();
+  }
+}
+function cldHeadPt(x, y, z, out) {
+  // 光禿禿的詭異真實人頭：削瘦顴骨、深凹大眼窩、清楚人鼻、大幅往上扯開的漆黑笑嘴（沒有動物耳朵！）
+  let X = x, Y = y, Z = z;
+  if (Y < 0) { const t = -Y; X *= 1 - 0.18 * t * t; Z *= 1 - 0.08 * t * t; }
+  if (Y > 0.25) { const t = (Y - 0.25) / 0.75; X *= 1 - 0.06 * t * t; }   // 太陽穴與頭頂微收，不再像圓氣球
+  let d = 0.012 * Math.sin(x * 11 + y * 9) * Math.sin(z * 10);
+  if (z > 0.05) {
+    const f = sstep(0.05, 0.35, z);
+    // 眉骨與凹陷瘦削的雙頰
+    d += 0.055 * Math.exp(-((x / 0.54) ** 2) - (((y - 0.48) / 0.13) ** 2)) * f;
+    for (const s of [-1, 1]) {
+      // 兩顆深凹大黑眼窩（微帶一高一低的詭異不對稱，照第十一次紙條小圖）
+      const ey = s < 0 ? 0.28 : 0.24;
+      d -= 0.24 * Math.exp(-(((x - s * 0.26) / 0.18) ** 2) - (((y - ey) / 0.17) ** 2)) * f;
+      // 瘦削深凹的兩頰與緊繃突起的法令紋
+      d -= 0.068 * Math.exp(-(((x - s * 0.48) / 0.17) ** 2) - (((y + 0.1) / 0.2) ** 2)) * f;
+      d += 0.06 * Math.exp(-(((x - s * 0.34) / 0.13) ** 2) - (((y + 0.03) / 0.15) ** 2)) * f;
+    }
+    // 中間清楚立體的人鼻（照第十一次紙條小圖）
+    d += 0.125 * Math.exp(-((x / 0.085) ** 2) - (((y + 0.02) / 0.11) ** 2)) * f;
+    d += 0.07 * Math.exp(-((x / 0.055) ** 2) - (((y - 0.1) / 0.13) ** 2)) * f;
+    // 從鼻下往兩側大幅往上咧開的漆黑大笑嘴槽
+    const smileY = -0.37 + 0.31 * ((x / 0.46) ** 2);
+    if (Math.abs(x) < 0.56) {
+      d -= 0.21 * Math.exp(-(((y - smileY) / 0.11) ** 2)) * (1 - sstep(0.4, 0.55, Math.abs(x))) * f;
+      d += 0.06 * Math.exp(-((x / 0.28) ** 2) - (((y + 0.64) / 0.14) ** 2)) * f;
+    }
+  }
+  const k = 1 + d;
+  out.set(X * k * 0.285, Y * k * 0.35, Z * k * 0.30);
+  return out;
 }
 function cldPaintHead(c, w, h) {
-  mottle6(c, w, h, '#8c2030', ['150,40,50', '70,12,22', '190,70,76', '50,8,16'], 6605, 320);
-  const P = facePt6(w, h, 0.2, 0.42);
-  for (const s of [-1, 1]) { const [x, y] = P(s * 0.34, 0.2); c.fillStyle = '#060304'; c.beginPath(); c.ellipse(x, y, 9, 11, 0, 0, 7); c.fill(); c.fillStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.arc(x - 2, y - 3, 1.8, 0, 7); c.fill(); }
-  const [mx, my] = P(0, -0.28);
-  c.strokeStyle = '#060304'; c.lineWidth = 10; c.lineCap = 'round'; c.beginPath(); c.moveTo(mx - 50, my - 26); c.quadraticCurveTo(mx - 6, my + 40, mx + 56, my - 34); c.stroke();
-  c.lineWidth = 5; c.beginPath(); c.moveTo(mx - 50, my - 26); c.lineTo(mx - 60, my - 34); c.moveTo(mx + 56, my - 34); c.lineTo(mx + 66, my - 40); c.stroke();
+  const { at, soft, curve } = headPainter(c, w, h, faceU6, faceV6);
+  // 蒼白陰森粉紅屍膚，帶暗紅充血陰影與紫灰凍傷斑（照 IMG_7620 右上）
+  const r = mottle6(c, w, h, '#be7a84', ['136,48,62', '208,166,172', '96,28,40', '224,188,192', '104,58,82'], 6605, 520);
+  at(0, 0.05, () => soft(0, 0, 56, 62, '#dcbbc0', 0.36));
+  at(0, 0.65, () => soft(0, 0, 58, 28, '#6e2030', 0.32));
+  at(0, -0.78, () => soft(0, 0, 58, 30, '#5a1422', 0.65));
+  for (const s of [-1, 1]) at(s * 0.52, -0.1, () => soft(0, 0, 22, 34, '#5a1a28', 0.42));   // 瘦削凹頰陰影
+  // 細細的紫紅凍傷微血管
+  for (let i = 0; i < 48; i++) {
+    let x = r() * w, y = r() * h, a = r() * 6.28;
+    c.strokeStyle = `rgba(92,24,44,${(0.18 + r() * 0.22).toFixed(2)})`; c.lineWidth = 0.8 + r() * 1.1;
+    c.beginPath(); c.moveTo(x, y);
+    for (let k = 0; k < 7; k++) { a += (r() - 0.5) * 1.1; x += Math.cos(a) * 10; y += Math.sin(a) * 10; c.lineTo(x, y); }
+    c.stroke();
+  }
+  // 兩顆又大又深的黑眼窩（照第十一次紙條小圖 & IMG_7620 右上：深邃漆黑、略帶不對稱的死盯空洞）
+  for (const [s, ey] of [[-1, 0.28], [1, 0.24]]) {
+    at(s * 0.26, ey, () => {
+      soft(0, 0, 26, 25, '#3a0a16', 0.88);
+      soft(0, -10, 20, 10, '#24050e', 0.78);
+      c.fillStyle = '#040103';
+      c.beginPath(); c.ellipse(0, 0, 16, 17, s * 0.1, 0, 7); c.fill();
+      c.strokeStyle = 'rgba(72,12,24,.75)'; c.lineWidth = 2.4; c.stroke();
+    });
+  }
+  // 清楚寫實的人鼻與兩個黑鼻孔（照第十一次紙條小圖兩眼下方正中央的三角形鼻子）
+  at(0, -0.01, () => {
+    soft(0, 6, 6, 14, '#ebd0d4', 0.3);
+    soft(0, -7, 12, 6, '#48101c', 0.65);
+    c.strokeStyle = 'rgba(78,18,30,.85)'; c.lineWidth = 2.4; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(-4.5, 11); c.lineTo(-8.5, -5.5); c.quadraticCurveTo(0, -10, 8.5, -5.5); c.lineTo(4.5, 11); c.stroke();
+    c.fillStyle = '#0c0206';
+    for (const s of [-1, 1]) { c.beginPath(); c.ellipse(s * 4.5, -6, 2.8, 2.2, -s * 0.35, 0, 7); c.fill(); }
+  });
+  // 大幅往上咧開的漆黑 U 形／新月形恐怖笑嘴（照第十一次紙條小圖 & IMG_7620 右上）
+  at(0, -0.34, () => {
+    soft(0, 0, 52, 30, '#440a16', 0.52);
+    for (const s of [-1, 1]) {
+      curve([s * 12, 26, s * 36, 24, s * 50, 8], 'rgba(66,12,22,.82)', 2.8);
+      curve([s * 42, 18, s * 52, 26, s * 56, 30], 'rgba(44,6,14,.7)', 2);
+    }
+    c.fillStyle = '#030002';
+    c.beginPath();
+    c.moveTo(-48, 25);
+    c.quadraticCurveTo(-26, -21, 0, -21);
+    c.quadraticCurveTo(26, -21, 50, 27);
+    c.quadraticCurveTo(25, -3, 0, -3);
+    c.quadraticCurveTo(-25, -3, -48, 25);
+    c.closePath(); c.fill();
+    c.strokeStyle = '#120206'; c.lineWidth = 3.5; c.lineCap = 'round'; c.stroke();
+    // 嘴縫極深處隱約浮出的暗沉發黃細牙（不搶過漆黑大笑嘴的主印象）
+    for (let i = 0; i < 9; i++) {
+      const u = (i + 0.5) / 9, tx = -28 + u * 56, ty = -6 - (1 - ((u - 0.5) * 2) ** 2) * 5;
+      c.fillStyle = `rgba(148,128,108,${(0.24 + r() * 0.16).toFixed(2)})`;
+      c.fillRect(tx - 2.2, ty - 2, 4.2, 5.2);
+    }
+    for (const s of [-1, 1]) {
+      c.strokeStyle = 'rgba(98,12,20,.82)'; c.lineWidth = 2.2;
+      c.beginPath(); c.moveTo(s * 46, 24); c.lineTo(s * 54, 33); c.stroke();
+    }
+  });
+}
+function cldEyeTex() {
+  return tex6('cldEye3', 256, 128, (c, w, h) => {
+    // 陰森幽暗的深眼窩眼球（不做亮白卡通眼白）：暗紫灰眼白裡一顆死白細環與漆黑瞳孔，像從黑洞深處直盯過來
+    c.fillStyle = '#090306'; c.fillRect(0, 0, w, h);
+    const g = c.createRadialGradient(w / 2, h / 2, 6, w / 2, h / 2, h * 0.44);
+    g.addColorStop(0, '#443238'); g.addColorStop(0.55, '#221016'); g.addColorStop(1, '#070204');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#050204'; c.beginPath(); c.arc(w / 2, h / 2, 18, 0, 7); c.fill();
+    c.strokeStyle = 'rgba(182,168,166,.65)'; c.lineWidth = 2.4; c.beginPath(); c.arc(w / 2, h / 2, 12.5, 0, 7); c.stroke();
+    c.fillStyle = '#020001'; c.beginPath(); c.arc(w / 2, h / 2, 8.5, 0, 7); c.fill();
+    c.fillStyle = 'rgba(225,228,236,.68)'; c.beginPath(); c.arc(w / 2 - 3, h / 2 - 3, 2.2, 0, 7); c.fill();
+  });
 }
 function cldBuild(r, g) {
-  const fur = withDetail(ownLM('#ffffff', { map: tex6('cldBody', 512, 512, cldPaintBody), shade: 0.7, ...T6 }), 'fur', 4, 1);
-  const leg = withDetail(ownLM('#a8606e', { shade: 0.7, ...T6 }), 'fur', 5, 1), hoof = ownLM('#3a2228', { shade: 0.6, ...T6 });
-  const neck = withDetail(ownLM('#b23a48', { shade: 0.7, ...T6 }), 'fur', 4, 0.9);
-  const head = ownPhong('#ffffff', { map: tex6('cldHead', 1024, 512, cldPaintHead), specular: 0x401018, shininess: 24, shade: 0.65, ...T6 });
-  r.mats.push(fur, leg, hoof, neck, head);
+  const fur = withDetail(ownLM('#ffffff', { map: tex6('cldBody2', 512, 512, cldPaintBody), shade: 0.72, ...T6 }), 'fur', 4, 1);
+  const leg = withDetail(ownLM('#a85c6a', { shade: 0.72, ...T6 }), 'fur', 5, 1), hoof = ownLM('#2e1a20', { shade: 0.6, ...T6 });
+  const neck = withDetail(ownLM('#ffffff', { map: tex6('cldNeck3', 512, 512, cldPaintNeck), shade: 0.7, ...T6 }), 'skin', 4, 0.85);
+  const head = withDetail(ownPhong('#ffffff', { map: tex6('cldHead3', 1024, 512, cldPaintHead), specular: 0x482028, shininess: 26, shade: 0.66, ...T6 }), 'skin', 4, 0.75);
+  const eyeM = ownPhong('#ffffff', { map: cldEyeTex(), specular: 0xd0c4c8, shininess: 110, shade: 0.45, ...T6 });
+  r.mats.push(fur, leg, hoof, neck, head, eyeM);
   r.body = new THREE.Group(); g.add(r.body);
-  // 身體：橫著的一顆長橢圓（頭朝 +z）
-  const torso = new THREE.Mesh(geo('cldTorso', () => { const s = new THREE.SphereGeometry(0.5, 30, 22); s.rotateX(Math.PI / 2); s.scale(0.92, 0.9, 1.75); return s; }), fur);
+  // 四腳獸軀幹：骨感帶肩胛、微凹腰腹與肋骨起伏
+  const torso = new THREE.Mesh(geo('cldTorso2', () => {
+    const t = loftGeo('cldTorsoRaw2', [
+      { y: -0.95, w: 0.16, d: 0.15 }, { y: -0.78, w: 0.37, d: 0.38 }, { y: -0.45, w: 0.41, d: 0.44, wv: 0.008 },
+      { y: -0.1, w: 0.35, d: 0.38 }, { y: 0.22, w: 0.43, d: 0.45, wv: 0.01 }, { y: 0.54, w: 0.39, d: 0.42 },
+      { y: 0.76, w: 0.25, d: 0.26 },
+    ], { seg: 24, sub: 4, capA: 0.08, capB: 0.08 });
+    t.rotateX(Math.PI / 2);
+    return t;
+  }), fur);
   torso.position.set(0, 1.18, -0.35); torso.castShadow = true; r.body.add(torso);
-  sph(r.body, 0.16, 0, 1.3, -1.25, fur, 0.7, 1, 1.5, 10).rotation.x = -0.7;   // 短尾巴
+  // 短短垂下的肉尾
+  const tail = new THREE.Mesh(tubeGeo('cldTail2', [[0, 1.24, -1.2], [0, 1.14, -1.36], [0, 0.94, -1.42]], [0.1, 0.075, 0.035], 8, 8), fur);
+  tail.castShadow = true; r.body.add(tail);
+  // 四條長腿：起點收進肩胛與臀部裡面，不露出硬切面
   r.legs = [];
-  for (const [sx, z] of [[-1, 0.3], [1, 0.3], [-1, -0.95], [1, -0.95]]) {
-    const L = limb6(r.body, 'cldLeg' + sx + z, [[sx * 0.26, 1.0, z], [sx * 0.28, 0.6, z + 0.05], [sx * 0.27, 0.3, z - 0.03], [sx * 0.27, 0.05, z]], [0.13, 0.085, 0.06, 0.055], leg, 8, 10);
-    sph(L.piv, 0.075, L.end[0], L.end[1], L.end[2] + 0.03, hoof, 1, 0.7, 1.3, 8);
+  for (const [sx, z] of [[-1, 0.22], [1, 0.22], [-1, -0.92], [1, -0.92]]) {
+    const L = limb6(r.body, 'cldLeg3' + sx + z, [[sx * 0.22, 1.14, z], [sx * 0.27, 0.64, z + (z > 0 ? 0.08 : -0.06)], [sx * 0.26, 0.32, z - 0.02], [sx * 0.26, 0.05, z]], [0.14, 0.08, 0.055, 0.05], leg, 8, 10);
+    sph(L.piv, 0.135, 0, 0, 0, fur, 1, 1.05, 1.05, 8);
+    sph(L.piv, 0.072, L.end[0], L.end[1], L.end[2] + 0.03, hoof, 0.95, 0.7, 1.35, 8);
     r.legs.push(L.piv);
   }
-  // 脖子和頭：脖子從肩膀往上、往前伸；頭上兩隻豎起來的小耳朵
-  r.neck = new THREE.Group(); r.neck.position.set(0, 1.42, 0.38); r.body.add(r.neck);
-  const nm = new THREE.Mesh(tubeGeo('cldNeck', [[0, -0.1, -0.05], [0, 0.4, 0.1], [0, 0.85, 0.16], [0, 1.22, 0.24]], [0.24, 0.17, 0.15, 0.14], 12, 14), neck); nm.castShadow = true; r.neck.add(nm);
-  r.head = new THREE.Mesh(geo('cldHead', () => { const s = new THREE.SphereGeometry(0.27, 28, 20); s.scale(0.95, 1.12, 1.05); return s; }), head);
-  r.head.position.set(0, 1.4, 0.3); r.head.castShadow = true; r.neck.add(r.head);
-  for (const s of [-1, 1]) { const ear = sph(r.neck, 0.07, s * 0.17, 1.68, 0.24, neck, 0.6, 1.6, 0.4, 8); ear.rotation.z = -s * 0.35; }
+  // 長長的血肉脖子（底座深埋進胸口、加一層毛皮肩領無縫過渡）頂著一顆光禿禿的恐怖人頭（沒有動物耳朵！）
+  sph(r.body, 0.27, 0, 1.32, 0.24, fur, 0.96, 0.96, 1.08, 12);
+  r.neck = new THREE.Group(); r.neck.position.set(0, 1.32, 0.28); r.body.add(r.neck);
+  const nm = new THREE.Mesh(tubeGeo('cldNeck3', [[0, -0.22, -0.18], [0, 0.32, 0.08], [0, 0.84, 0.18], [0, 1.28, 0.26]], [0.26, 0.18, 0.145, 0.125], 14, 18), neck);
+  nm.castShadow = true; r.neck.add(nm);
+  r.head = new THREE.Group(); r.head.position.set(0, 1.48, 0.31); r.neck.add(r.head);
+  const hm = new THREE.Mesh(headGeo6('cldHead3', cldHeadPt), head);
+  hm.castShadow = true; r.head.add(hm);
+  // 深黑眼窩裡一高一低、幽暗死盯著人的 3D 眼球（退深一點不變卡通凸眼）
+  for (const [s, ey] of [[-1, 0.28], [1, 0.24]]) {
+    const eb = new THREE.Mesh(geo('cldEyeBall', () => new THREE.SphereGeometry(0.045, 14, 12)), eyeM);
+    eb.position.set(s * 0.072, ey * 0.34, 0.222);
+    eb.rotation.y = -Math.PI / 2;   // 貼圖正面（u = 0.5）轉朝 +z
+    r.head.add(eb);
+  }
   r.frost = ownSprite(glowTex, 0x9ad8ff); r.frost.position.set(0, 0.25, 0); r.frost.scale.set(4.5, 1.2, 1); g.add(r.frost); r.mats.push(r.frost.material);
 }
 function cldSync(e, r, t, p, dt) {
@@ -18406,71 +18701,264 @@ function cldSync(e, r, t, p, dt) {
   r.body.position.y = Math.abs(Math.sin(w * 2)) * 0.03 * walk;
   const low = ch ? (ch.wind > 0 ? 1 : 0.85) : 0;   // 要衝之前把頭低下來
   r.neck.rotation.x += (low * 1.05 + Math.sin(t * 0.8) * 0.05 - r.neck.rotation.x) * Math.min(1, dt * 6);
-  r.head.rotation.z = Math.sin(t * 0.6 + e.wob) * 0.14;
+  const tw = Math.sin(t * 15 + e.wob) > 0.96 ? 0.1 : 0;
+  r.head.rotation.z = Math.sin(t * 0.55 + e.wob) * 0.18 + tw;
+  r.head.rotation.x = -low * 0.35 + Math.sin(t * 0.9) * 0.05;   // 低頭衝刺時那張人臉仍抬起死盯著你
   if (ch) r.g.rotation.y = faceRot(e.face || 0);
   r.frost.material.opacity *= 0.25 + 0.08 * Math.sin(t * 2);
 }
-UPG.cold6 = { build: cldBuild, sync: cldSync, view: { h: 3.0, d: 6.0, cy: 1.5 } };
+UPG.cold6 = { build: cldBuild, sync: cldSync, view: { h: 3.15, d: 6.5, cy: 1.6 } };
 
-// ---------- 老師（域主）：設計師說「變成胖的」。圓滾滾的肚子把綠色長袖撐得緊緊的、藍色的褲子、兩隻手垂在身體兩邊；
-// 光頭上幾根亂翹的頭髮、黑眼圈的大眼睛、粗眉毛、一條長鼻子、紅嘴唇 ----------
-function tchPaintHead(c, w, h) {
-  const r = mottle6(c, w, h, '#c9a26e', ['168,128,84', '222,186,136', '140,100,66', '196,150,110'], 6606, 300);
-  const P = facePt6(w, h, 0.2, 0.42);
-  for (const s of [-1, 1]) {
-    const [x, y] = P(s * 0.3, 0.22);
-    const g = c.createRadialGradient(x, y, 6, x, y, 34); g.addColorStop(0, 'rgba(40,20,22,.95)'); g.addColorStop(1, 'rgba(60,30,30,0)'); c.fillStyle = g; c.beginPath(); c.arc(x, y, 34, 0, 7); c.fill();   // 黑眼圈
-    c.fillStyle = '#ece6da'; c.beginPath(); c.ellipse(x, y, 19, 15, 0, 0, 7); c.fill();
-    c.fillStyle = '#3a1410'; c.beginPath(); c.arc(x + s * 2, y + 1, 9, 0, 7); c.fill(); c.fillStyle = '#050303'; c.beginPath(); c.arc(x + s * 2, y + 1, 4.5, 0, 7); c.fill();
-    c.strokeStyle = 'rgba(150,30,30,.6)'; c.lineWidth = 0.8; for (let k = 0; k < 6; k++) { c.beginPath(); c.moveTo(x + (r() - 0.5) * 30, y + (r() - 0.5) * 22); c.lineTo(x + s * 2, y + 1); c.stroke(); }
-    c.strokeStyle = '#17100c'; c.lineWidth = 8; c.lineCap = 'round'; c.beginPath(); c.moveTo(x - s * 26, y - 30); c.lineTo(x + s * 20, y - 20); c.stroke();   // 往中間壓下來的粗眉毛
+// ---------- 老師（域主）：維持原創的「胖胖」造型，全面升級成極致寫實的恐怖谷臉孔：
+// 蠟黃屍灰的油膩光頭、雙下巴與深凹紫黑眼窩、微凸血絲大眼配針孔瞳孔、乾裂塗滿暗紅唇膏微張露焦黃牙的嘴、狂亂炸開的稀疏黑長髮；
+// 髒舊發霉的綠色長袖毛衣撐在圓滾大肚子上、污漬藍長褲、五指彎曲黑指甲的詭異雙手 ----------
+function tchHeadPt(x, y, z, out) {
+  let X = x, Y = y, Z = z;
+  // 肥腫寬大的雙下巴與下垂腮幫子
+  if (Y < 0) {
+    const t = -Y;
+    X *= 1 + 0.15 * sstep(0.05, 0.72, t) * (1 - 0.35 * sstep(0.75, 1, t));
+    Z *= Z > 0 ? 1 + 0.14 * sstep(0.2, 0.85, t) : 1 + 0.08 * t;
   }
-  const [nx, ny] = P(0, 0.2);
-  c.strokeStyle = 'rgba(90,56,34,.9)'; c.lineWidth = 4; c.beginPath(); c.moveTo(nx, ny - 10); c.lineTo(nx - 3, ny + 64); c.lineTo(nx + 9, ny + 68); c.stroke();
-  const [mx, my] = P(0, -0.42);
-  c.fillStyle = '#b8201c'; c.beginPath(); c.ellipse(mx, my, 34, 10, 0, 0, 7); c.fill(); c.strokeStyle = '#5a0c0a'; c.lineWidth = 2; c.beginPath(); c.moveTo(mx - 34, my); c.quadraticCurveTo(mx, my + 5, mx + 34, my); c.stroke();
-  for (let i = 0; i < 26; i++) { c.fillStyle = `rgba(110,74,48,${(0.2 + r() * 0.3).toFixed(2)})`; c.beginPath(); c.arc(w * 0.25 + (r() - 0.5) * 220, h * 0.5 + (r() - 0.5) * 220, 1 + r() * 2.5, 0, 7); c.fill(); }   // 斑
+  let d = 0.012 * Math.sin(x * 13 + y * 11) * Math.sin(z * 12);
+  if (z > 0.05) {
+    const f = sstep(0.05, 0.38, z);
+    // 憤怒緊皺的粗重眉骨與川字紋凹槽
+    d += 0.085 * Math.exp(-((x / 0.54) ** 2) - (((y - 0.41) / 0.12) ** 2)) * f;
+    d -= 0.055 * Math.exp(-((x / 0.07) ** 2) - (((y - 0.34) / 0.11) ** 2)) * f;
+    for (const s of [-1, 1]) {
+      // 深深凹進去的眼窩（讓 3D 血絲眼球詭異地嵌在陰影裡）
+      d -= 0.22 * Math.exp(-(((x - s * 0.29) / 0.17) ** 2) - (((y - 0.18) / 0.14) ** 2)) * f;
+      // 浮腫下垂的大眼袋
+      d += 0.068 * Math.exp(-(((x - s * 0.29) / 0.15) ** 2) - (((y - 0.01) / 0.065) ** 2)) * f;
+      // 油膩垂垮的顴骨與腮幫子
+      d += 0.072 * Math.exp(-(((x - s * 0.44) / 0.19) ** 2) - (((y + 0.26) / 0.22) ** 2)) * f;
+      // 深如刀割的法令紋
+      d -= 0.052 * Math.exp(-(((x - s * (0.2 + (-y) * 0.22)) / 0.055) ** 2) - (((y + 0.24) / 0.22) ** 2)) * f;
+    }
+    // 立體垂長的大肉鼻與鼻翼
+    d += 0.175 * Math.exp(-((x / 0.095) ** 2) - (((y + 0.12) / 0.12) ** 2)) * f;
+    d += 0.095 * Math.exp(-((x / 0.06) ** 2) - (((y - 0.06) / 0.14) ** 2)) * f;
+    for (const s of [-1, 1]) d += 0.055 * Math.exp(-(((x - s * 0.11) / 0.065) ** 2) - (((y + 0.15) / 0.065) ** 2)) * f;
+    // 腫脹微張開的血紅厚唇與暗黑嘴縫
+    d += 0.072 * Math.exp(-((x / 0.26) ** 2) - (((y + 0.34) / 0.055) ** 2)) * f;   // 上唇
+    d += 0.075 * Math.exp(-((x / 0.25) ** 2) - (((y + 0.47) / 0.06) ** 2)) * f;    // 下唇
+    d -= 0.155 * Math.exp(-((x / 0.23) ** 2) - (((y + 0.405) / 0.052) ** 2)) * f;  // 微張開的黑嘴縫
+    // 垂垮的雙下巴肉
+    d += 0.07 * Math.exp(-((x / 0.32) ** 2) - (((y + 0.68) / 0.14) ** 2)) * f;
+  }
+  const k = 1 + d;
+  out.set(X * k * 0.275, Y * k * 0.345, Z * k * 0.285);
+  return out;
+}
+function tchPaintHead(c, w, h) {
+  const { at, soft, curve } = headPainter(c, w, h, faceU6, faceV6);
+  // 病態蠟黃屍灰的油膩膚色
+  const r = mottle6(c, w, h, '#b89468', ['140,104,68', '202,172,126', '104,78,56', '156,118,92', '128,124,90'], 6606, 520);
+  // 光頭與太陽穴底下浮出的青紫靜脈血管
+  c.lineCap = 'round';
+  for (let i = 0; i < 28; i++) {
+    let x = r() * w, y = r() * h * 0.65, a = r() * 6.28;
+    c.strokeStyle = `rgba(76,84,116,${(0.16 + r() * 0.18).toFixed(2)})`; c.lineWidth = 1.2 + r() * 1.6;
+    c.beginPath(); c.moveTo(x, y);
+    for (let k = 0; k < 10; k++) { a += (r() - 0.5) * 0.9; x += Math.cos(a) * 11; y += Math.sin(a) * 11; c.lineTo(x, y); }
+    c.stroke();
+  }
+  // 額頭深層抬頭紋與眉間怒紋
+  at(0, 0.56, () => {
+    for (const dy of [-4, 4, 12]) curve([-32, dy, 0, dy - 3, 32, dy], 'rgba(72,44,28,.55)', 2.2);
+  });
+  at(0, 0.35, () => {
+    for (const s of [-1, 1]) curve([s * 4, 12, s * 3, 0, s * 5, -10], 'rgba(58,30,20,.72)', 2.6);
+  });
+  // 兩個深紫黑、重度瘀青的黑眼窩＋兇狠往鼻樑壓低的粗亂眉毛（＼／）
+  for (const s of [-1, 1]) {
+    at(s * 0.29, 0.18, () => {
+      soft(0, -1, 29, 25, '#16060c', 0.94);
+      soft(0, -13, 22, 10, '#2a0e18', 0.86);   // 下垂烏青大眼袋
+      curve([-18, -14, 0, -21, 18, -13], 'rgba(34,10,16,.78)', 2.6);
+      // 深陷的眼洞底色（嵌 3D 血絲眼球）
+      c.fillStyle = '#070204';
+      c.beginPath(); c.ellipse(0, 0, 15.5, 12.5, 0, 0, 7); c.fill();
+      c.strokeStyle = 'rgba(130,22,26,.72)'; c.lineWidth = 2.2; c.stroke();   // 發炎紅腫的眼瞼邊緣
+      // 內側（x = -20，靠鼻樑）兇狠壓低、外側（x = +20，靠太陽穴）揚起的陰險粗眉（mirror = s 讓兩邊對稱壓向鼻樑）
+      for (let k = 0; k < 24; k++) {
+        const u = k / 23, bx = -20 + u * 40, by = 11 + u * 11 + (r() - 0.5) * 3.5;
+        c.strokeStyle = `rgba(14,8,8,${(0.72 + r() * 0.26).toFixed(2)})`; c.lineWidth = 1.8 + r() * 1.5;
+        c.beginPath(); c.moveTo(bx, by); c.lineTo(bx + 5, by + 2.5 + (r() - 0.5) * 2.5); c.stroke();
+      }
+    }, s);
+  }
+  // 垂長發紅的大鼻子與漆黑鼻孔
+  at(0, -0.06, () => {
+    soft(0, -9, 13, 10, '#a85246', 0.38);   // 鼻頭酒糟泛紅
+    soft(0, 6, 5, 16, '#dfc096', 0.28);
+    soft(0, -15, 12, 6, '#3a1a12', 0.65);
+    c.fillStyle = '#120406';
+    for (const s of [-1, 1]) { c.beginPath(); c.ellipse(s * 5.2, -13, 3.2, 2.2, -s * 0.3, 0, 7); c.fill(); }
+    // 深如刀割的法令紋
+    for (const s of [-1, 1]) curve([s * 12, -10, s * 24, -24, s * 32, -46], 'rgba(66,38,24,.78)', 2.8);
+  });
+  // 腫脹、乾裂、塗滿斑駁血紅唇膏並微微張開的恐怖大嘴
+  at(0, -0.405, () => {
+    soft(0, 0, 32, 16, '#5a1012', 0.48);
+    // 厚腫血紅唇（帶不規則溢開的唇膏邊緣）
+    c.fillStyle = '#8e1214';
+    c.beginPath(); c.ellipse(0, 5, 25, 6.2, 0, 0, 7); c.fill();
+    c.beginPath(); c.ellipse(0, -6, 24, 6.8, 0, 0, 7); c.fill();
+    // 唇上乾裂深紅豎紋
+    for (let i = -9; i <= 9; i++) {
+      c.strokeStyle = 'rgba(42,4,6,.62)'; c.lineWidth = 1.1;
+      c.beginPath(); c.moveTo(i * 2.4, 10); c.lineTo(i * 2.5, -11); c.stroke();
+    }
+    // 微張開的漆黑嘴縫與嘴角暗血裂痕
+    c.fillStyle = '#090102';
+    c.beginPath(); c.moveTo(-22, 0); c.quadraticCurveTo(0, 4.5, 22, 0); c.quadraticCurveTo(0, -5.5, -22, 0); c.closePath(); c.fill();
+    for (const s of [-1, 1]) {
+      curve([s * 21, 0, s * 27, -2, s * 31, -6], 'rgba(72,8,10,.82)', 2.4);
+    }
+  });
+  // 下巴與腮幫子胡茬、老人斑與汗垢
+  for (let i = 0; i < 120; i++) {
+    const x = w * 0.5 + (r() - 0.5) * w * 0.42, y = h * (0.58 + r() * 0.34);
+    c.fillStyle = `rgba(48,34,24,${(0.18 + r() * 0.3).toFixed(2)})`;
+    c.beginPath(); c.arc(x, y, 0.8 + r() * 1.5, 0, 7); c.fill();
+  }
+  for (let i = 0; i < 45; i++) {
+    c.fillStyle = `rgba(88,58,36,${(0.2 + r() * 0.28).toFixed(2)})`;
+    c.beginPath(); c.arc(r() * w, r() * h, 1.5 + r() * 4, 0, 7); c.fill();
+  }
+}
+function tchEyeTex() {
+  return tex6('tchEye2', 256, 128, (c, w, h) => {
+    // 2:1 球面貼圖：泛黃充滿爆裂血絲的眼白＋極度縮小的針孔黑瞳孔（恐怖谷凝視）
+    c.fillStyle = '#7a3430'; c.fillRect(0, 0, w, h);
+    const g = c.createRadialGradient(w / 2, h / 2, 6, w / 2, h / 2, h * 0.62);
+    g.addColorStop(0, '#e8e0c8'); g.addColorStop(0.68, '#cec0a2'); g.addColorStop(1, '#7a3430');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    const rr = seeded(6636);
+    for (let i = 0; i < 42; i++) {
+      let a = rr() * 6.28, x = w / 2 + Math.cos(a) * 64, y = h / 2 + Math.sin(a) * 58;
+      c.strokeStyle = `rgba(176,18,18,${(0.35 + rr() * 0.4).toFixed(2)})`; c.lineWidth = 0.8 + rr() * 1.2;
+      c.beginPath(); c.moveTo(x, y);
+      for (let k = 0; k < 4; k++) { x += (w / 2 - x) * 0.28 + (rr() - 0.5) * 7; y += (h / 2 - y) * 0.28 + (rr() - 0.5) * 7; c.lineTo(x, y); }
+      c.stroke();
+    }
+    // 淡灰混濁虹膜＋極小的針孔黑瞳孔
+    c.fillStyle = '#584c40'; c.beginPath(); c.arc(w / 2, h / 2, 13.5, 0, 7); c.fill();
+    c.strokeStyle = '#241812'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#040202'; c.beginPath(); c.arc(w / 2, h / 2, 5.5, 0, 7); c.fill();
+    c.fillStyle = 'rgba(255,252,240,.85)'; c.beginPath(); c.arc(w / 2 - 3, h / 2 - 3, 2.2, 0, 7); c.fill();
+  });
 }
 function tchPaintShirt(c, w, h) {
-  const r = mottle6(c, w, h, '#a9bf52', ['130,150,60', '196,210,110', '110,128,50'], 6607, 200);
-  for (let x = 0; x < w; x += 6) { c.fillStyle = `rgba(70,84,30,${(0.08 + r() * 0.1).toFixed(2)})`; c.fillRect(x, 0, 2, h); }   // 直條的針織紋
-  for (let i = 0; i < 26; i++) { const x = r() * w, y = h * (0.3 + r() * 0.7), q = 6 + r() * 20, g = c.createRadialGradient(x, y, 0, x, y, q); g.addColorStop(0, `rgba(70,60,30,${(0.2 + r() * 0.25).toFixed(2)})`); g.addColorStop(1, 'rgba(70,60,30,0)'); c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2); }   // 污漬
+  // 髒舊發霉的暗黃綠色長袖毛衣＋汗漬、暗血污、撐緊的皺褶
+  const r = mottle6(c, w, h, '#7d923e', ['96,112,42', '146,162,76', '70,82,30', '64,54,30'], 6607, 260);
+  for (let x = 0; x < w; x += 5) { c.fillStyle = `rgba(46,56,18,${(0.1 + r() * 0.12).toFixed(2)})`; c.fillRect(x, 0, 2, h); }
+  for (let y = 0; y < h; y += 22) { c.strokeStyle = 'rgba(42,48,18,.18)'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, y); c.quadraticCurveTo(w / 2, y + 6, w, y); c.stroke(); }
+  for (let i = 0; i < 42; i++) {
+    const x = r() * w, y = h * (0.2 + r() * 0.8), q = 8 + r() * 24, g = c.createRadialGradient(x, y, 0, x, y, q);
+    const blood = i < 10;
+    g.addColorStop(0, blood ? `rgba(74,16,14,${(0.24 + r() * 0.25).toFixed(2)})` : `rgba(52,44,20,${(0.22 + r() * 0.26).toFixed(2)})`);
+    g.addColorStop(1, 'rgba(52,44,20,0)'); c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2);
+  }
+}
+function tchPaintPants(c, w, h) {
+  const r = mottle6(c, w, h, '#283d74', ['22,34,68', '58,76,124', '34,42,60', '44,36,24'], 6617, 240);
+  for (let i = 0; i < 28; i++) {
+    const x = r() * w, y = h * (0.45 + r() * 0.55), q = 6 + r() * 18, g = c.createRadialGradient(x, y, 0, x, y, q);
+    g.addColorStop(0, `rgba(38,30,20,${(0.25 + r() * 0.3).toFixed(2)})`); g.addColorStop(1, 'rgba(38,30,20,0)');
+    c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2);
+  }
 }
 function tchBuild(r, g) {
-  const skin = withDetail(ownLM('#c9a26e', { shade: 0.7, ...T6 }), 'skin', 5, 1);
-  const headM = withDetail(ownLM('#ffffff', { map: tex6('tchHead', 1024, 512, tchPaintHead), shade: 0.7, ...T6 }), 'skin', 4, 0.7);
-  const shirt = withDetail(ownLM('#ffffff', { map: tex6('tchShirt', 256, 256, tchPaintShirt), shade: 0.7, ...T6 }), 'cotton', 4, 1);
-  const sleeve = withDetail(ownLM('#a9bf52', { shade: 0.7, ...T6 }), 'cotton', 5, 1), pants = withDetail(ownLM('#3552a0', { shade: 0.7, ...T6 }), 'cotton', 5, 1);
-  const shoe = ownLM('#b89a5c', { shade: 0.6, ...T6 }), hairM = ownLM('#15100c', { shade: 0.4, ...T6 });
-  r.mats.push(skin, headM, shirt, sleeve, pants, shoe, hairM);
+  const skin = withDetail(ownLM('#b69266', { shade: 0.72, ...T6 }), 'skin', 5, 1);
+  const headM = withDetail(ownPhong('#ffffff', { map: tex6('tchHead2', 1024, 512, tchPaintHead), specular: 0x544434, shininess: 22, shade: 0.7, ...T6 }), 'skin', 4, 0.85);
+  const eyeM = ownPhong('#ffffff', { map: tchEyeTex(), specular: 0xffffff, shininess: 120, shade: 0.4, ...T6 });
+  const toothM = withDetail(ownPhong('#b49e6c', { specular: 0x504630, shininess: 35, shade: 0.65, ...T6 }), 'bone', 8, 0.7);
+  const nailM = ownLM('#2e261c', { shade: 0.5, ...T6 });
+  const shirt = withDetail(ownLM('#ffffff', { map: tex6('tchShirt2', 256, 256, tchPaintShirt), shade: 0.72, ...T6 }), 'cotton', 4, 1);
+  const sleeve = withDetail(ownLM('#7d923e', { shade: 0.72, ...T6 }), 'cotton', 5, 1);
+  const pants = withDetail(ownLM('#ffffff', { map: tex6('tchPants2', 256, 256, tchPaintPants), shade: 0.72, ...T6 }), 'cotton', 5, 1);
+  const shoe = ownLM('#7a6238', { shade: 0.62, ...T6 }), hairM = ownLM('#100c0a', { shade: 0.4, ...T6 });
+  r.mats.push(skin, headM, eyeM, toothM, nailM, shirt, sleeve, pants, shoe, hairM);
   r.body = new THREE.Group(); g.add(r.body);
-  // 身體：大肚子（往前凸）、窄一點的胸口和肩膀
-  r.torso = new THREE.Mesh(loftGeo('tchTorso', [
-    { y: 0.86, w: 0.4, d: 0.34 }, { y: 1.0, w: 0.5, d: 0.44, z: 0.04 }, { y: 1.2, w: 0.56, f: 0.6, b: 0.4, z: 0.04 }, { y: 1.4, w: 0.52, f: 0.52, b: 0.36, z: 0.03 },
-    { y: 1.58, w: 0.44, d: 0.34 }, { y: 1.72, w: 0.4, d: 0.27 }, { y: 1.8, w: 0.2, d: 0.17 },
+  // 身體：圓滾往前凸的大肚子、稍微往前駝的厚重肩背（維持原創胖胖體型）
+  r.torso = new THREE.Mesh(loftGeo('tchTorso2', [
+    { y: 0.85, w: 0.42, d: 0.35 }, { y: 1.0, w: 0.52, d: 0.45, z: 0.05 }, { y: 1.2, w: 0.58, f: 0.64, b: 0.41, z: 0.05 },
+    { y: 1.4, w: 0.53, f: 0.54, b: 0.38, z: 0.04 }, { y: 1.58, w: 0.45, d: 0.35, z: 0.02 },
+    { y: 1.72, w: 0.41, d: 0.28, z: 0.03 }, { y: 1.81, w: 0.22, d: 0.19, z: 0.04 },
   ], { seg: 28, sub: 4, capA: 0.1, capB: 0.04 }), shirt);
   r.torso.castShadow = true; r.body.add(r.torso);
-  cyl(r.body, 0.1, 0.12, 0.12, 0, 1.78, 0.01, skin, 12);
-  // 頭：下巴寬寬的光頭，頭頂幾根亂翹的頭髮
-  r.head = new THREE.Group(); r.head.position.set(0, 2.08, 0.03); r.body.add(r.head);
-  const hm = new THREE.Mesh(geo('tchHead', () => { const s = new THREE.SphereGeometry(0.26, 30, 22); const P = s.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), jaw = y < 0 ? 1 + 0.1 * (-y / 0.26) : 1; P.setXYZ(i, x * jaw, y * 1.22, z * 1.02); } s.computeVertexNormals(); return s; }), headM);
+  // 粗短帶肥肉摺的脖子
+  cyl(r.body, 0.125, 0.15, 0.14, 0, 1.8, 0.04, skin, 12);
+  // 雕刻出來的寫實恐怖谷肥腫光頭
+  r.head = new THREE.Group(); r.head.position.set(0, 2.1, 0.06); r.body.add(r.head);
+  const hm = new THREE.Mesh(headGeo6('tchHead2', tchHeadPt), headM);
   hm.castShadow = true; r.head.add(hm);
-  for (const s of [-1, 1]) sph(r.head, 0.06, s * 0.27, -0.02, -0.02, skin, 0.5, 1.2, 0.9, 8);   // 耳朵
+  // 深凹黑眼窩裡佈滿血絲的 3D 大眼球＋沉重壓低的上眼皮（陰森死盯，不做驚訝圓瞪）
+  const lidM = withDetail(ownLM('#7c5646', { shade: 0.7, ...T6 }), 'skin', 5, 0.9);
+  r.mats.push(lidM);
+  for (const s of [-1, 1]) {
+    const eb = new THREE.Mesh(geo('tchEyeBall', () => new THREE.SphereGeometry(0.047, 16, 12)), eyeM);
+    eb.position.set(s * 0.08, 0.058, 0.222);
+    eb.rotation.y = -Math.PI / 2;   // 貼圖正面（u = 0.5）轉朝 +z
+    r.head.add(eb);
+    const lid = sph(r.head, 0.052, s * 0.08, 0.082, 0.228, lidM, 1.05, 0.52, 0.96, 10);
+    lid.rotation.set(0.28, 0, -s * 0.22);   // 內側斜斜壓下來，從眼皮底下死盯著你
+  }
+  // 微張開的紅唇裡露出的焦黃歪斜牙齒
   const rr = seeded(6616);
-  for (let i = 0; i < 9; i++) { const a = rr() * 6.28, q = rr() * 0.16, x = Math.cos(a) * q, z = Math.sin(a) * q - 0.02; r.head.add(new THREE.Mesh(tubeGeo('tchHair' + i, [[x, 0.3, z], [x + (rr() - 0.5) * 0.14, 0.38, z + (rr() - 0.5) * 0.12], [x + (rr() - 0.5) * 0.3, 0.42 + rr() * 0.1, z + (rr() - 0.5) * 0.26]], [0.006, 0.005, 0.003], 4, 6), hairM)); }
-  // 手臂：綠色的袖子、粗粗的手垂到大腿
+  for (let i = 0; i < 8; i++) {
+    const u = -0.78 + 1.56 * (i + 0.5) / 8, ang = u * 0.34;
+    const t = new THREE.Mesh(geo('tchTooth', () => new THREE.BoxGeometry(0.014, 0.022, 0.012)), toothM);
+    t.position.set(Math.sin(ang) * 0.22, -0.138 + (rr() - 0.5) * 0.005, 0.246 + Math.cos(ang) * 0.028);
+    t.rotation.set(0.1, ang, (rr() - 0.5) * 0.18);
+    r.head.add(t);
+  }
+  // 肥厚人耳
+  for (const s of [-1, 1]) {
+    sph(r.head, 0.062, s * 0.275, -0.02, -0.02, skin, 0.42, 1.25, 0.85, 8);
+    sph(r.head, 0.032, s * 0.285, -0.02, -0.01, hairM, 0.3, 0.85, 0.65, 6);
+  }
+  // 頭頂與兩鬢狂亂炸開的稀疏枯黑長髮絲（呼應 IMG_7620 中下的狂亂黑線感，仍保留禿頂光頭）
+  const hairParts = [], idM = new THREE.Matrix4();
+  for (let i = 0; i < 26; i++) {
+    const top = i < 14, a = top ? rr() * 6.28 : (i % 2 ? 1 : -1) * (1.1 + rr() * 0.85);
+    const q = top ? 0.03 + rr() * 0.16 : 0.24;
+    const x0 = top ? Math.cos(a) * q : Math.sin(a) * 0.26, y0 = top ? 0.31 + (1 - q * 2.5) * 0.03 : 0.06 + rr() * 0.18, z0 = top ? Math.sin(a) * q - 0.02 : Math.cos(a) * 0.18 - 0.06;
+    const dx = (top ? (rr() - 0.5) * 0.22 : Math.sign(x0) * (0.12 + rr() * 0.18)), dy = top ? 0.1 + rr() * 0.18 : 0.02 + (rr() - 0.4) * 0.14, dz = (rr() - 0.5) * 0.2;
+    hairParts.push([tubeGeo('tchHair2_' + i, [
+      [x0, y0, z0],
+      [x0 + dx * 0.45 + (rr() - 0.5) * 0.08, y0 + dy * 0.55 + (rr() - 0.5) * 0.05, z0 + dz * 0.45],
+      [x0 + dx + (rr() - 0.5) * 0.12, y0 + dy + (rr() - 0.5) * 0.08, z0 + dz + (rr() - 0.5) * 0.1],
+      [x0 + dx * 1.45, y0 + dy * 1.25 - 0.04, z0 + dz * 1.35],
+    ], [0.0055, 0.0045, 0.0032, 0.0016], 4, 6), idM]);
+  }
+  r.head.add(new THREE.Mesh(mergeParts('tchHairAll2', hairParts), hairM));
+  // 手臂：圓潤肩膀收進毛衣、綠長袖、袖口接手腕，五根略微內彎張開的黑指甲手指
   r.arms = [];
   for (const s of [-1, 1]) {
-    const A = limb6(r.body, 'tchArm' + s, [[s * 0.44, 1.68, 0], [s * 0.6, 1.36, 0.02], [s * 0.66, 1.02, 0.06], [s * 0.66, 0.84, 0.08]], [0.115, 0.1, 0.085, 0.07], sleeve, 10, 12);
-    sph(A.piv, 0.085, A.end[0], A.end[1] - 0.09, A.end[2], skin, 0.85, 1.25, 0.6, 10);
-    for (let i = 0; i < 4; i++) cyl(A.piv, 0.016, 0.012, 0.12, A.end[0] - 0.045 + i * 0.03, A.end[1] - 0.3, A.end[2], skin, 5);
+    const A = limb6(r.body, 'tchArm3' + s, [[s * 0.38, 1.64, 0.02], [s * 0.58, 1.34, 0.04], [s * 0.64, 1.02, 0.08], [s * 0.63, 0.82, 0.12]], [0.135, 0.11, 0.09, 0.072], sleeve, 12, 12);
+    sph(A.piv, 0.145, 0, 0.01, 0, sleeve, 1.05, 1.02, 1.0, 12);   // 圓潤肩膀收進軀幹，不留硬切面
+    sph(A.piv, 0.068, A.end[0], A.end[1] - 0.01, A.end[2], sleeve, 1.02, 0.65, 1.02, 10);   // 袖口
+    sph(A.piv, 0.078, A.end[0], A.end[1] - 0.09, A.end[2] + 0.01, skin, 0.85, 1.15, 0.55, 10);
+    for (let i = 0; i < 5; i++) {
+      const thumb = i === 0, fan = thumb ? -0.45 : (i - 2.5) * 0.12;
+      const fx = A.end[0] + (thumb ? -s * 0.056 : (-0.046 + (i - 1) * 0.03) * s);
+      const fy = A.end[1] - (thumb ? 0.095 : 0.155), fz = A.end[2] + (thumb ? 0.035 : 0.01);
+      const L = thumb ? 0.095 : 0.15 - Math.abs(i - 2.5) * 0.016;
+      const fg = new THREE.Mesh(tubeGeo('tchFg3_' + s + i, [[0, 0, 0], [fan * s * 0.04 - s * 0.014, -L * 0.5, 0.032], [fan * s * 0.06 - s * 0.036, -L * 0.96, 0.072]], [0.0135, 0.0105, 0.007], 5, 6), skin);
+      fg.position.set(fx, fy, fz); A.piv.add(fg);
+      sph(A.piv, 0.0075, fx + fan * s * 0.06 - s * 0.036, fy - L * 0.96 - 0.006, fz + 0.075, nailM, 0.8, 1.8, 0.6, 5);
+    }
     r.arms.push(A.piv);
   }
-  // 腿：短短粗粗的藍褲子、土黃色的鞋
+  // 腿：短短粗粗的髒藍褲子、磨損舊皮鞋
   r.legs = [];
   for (const s of [-1, 1]) {
-    const L = limb6(r.body, 'tchLeg' + s, [[s * 0.2, 0.92, 0], [s * 0.21, 0.56, 0.01], [s * 0.2, 0.2, 0], [s * 0.2, 0.08, 0]], [0.2, 0.15, 0.115, 0.1], pants, 10, 10);
-    sph(L.piv, 0.11, L.end[0], L.end[1] - 0.03, L.end[2] + 0.08, shoe, 0.95, 0.6, 1.75, 10);
+    const L = limb6(r.body, 'tchLeg2' + s, [[s * 0.21, 0.92, 0], [s * 0.22, 0.56, 0.01], [s * 0.2, 0.2, 0], [s * 0.2, 0.08, 0]], [0.205, 0.155, 0.118, 0.1], pants, 10, 10);
+    sph(L.piv, 0.112, L.end[0], L.end[1] - 0.03, L.end[2] + 0.08, shoe, 0.95, 0.6, 1.78, 10);
     r.legs.push(L.piv);
   }
 }
@@ -18482,12 +18970,15 @@ function tchSync(e, r, t, p, dt) {
   r.arms[0].rotation.x = -Math.sin(w) * 0.25 * walk; r.arms[1].rotation.x = Math.sin(w) * 0.25 * walk - slap * 1.9;
   r.body.position.y = Math.abs(Math.sin(w)) * 0.035 * walk;
   r.body.rotation.z = Math.sin(w) * 0.05 * walk;   // 胖胖的，走起來左右晃
-  // 用聽的：頭歪著、慢慢轉來轉去；聽到你的時候轉過來
+  r.torso.scale.z = 1 + 0.025 * Math.sin(t * 2.2);   // 沉重緩慢的呼吸起伏
+  // 用聽的：頭歪著、慢慢轉來轉去；聽到你的時候轉過來，偶爾詭異微抽搐
   const hy = (e.alert || 0) > 0.3 ? clamp(wrapA(Math.atan2(p.x - e.x, p.y - e.y) - r.g.rotation.y), -1.2, 1.2) : Math.sin(t * 0.6 + e.wob) * 0.7;
   r.head.rotation.y += (hy - r.head.rotation.y) * Math.min(1, dt * 2);
-  r.head.rotation.z = 0.16 + Math.sin(t * 0.9) * 0.05;
+  const tw = Math.sin(t * 17 + e.wob) > 0.96 ? 0.09 : 0;
+  r.head.rotation.z = 0.16 + Math.sin(t * 0.9) * 0.05 + tw;
+  r.head.rotation.x = 0.06 + Math.sin(t * 1.3) * 0.03;   // 微微低頭從眉骨底下死盯著你
 }
-UPG.teacher6 = { build: tchBuild, sync: tchSync, view: { h: 2.5, d: 4.8, cy: 1.2 } };
+UPG.teacher6 = { build: tchBuild, sync: tchSync, view: { h: 2.75, d: 5.2, cy: 1.32 } };
 
 // ---------- 實驗體 M-6（域主）：設計師說「長出尖牙、變得更細長」。又黑又瘦的身體、長手長腳，駝著背；
 // 一張佔了半個頭的大嘴和上下兩排又長又亂的尖牙，兩顆白點一樣的小眼睛，兩片破破爛爛的耳朵；灰白的長手指；腰上一塊紅色的破布 ----------

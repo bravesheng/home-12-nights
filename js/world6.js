@@ -478,7 +478,7 @@ function addTargets6(cands) {
 
 // ====================================================================
 // 第六關的 6 隻新怪物（照設計圖 IMG_7620，寫實風；模型在 render3d.js 的「第六關」那一段）
-// 微笑傳染病（酆都）、沸騰醫生（酆都）、冷頭怪物（閻羅）、老師（域主）、實驗體 M-6（域主）、黑化布偶（主宰，大魔王）
+// 微笑傳染病（酆都）、沸騰先生（酆都）、人頭怪物（閻羅）、老師（域主）、實驗體 M-6（域主）、黑化布偶（主宰，大魔王）
 // ====================================================================
 const GRADE6 = { smile6: 'fengdu', doctor6: 'fengdu', cold6: 'yama', teacher6: 'lord', m6: 'lord', plush6: 'ruler' };
 const INTRO6 = { smile6: 1, doctor6: 3, cold6: 4, teacher6: 6, m6: 8, plush6: 10 };
@@ -500,8 +500,8 @@ function spawnW6Monster(kind, day) {
   if (day) setLevel(e, kind, Math.max(1, (e.lv || 1) - 2));   // 畸變天白天跑出來的比較弱
   const tips = {
     smile6: ['🙂 遠處傳來「嘻嘻嘻」的笑聲……一顆綠色的大圓頭踩著四根細腳跑過來了。微笑傳染病：被牠碰到會被傳染，理智一直掉（吃藥就好）。', '🙂 那個笑聲又來了……'],
-    doctor6: ['♨️ 地上拖過來一條冒著蒸氣的黑影，頂著一顆燒紅的頭……沸騰醫生。別靠近牠的蒸氣；牠會幫別的怪物補血，先打牠！', '♨️ 空氣又變得又濕又燙……'],
-    cold6: ['🦙 一隻粉紅色、長脖子的四腳獸慢慢走過來，牠身邊的地都結霜了……冷頭怪物。靠近牠會很冷，看到牠低頭就往旁邊閃！', '🦙 腳邊又開始結霜了……'],
+    doctor6: ['♨️ 地上拖過來一條冒著蒸氣的黑影，頂著一顆燒紅冒泡的頭……沸騰先生。別靠近牠的蒸氣；牠會幫別的怪物補血，先打牠！', '♨️ 空氣又變得又濕又燙……'],
+    cold6: ['🦙 一隻粉紅色、長脖子的四腳獸頂著一顆恐怖人頭慢慢走過來，牠身邊的地都結霜了……人頭怪物。靠近牠會很冷，看到牠低頭就往旁邊閃！', '🦙 腳邊又開始結霜了……'],
     teacher6: ['👨‍🏫 「上——課——了——」一個胖胖的身影從攤位後面走出來。老師聽聲音找人：你跑得越大聲牠走得越快，蹲下來（或站著不動）牠就找不到。', '👨‍🏫 「誰——在——跑——？」'],
     m6: ['🐀 攤位後面有東西在動……一個又黑又瘦、滿嘴尖牙的影子。實驗體 M-6 會趁你沒看牠的時候換位置，再從遠處撲過來。看到牠蹲下就往旁邊閃！', '🐀 黑暗裡又露出了兩排尖牙……'],
     plush6: ['🧸 音樂盒的聲音停了。遠處站著一個細細長長的紫色布偶，兩個黑眼窩流著血……黑化布偶。看著牠牠就不動；一轉頭牠就靠過來。用相機的閃光讓牠停下來！', '🧸 那個紫色的布偶又站在那裡了……'],
@@ -548,7 +548,7 @@ function updateSmile6(e, dt) {
     e.burst = -0.2;
   }
 }
-// ---------- 沸騰醫生：滑得慢。身邊 3 公尺的蒸氣會燙人；每 5 秒吐一顆滾燙的泡泡；身邊 7 公尺的怪物慢慢補血 ----------
+// ---------- 沸騰先生：滑得慢。身邊 3 公尺的蒸氣會燙人；每 5 秒吐一顆滾燙的泡泡；身邊 7 公尺的怪物慢慢補血 ----------
 function updateDoctor6(e, dt) {
   if (!common6(e, dt)) return;
   const p = G.p, n = diffN(), d = dist5(e);
@@ -561,7 +561,7 @@ function updateDoctor6(e, dt) {
   // 蒸氣
   if (d < 3 && !wallBetweenPts4(e.x, e.y, p.x, p.y)) {
     p.hp -= (5 + n * 0.03) * D().dmg * dt; p.hurt = Math.max(p.hurt, 0.25);
-    if (!G.ev.steamTip6) { G.ev.steamTip6 = 1; toast('♨️ 好燙！沸騰醫生身邊的蒸氣會一直燙你，離牠遠一點。', 'warn'); }
+    if (!G.ev.steamTip6) { G.ev.steamTip6 = 1; toast('♨️ 好燙！沸騰先生身邊的蒸氣會一直燙你，離牠遠一點。', 'warn'); }
     if (p.hp <= 0 && mode === 'play') { G.killer = { kind: 'doctor6', at: G.time }; gameOver(); return; }
   }
   // 泡泡：朝你飛過來的一顆滾燙的水球（跳起來、躲到方塊後面都躲得掉）
@@ -588,7 +588,7 @@ function updateBubbles6(dt) {
   }
   G.bub6 = G.bub6.filter(b => b.life > 0);
 }
-// ---------- 冷頭怪物：身邊 6 公尺很冷（體溫掉、走不快）；每 7 秒低頭衝過來撞人（先停 0.8 秒，往旁邊閃就撞不到） ----------
+// ---------- 人頭怪物：身邊 6 公尺很冷（體溫掉、走不快）；每 7 秒低頭衝過來撞人（先停 0.8 秒，往旁邊閃就撞不到） ----------
 function updateCold6(e, dt) {
   if (!common6(e, dt)) return;
   const p = G.p, n = diffN(), d = dist5(e);
@@ -596,7 +596,7 @@ function updateCold6(e, dt) {
     p.temp = Math.max(0, (p.temp ?? 100) - (6 + (G.cold ? 4 : 0)) * (1 - d / 6) * dt);
     p.slowT = Math.max(p.slowT || 0, 0.2);
     G.frost = Math.max(G.frost || 0, 0.5 * (1 - d / 6));
-    if (!G.ev.coldTip6) { G.ev.coldTip6 = 1; toast('🦙 冷頭怪物身邊好冷……你的體溫在掉，腳也跑不快了。離牠遠一點；火焰辣椒、濃郁咖啡可以暖回來。', 'warn'); }
+    if (!G.ev.coldTip6) { G.ev.coldTip6 = 1; toast('🦙 人頭怪物身邊好冷……你的體溫在掉，腳也跑不快了。離牠遠一點；火焰辣椒、濃郁咖啡可以暖回來。', 'warn'); }
     if (p.temp <= 0 && mode === 'play') { gameOver('cold'); return; }
   }
   if (e.charge) {
@@ -608,7 +608,7 @@ function updateCold6(e, dt) {
     if (touch6(e, 1.2)) {
       damage(26 + n * 0.2, 10); p.inv = 1.3; p.stunT = Math.max(p.stunT || 0, 0.5); G.shake = Math.max(G.shake, 0.5);
       move(p, Math.cos(c.a) * 2.2, Math.sin(c.a) * 2.2, PLAYER_R);
-      toast('🦙 冷頭怪物低著頭把你撞飛了！', 'warn'); e.charge = null; e.cd = 5; return;
+      toast('🦙 人頭怪物低著頭把你撞飛了！', 'warn'); e.charge = null; e.cd = 5; return;
     }
     if (c.t <= 0 || Math.hypot(e.x - ox, e.y - oy) < 0.02) { e.charge = null; e.cd = 5; e.stunT = Math.max(e.stunT || 0, 0.8); }
     return;
