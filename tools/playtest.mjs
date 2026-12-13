@@ -1973,6 +1973,63 @@ await scenario('n10', '設計師第十次紙條：站在高處地上的怪物打
   check(tr.day === 3 && tr.hp === 80 && tr.mode === 'play' && tr.untouched && tr.untouched2, `用貼上的存檔從第 3 天開始玩，正式版的存檔沒有變（${JSON.stringify(tr)}）`);
 });
 
+await scenario('n11', '設計師第十一次紙條：第一世界的浴缸走得進去、有水、坐進去泡澡；浴室地板是卡拉拉白大理石（第二世界還是噴水池的石板）；馬桶坐得下、看著按 E 沖水', {}, async ({ page, shot, check }) => {
+  await page.goto(BASE + '?world=1', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play');
+  await sleep(1500);
+  // 浴缸：從西邊往東走進去，腳下是缸底（0.1 公尺），水面看得到
+  const tub = await page.evaluate(() => {
+    const f = FURN_BY_ID.bathtub;
+    Object.assign(G.p, { x: f.x - 0.6, y: f.y + 1, face: 0, pitch: -0.3, z: 0, vz: 0, grabbed: null, pose: null });
+    keys.w = true;
+    for (let i = 0; i < 30 && G.p.x < f.x + 1.5; i++) updatePlayer(0.05);
+    keys.w = false;
+    for (let i = 0; i < 6; i++) updatePlayer(0.05);
+    const t = getTarget();
+    return { x: G.p.x, z: G.p.z, inTub: G.p.inTub, label: t && t.label, floor: ROOMS.find(r => r.id === 'bathroom').floor };
+  });
+  check(tub.x > 39.3 && Math.abs(tub.z - 0.1) < 0.02 && tub.inTub, `要走得進浴缸、站在缸底（x ${tub.x.toFixed(2)}、高度 ${tub.z.toFixed(2)}、在水裡 ${tub.inTub}）`);
+  check(tub.floor === 'marble', `第一世界浴室的地板要是大理石（${tub.floor}）`);
+  await sleep(600);
+  await shot('1-tub');
+  const sit = await page.evaluate(() => {
+    const f = FURN_BY_ID.bathtub;
+    Object.assign(G.p, { x: f.x - 0.5, y: f.y + 1, face: 0, pitch: 0, z: 0, pose: null });
+    const t = getTarget();
+    if (t && t.action) t.action();
+    return { label: t && t.label, pose: G.p.pose && G.p.pose.kind, z: G.p.z, inTub: G.p.inTub };
+  });
+  check(sit.label === '坐進浴缸泡澡' && sit.pose === 'sit' && Math.abs(sit.z - 0.1) < 0.02, `看著浴缸按 E 要坐進去泡澡（互動「${sit.label}」、${sit.pose}、高度 ${sit.z.toFixed(2)}）`);
+  await sleep(600);
+  await shot('2-soak');
+  // 馬桶：看著是「沖水」，按住沖水（3.5 秒內不能再沖）、點一下坐下；坐著時按住也是沖水
+  const wc = await page.evaluate(() => {
+    standUp();
+    const f = FURN_BY_ID.toilet;
+    Object.assign(G.p, { x: f.x + 0.5, y: f.y + 1.6, face: -Math.PI / 2, pitch: -0.5, z: 0, vz: 0, pose: null });
+    const t = getTarget();
+    const before = G.flushN || 0;
+    t.action(); t.action();
+    const flushed = (G.flushN || 0) - before;
+    t.tap();
+    const s = getTarget();
+    return { label: t.label, sub: t.sub, flushed, pose: G.p.pose && G.p.pose.kind, z: G.p.z, sitLabel: s && s.label };
+  });
+  check(wc.label === '沖水' && wc.flushed === 1, `看著馬桶按住 E 要沖水、沖完一陣子才能再沖（互動「${wc.label}」、沖了 ${wc.flushed} 次）`);
+  check(wc.pose === 'sit' && Math.abs(wc.z - 0.44) < 0.02 && wc.sitLabel === '沖水', `點一下 E 要坐在馬桶上、坐著也能沖水（${wc.pose}、高度 ${wc.z.toFixed(2)}、「${wc.sitLabel}」）`);
+  await page.evaluate(() => { standUp(); const f = FURN_BY_ID.toilet; Object.assign(G.p, { x: f.x + 1.6, y: f.y + 1.5, face: Math.atan2(-1.0, -1.1), pitch: -0.55, z: 0 }); G.flushAt = G.time - 0.8; document.getElementById('toasts').innerHTML = ''; });
+  await sleep(500);
+  await shot('3-toilet');
+  await page.evaluate(() => { Object.assign(G.p, { x: 37.5, y: 6.5, face: -2.4, pitch: -0.5 }); });
+  await sleep(500);
+  await shot('4-marble');
+  // 第二世界的浴室還是噴水池（第 3 批才改花園），浴缸、馬桶不是浴缸、馬桶
+  await page.goto(BASE + '?world=2', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play');
+  const w2 = await page.evaluate(() => ({ floor: ROOMS.find(r => r.id === 'bathroom').floor, tub: FURN_BY_ID.bathtub.type, wc: FURN_BY_ID.toilet.type }));
+  check(w2.floor === 'stone' && w2.tub === 'fountain' && w2.wc === 'birdbath', `第二世界不受影響（地板 ${w2.floor}、${w2.tub}、${w2.wc}）`);
+});
+
 await scenario('big2', '第二大世界「生存12夜2」（設計師第八次紙條）：五個世界都解鎖才有「完」、進去的動畫、選單（存檔、開始、圖鑑四種、排行榜、朋友、玩法說明、存檔轉移、回）、存檔清單（照片、第幾關、第幾天、幾秒，繼續、刪除）', {}, async ({ page, shot, check }) => {
   await page.goto(BASE, { waitUntil: 'load' });
   await page.waitForFunction(() => typeof refreshTitle === 'function' && window.Renderer);

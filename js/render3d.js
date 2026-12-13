@@ -261,10 +261,54 @@ function shade(hex, v) {
   return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`;
 }
 const floorTexCache = {};
+// 卡拉拉白大理石（設計師第十一次紙條：第一世界的浴室地板）：白底帶一點灰藍、灰色細紋路斜斜地穿過，60 公分見方的石板。
+// 一張貼圖 2 公尺（4×4 塊石板），每塊石板的紋路不一樣；紋路畫到邊外的會從另一邊接回來，重複排看不出接縫
+function marbleTex() {
+  const t = canvasTex(512, 512, (c, w, h) => {
+    const S = w / 4;
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+      c.save(); c.beginPath(); c.rect(i * S, j * S, S, S); c.clip();
+      const g = c.createLinearGradient(i * S, j * S, i * S + S, j * S + S);
+      g.addColorStop(0, shade('#f1f1ef', (rnd() - 0.5) * 8)); g.addColorStop(1, shade('#e6e8ea', (rnd() - 0.5) * 8));
+      c.fillStyle = g; c.fillRect(i * S, j * S, S, S);
+      for (let k = 0; k < 18; k++) {   // 淡淡的雲霧
+        c.fillStyle = `rgba(150,158,168,${0.03 + rnd() * 0.04})`;
+        c.beginPath(); c.ellipse(i * S + rnd() * S, j * S + rnd() * S, 8 + rnd() * 30, 3 + rnd() * 10, 0.6 + rnd() * 0.5, 0, 7); c.fill();
+      }
+      const veins = 2 + Math.floor(rnd() * 3);
+      for (let v = 0; v < veins; v++) {   // 灰色細紋路：主紋粗一點、旁邊分出更細的支紋
+        let x = i * S + rnd() * S * 0.4, y = j * S + S * (0.2 + rnd() * 0.8), a = -0.55 - rnd() * 0.5;
+        const main = v === 0, lw = main ? 1.0 + rnd() * 0.8 : 0.5 + rnd() * 0.5;
+        c.strokeStyle = `rgba(${main ? '128,134,144' : '150,156,166'},${main ? 0.32 : 0.22})`;
+        c.lineWidth = lw; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(x, y);
+        for (let n = 0; n < 26; n++) {
+          a += (rnd() - 0.5) * 0.7; x += Math.cos(a) * 9; y += Math.sin(a) * 9;
+          c.lineTo(x, y);
+          if (rnd() < 0.07) {   // 支紋
+            const bx = x, by = y; let ba = a + (rnd() < 0.5 ? 0.9 : -0.9);
+            c.moveTo(bx, by);
+            let px = bx, py = by;
+            for (let m = 0; m < 5; m++) { ba += (rnd() - 0.5) * 0.8; px += Math.cos(ba) * 6; py += Math.sin(ba) * 6; c.lineTo(px, py); }
+            c.moveTo(x, y);
+          }
+        }
+        c.stroke();
+        c.strokeStyle = 'rgba(130,136,146,.07)'; c.lineWidth = lw * 7; c.stroke();   // 紋路旁邊的暈
+      }
+      c.restore();
+    }
+    c.strokeStyle = 'rgba(160,162,160,.45)'; c.lineWidth = 1.2;   // 石板之間的細縫
+    for (let k = 0; k <= 4; k++) { c.beginPath(); c.moveTo(k * S, 0); c.lineTo(k * S, h); c.moveTo(0, k * S); c.lineTo(w, k * S); c.stroke(); }
+  });
+  t.repeat.set(0.5, 0.5);
+  return t;
+}
 function floorTex(type) {
   if (floorTexCache[type]) return floorTexCache[type];
   const ph = FLOOR_PHOTO[type];
   if (ph && photos[ph[0]]) { const t = photoTex(ph[0]); t.repeat.set(ph[1], ph[1]); return (floorTexCache[type] = t); }
+  if (type === 'marble') return (floorTexCache[type] = marbleTex());
   const t = canvasTex(64, 64, (c, w, h) => {
     const planks = (base, seam, ph) => {
       for (let y = 0; y < h; y += ph) {
@@ -1184,11 +1228,40 @@ function buildOneFurn(f) {
         r.top = 2.1;
         break;
       }
-      case 'toilet': {
-        const w = lm('#f2f4f5');
-        cyl(g, 0.2, 0.16, 0.4, 0.5, 0, 0.55, w);
-        box(g, 0.25, 0.75, 0.4, 0.8, 0.05, 0.25, w);
-        r.top = 0.8;
+      case 'toilet': {   // 設計師第十一次紙條：水箱、蓋子、座圈、沖水把手；靠北邊的牆、面向南。沖水的動畫在 updateFurniture（G.flushAt）
+        const w = lm('#f2f4f5'), w2 = lm('#e3e7e9'), chrome = lm('#c4ccd3');
+        cyl(g, 0.12, 0.15, 0.3, 0.5, 0, 0.5, w, 18).scale.z = 1.15;            // 底座
+        cyl(g, 0.2, 0.13, 0.12, 0.5, 0.28, 0.52, w, 22).scale.z = 1.25;        // 馬桶的碗
+        box(g, 0.34, 0.66, 0.34, 0.42, 0.12, 0.32, w);                           // 碗和水箱之間
+        // 碗裡的水：圓的水面放在壓扁的群組裡（轉漩渦時才不會轉出碗外）
+        r.bowl = new THREE.Group(); r.bowl.position.set(0.5, 0.403, 0.53); r.bowl.scale.z = 1.25; g.add(r.bowl);
+        const swirl = canvasTex(64, 64, (c) => {
+          const gr = c.createRadialGradient(32, 32, 2, 32, 32, 32);
+          gr.addColorStop(0, '#5f8fa6'); gr.addColorStop(0.6, '#a9cfdc'); gr.addColorStop(1, '#dbeef3');
+          c.fillStyle = gr; c.fillRect(0, 0, 64, 64);
+          c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 2;
+          for (let k = 0; k < 3; k++) { c.beginPath(); for (let a = 0; a < 9; a += 0.2) { const rr = 3 + a * 3.2; c.lineTo(32 + Math.cos(a + k * 2.1) * rr, 32 + Math.sin(a + k * 2.1) * rr); } c.stroke(); }
+        });
+        r.water = new THREE.Mesh(geo('wcWater', () => new THREE.CircleGeometry(0.16, 24).rotateX(-Math.PI / 2)), ownLM('#ffffff', { map: swirl }));
+        r.bowl.add(r.water);
+        // 座圈（扁扁的橢圓環）
+        const ring = new THREE.Mesh(geo('wcRing', () => new THREE.TorusGeometry(0.165, 0.03, 8, 28)), w);
+        ring.rotation.x = -Math.PI / 2; ring.scale.set(1, 1.25, 0.55); ring.position.set(0.5, 0.42, 0.53); ring.castShadow = true; g.add(ring);
+        for (const x of [0.4, 0.6]) box(g, x - 0.025, x + 0.025, 0.4, 0.44, 0.26, 0.31, chrome, false);   // 座圈的鉸鏈
+        // 蓋子：掀起來靠在水箱前面
+        const lid = new THREE.Group(); lid.position.set(0.5, 0.445, 0.285); lid.rotation.x = -1.62; g.add(lid);
+        cyl(lid, 0.19, 0.19, 0.025, 0, -0.0125, 0.235, w2, 22).scale.z = 1.25;
+        // 水箱和水箱蓋
+        box(g, 0.22, 0.78, 0.4, 0.8, 0.03, 0.235, w);
+        box(g, 0.2, 0.8, 0.8, 0.845, 0.02, 0.25, w2);
+        // 沖水把手（左前角，按下去會往下轉）
+        r.handle = new THREE.Group(); r.handle.position.set(0.28, 0.74, 0.245); g.add(r.handle);
+        sph(r.handle, 0.022, 0, 0, 0, chrome, 1, 1, 0.5, 10);
+        box(r.handle, 0, 0.11, -0.009, 0.009, -0.004, 0.016, chrome, false);
+        // 進水管和止水閥
+        cyl(g, 0.012, 0.012, 0.3, 0.7, 0.1, 0.06, chrome, 8);
+        sph(g, 0.025, 0.7, 0.16, 0.07, chrome, 1, 1, 1, 8);
+        r.top = 0.845;
         break;
       }
       case 'medcab': {
@@ -1201,11 +1274,27 @@ function buildOneFurn(f) {
         r.top = 1.75;
         break;
       }
-      case 'bathtub':
-        box(g, 0.05, W - 0.05, 0, 0.55, 0.05, D - 0.05, lm('#f2f4f5'));
-        box(g, 0.18, W - 0.18, 0.45, 0.56, 0.18, D - 0.18, lm('#7fb8d6'), false);
-        r.top = 0.56;
+      case 'bathtub': {   // 設計師第十一次紙條：走得進去（缸底 FURN_TOP_H 0.1 公尺）、裡面有半透明的水；水龍頭在東邊（靠牆那頭）
+        const w = lm('#f2f4f5'), inner = lm('#e6edf0'), chrome = lm('#c4ccd3'), R = 0.55, T = 0.1, e = 0.05;
+        box(g, e, W - e, 0, 0.1, e, D - e, inner);                                  // 缸底
+        box(g, e, W - e, 0, R, e, e + T, w); box(g, e, W - e, 0, R, D - e - T, D - e, w);   // 北邊、南邊（外面那片）
+        box(g, e, e + T, 0, R, e, D - e, w); box(g, W - e - T, W - e, 0, R, e, D - e, w);   // 西邊、東邊
+        // 圓圓的缸緣（比缸壁寬一點）
+        box(g, e - 0.02, W - e + 0.02, R, R + 0.04, e - 0.02, e + T + 0.02, w); box(g, e - 0.02, W - e + 0.02, R, R + 0.04, D - e - T - 0.02, D - e + 0.02, w);
+        box(g, e - 0.02, e + T + 0.02, R, R + 0.04, e, D - e, w); box(g, W - e - T - 0.02, W - e + 0.02, R, R + 0.04, e, D - e, w);
+        box(g, e + 0.1, W - e - 0.1, 0, 0.06, D - e, D - e + 0.03, lm('#d9dfe2'), false);   // 底下的踢腳
+        cyl(g, 0.035, 0.035, 0.012, W - 0.45, 0.1, D / 2, lm('#7d858c'), 12);             // 排水孔
+        // 水：半透明的水面，水裡的缸底看得到
+        r.water = new THREE.Mesh(new THREE.PlaneGeometry(W - 2 * (e + T), D - 2 * (e + T)), ownPhong('#7fb8d6', { transparent: true, opacity: 0.5, shininess: 100, specular: 0x777777, depthWrite: false }));
+        r.water.userData.ownGeo = true; r.water.rotation.x = -Math.PI / 2; r.water.position.set(W / 2, 0.42, D / 2); g.add(r.water);
+        // 水龍頭（東邊缸緣上）和冷熱兩個旋鈕
+        box(g, W - e - 0.1, W - e - 0.04, R + 0.04, R + 0.2, D / 2 - 0.025, D / 2 + 0.025, chrome);
+        box(g, W - e - 0.32, W - e - 0.04, R + 0.17, R + 0.21, D / 2 - 0.025, D / 2 + 0.025, chrome);
+        box(g, W - e - 0.32, W - e - 0.28, R + 0.12, R + 0.17, D / 2 - 0.02, D / 2 + 0.02, chrome);
+        for (const dz of [-0.16, 0.16]) { cyl(g, 0.03, 0.03, 0.06, W - e - 0.07, R + 0.04, D / 2 + dz, chrome, 10); sph(g, 0.03, W - e - 0.07, R + 0.11, D / 2 + dz, lm(dz < 0 ? '#d24b4b' : '#4b7fd2'), 1, 0.5, 1, 8); }
+        r.top = R + 0.04;
         break;
+      }
       case 'chest': {
         const c = lm('#6b3f22'), gold = lm('#d4a93a');
         box(g, 0.1, W - 0.1, 0, 0.45, 0.12, D - 0.12, c);
@@ -1619,6 +1708,16 @@ function gardenFurniture(f, g, r, W, D, side, len, cabinet) {
 }
 function updateFurniture(t) {
   const ev = G.ev, p = G.p;
+  const wc = furn3d.toilet, tub = furn3d.bathtub;
+  if (wc && wc.bowl) {   // 沖馬桶（game.js 的 flushToilet）：把手壓下去，水越轉越快、往下沉，再慢慢灌回來
+    const k = G.time - (G.flushAt ?? -99), on = k >= 0 && k < FLUSH_SECS;
+    wc.handle.rotation.z = on && k < 0.45 ? -0.55 : 0;
+    const drain = !on ? 0 : k < 1.5 ? k / 1.5 : Math.max(0, 1 - (k - 1.5) / 1.8);
+    wc.water.rotation.y = on ? -k * k * 5 : 0;
+    wc.water.position.y = -0.05 * drain;
+    wc.water.scale.setScalar(1 - 0.3 * drain);
+  }
+  if (tub && tub.water) tub.water.position.y = 0.42 + Math.sin(t * 1.3) * 0.002 + (p.inTub ? Math.sin(t * 7) * 0.006 * Math.min(1, (p.moved || 0) * 30) : 0);   // 人在水裡走，水面會晃
   const cl = furn3d.closet;
   const rattling = ev.closet > 0;
   if (cl && cl.doors) {

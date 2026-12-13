@@ -3247,6 +3247,7 @@ function updatePlayer(dt) {
   const ox = p.x, oy = p.y;
   if (!p.grabbed && !p.pose) move(p, mx * sp * dt, my * sp * dt, PLAYER_R); // 被草叢人抓住腳就走不動
   p.moved = Math.hypot(p.x - ox, p.y - oy);
+  bathTick(p);
   const spd = p.moved / Math.max(dt, 1e-4);
   // 跳：往上跳、再落下來；落地會發出聲音。腳下是家具的話落在家具上面（站在桌子、椅子、床、乘客的頭上），走出家具就掉下來
   if (p.mantle) {   // 攀上板子的邊緣（0.3 秒，world4.js 的 mantle4）：先往上、再往前
@@ -3457,6 +3458,10 @@ function getTarget() {
       // 可以坐的座位（椅墊底下塞著東西）：按住 E 搜索、點一下 E 坐下
       const sit = !p.pose && FURN_SIT[f.type] && seatSpots(f).length && !airborne(p);
       cands.push({ d, id: 'search:' + f.id, label: `搜索 ${f.name}`, sub: sit ? '點一下 E：坐下' : '', hold: 0.7, action: () => search(f), tap: sit ? () => sitDown(f) : undefined });
+    }
+    else if (f.type === 'toilet') {   // 馬桶：按住 E（平板按住互動鈕）沖水、點一下坐下（跟有東西可搜的座位一樣）
+      const sit = !p.pose && seatSpots(f).length && !airborne(p);
+      cands.push({ d, id: 'toilet', label: '沖水', sub: sit ? '點一下 E：坐在馬桶上' : '', hold: 0.5, tap: sit ? () => sitDown(f) : undefined, action: () => flushToilet(f) });
     }
     else if (f.type === 'phone' && ev.phone > 0) cands.push({ d: d - 0.5, id: 'phone', label: '接電話', hold: 0, action: answerPhone });
     else if (f.type === 'workbench') cands.push({ d, id: 'workbench', label: '使用工作台（合成燈泡）', hold: 0, action: openCraft });
@@ -3768,8 +3773,31 @@ function sitDown(f) {
   const p = G.p;
   p.pose = { kind: 'sit', f: f.id }; p.camDrop = POSE_DROP.sit;
   Object.assign(p, { x: s.x, y: s.y, z: s.h, vz: 0, face: s.face, pitch: -0.05 });
-  Sound.play('click'); flow = null;
-  if (!G.ev.sitTip) { G.ev.sitTip = 1; toast('🪑 你坐了下來。走動、按跳或再按 E 就會站起來。'); }
+  Sound.play(f.type === 'bathtub' ? 'splash' : 'click'); flow = null;
+  if (f.type === 'bathtub') { p.inTub = true; if (!G.ev.tubTip) { G.ev.tubTip = 1; toast('🛁 你坐進浴缸，溫水淹到胸口……走動、按跳或再按 E 就會站起來。'); } }
+  else if (f.type === 'toilet') { if (!G.ev.wcTip) { G.ev.wcTip = 1; toast('🚽 你坐在馬桶上。按住 E 沖水，點一下 E 或走動就站起來。'); } }
+  else if (!G.ev.sitTip) { G.ev.sitTip = 1; toast('🪑 你坐了下來。走動、按跳或再按 E 就會站起來。'); }
+}
+// ---------- 第一世界的浴室（設計師第十一次紙條）：走進浴缸踩到水、沖馬桶 ----------
+// 腳下是不是浴缸裡（踩在缸底的高度、不是跳在半空中）
+function inTub(p) {
+  const f = inMap(Math.floor(p.x), Math.floor(p.y)) ? furnGrid[Math.floor(p.y)][Math.floor(p.x)] : null;
+  return !!(f && f.type === 'bathtub' && p.z < FURN_TOP_H.bathtub + 0.05);
+}
+// 每一幀：一腳踩進浴缸嘩啦一聲；在水裡走路有水聲
+function bathTick(p) {
+  const w = inTub(p);
+  if (w && !p.inTub) { Sound.play('splash'); if (!G.ev.tubIn) { G.ev.tubIn = 1; toast('🛁 你踩進浴缸，水是溫的……看著浴缸按 E 可以坐下來泡澡。'); } }
+  if (w && p.moved > 0.001) { p.tubStep = (p.tubStep || 0) + p.moved; if (p.tubStep > 0.7) { p.tubStep = 0; Sound.play('splash', 0.35); } }
+  p.inTub = w;
+}
+// 沖馬桶：把手壓下去、水捲成漩渦沖下去，再慢慢灌回來（3D 在 render3d.js 照 G.flushAt 畫；沖完 3.5 秒才能再沖）
+const FLUSH_SECS = 3.5;
+function flushToilet(f) {
+  if (G.time - (G.flushAt ?? -99) < FLUSH_SECS) return;
+  G.flushAt = G.time; G.flushN = (G.flushN || 0) + 1;
+  Sound.play('flush');
+  if (!G.ev.flushTip) { G.ev.flushTip = 1; toast('🚽 嘩啦啦——水捲成漩渦沖下去了。'); }
 }
 function lieDown(f) {
   const p = G.p, h = furnTopH(f, 0, 0) || 0.5, long = f.w >= f.h;
@@ -3805,6 +3833,7 @@ function poseTargets(cands) {
   if (p.pose) {
     const f = FURN_BY_ID[p.pose.f];
     if (p.pose.kind === 'lie' && f && (f.type === 'bed' || (FURN4[f.type] || {}).fn === 'bed') && G.phase === 'day' && G.t < DAY_LEN - 25) cands.push({ d: -1, id: 'getup', label: '起來', sub: '按住 E：睡到傍晚', hold: 1.2, tap: standUp, action: () => { sleep(); standUp(); } });
+    else if (f && f.type === 'toilet') cands.push({ d: -1, id: 'getup', label: '沖水', sub: '點一下 E：站起來', hold: 0.5, tap: standUp, action: () => flushToilet(f) });
     else cands.push({ d: -1, id: 'getup', label: p.pose.kind === 'lie' ? '起來' : '站起來', hold: 0, action: standUp });
     return;
   }
@@ -3824,7 +3853,8 @@ function poseTargets(cands) {
     } else if (seatSpots(f).length) {
       // 有東西可以搜的座位：點一下 E 坐下、按住 E 搜索（搜索的選項會排在前面，這裡就不重複）
       if (f.loot) continue;
-      cands.push({ d, id: 'sit:' + f.id, label: '坐下', hold: 0, action: () => sitDown(f) });
+      if (f.type === 'toilet') continue;   // 馬桶：按住沖水、點一下坐下（getTarget）
+      cands.push({ d, id: 'sit:' + f.id, label: FURN_SIT[f.type].label || '坐下', hold: 0, action: () => sitDown(f) });
     }
   }
 }

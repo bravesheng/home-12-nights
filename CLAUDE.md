@@ -35,7 +35,7 @@ node tools/playtest.mjs
   - `?model=cradle`（或 `leak`、`daydream`、`slice`、`gaze`、`green`、`clone`，第六關的 `smile6`、`doctor6`、`cold6`、`teacher6`、`m6`、`plush6`）：看怪物的 3D 模型（不用 `world`；game.js 的 `openModelView`）：圖鑑畫面只放這一隻，拖曳轉動、捏合或滾輪縮放（`Renderer.book.aim` 設定鏡頭）。還沒放進遊戲的新怪物先用這個給設計師看
   - `?nettest`（或 `&nettest`）：跟朋友一起玩改用同一個瀏覽器分頁之間的 BroadcastChannel 互連，不用上網（自動試玩的 `net` 情境用這個）
   - `?cut=1`：直接播第一世界破關的開門動畫；`?cut=2`：第二到第三世界的過場動畫；`?cut=3`：第三世界的結局（按「走進賣場」播第三到第四世界的過場動畫）
-- 只跑某幾個情境：`PT_ONLY=w3,w3cold node tools/playtest.mjs`（名稱是 `scenario()` 的第一個參數）。現在共 30 個情境。
+- 只跑某幾個情境：`PT_ONLY=w3,w3cold node tools/playtest.mjs`（名稱是 `scenario()` 的第一個參數）。現在共 31 個情境。
 - 內建瀏覽器的面板沒顯示在前面時，Chrome 會把遊戲迴圈降到每秒 1 幀，截圖也會慢一拍：要測時間相關的東西就直接呼叫更新函式（例如 `updateWarlord(e, 0.1)`），截圖前多等一下或連拍兩張。
 - 這台 Mac 沒有全域的 Node 版 Playwright（`/opt/homebrew/bin/playwright` 是 Python 版），Node 版裝在上一層目錄 `~/codebase/node_modules`，`import('playwright')` 往上找得到。
 - 自己開來看：`python3 -m http.server 8765`，打開 http://localhost:8765/（跟 `.claude/launch.json` 的設定一樣）。
@@ -74,6 +74,7 @@ node tools/playtest.mjs
 - `docs/world4-plan.md`：第四世界（無盡賣場）的設計計劃書（設計圖上的連 WiFi 多人連線還沒做，要另外架伺服器）。
 - `docs/world5-plan.md`：第五世界（世界夾層）的設計計劃書：手稿的文字說明怎麼做、12 天的天氣、7 隻新怪物的行為。
 - `docs/world6-plan.md`：第六關（褪色遊園）的設計計劃書：紙條上每一句怎麼做、天氣、6 隻新怪物（哪 3 隻改成原創的、怎麼改）、12 個新等級的邊框。
+- `docs/designer-notes-11.md`：設計師第十一次紙條（`docs/sketches/2026-12-13/`）：第一世界浴室和窗外、第二世界變花園種水果、第五關寵物、人也有 LV、第六關做真、節日限定、派對大廳。切成 12 批，每批開新對話做，做完在「進度」打勾。
 - `docs/designer-notes-10.md`：設計師第十次紙條（`IMG_7622.jpeg`）：怪物打不到高處的人（game.js 的 `outOfReach`、`airGuard`）、掉落傷害（`fallHurt`、`p.fallTop`）和高度顯示（`#alt4`）、8 級以上才取暖（world4.js 的 `WARM_TIER`）、第一到第三關跟朋友玩也能吹口哨（`whistleOK4`）、放在樓上的家具是實體（`highFurn4`、`hitsHigh4`、`highGround4`）、第六關的多人同步（world6.js 的 `net6State`／`net6Apply`／`net6Event`）、測試版的存檔轉移（game.js 的 `testSave`）。
 - `docs/designer-notes-9.md`：設計師第九次紙條（`IMG_7619`～`IMG_7621`、`docs/sketches/褪色遊園/`）：第一批要改的（板子黏柱子、倒下不重來、手上的東西收進書包、新遊戲只帶平底鍋、改名）和第二批第六關。
 - `docs/monster-upgrade-plan.md`：舊怪物照第五世界的做法一隻一隻重做：做法、順序（照生物圖鑑）、設計師對每隻的意見、進度。

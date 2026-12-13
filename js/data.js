@@ -14,7 +14,7 @@ const ROOMS_HOUSE = [
   { id: 'attic',    name: '閣樓',   x: 1,  y: 1,  w: 10, h: 9,  floor: 'attic',     level: 3, dayDark: 0.55 },
   { id: 'study',    name: '書房',   x: 12, y: 1,  w: 10, h: 9,  floor: 'wood2',     level: 2 },
   { id: 'bedroom',  name: '臥室',   x: 23, y: 1,  w: 10, h: 9,  floor: 'carpet',    level: 1 },
-  { id: 'bathroom', name: '浴室',   x: 34, y: 1,  w: 9,  h: 9,  floor: 'tile',      level: 1 },
+  { id: 'bathroom', name: '浴室',   x: 34, y: 1,  w: 9,  h: 9,  floor: 'marble',    level: 1 },   // 卡拉拉白大理石（第二世界在 ROOMS_W2 換成噴水池的石板）
   { id: 'hall',     name: '走廊',   x: 1,  y: 11, w: 42, h: 3,  floor: 'wood',      level: 0 },
   { id: 'storage',  name: '儲藏室', x: 1,  y: 15, w: 10, h: 10, floor: 'concrete',  level: 1 },
   { id: 'living',   name: '客廳',   x: 12, y: 15, w: 15, h: 10, floor: 'wood',      level: 0 },
@@ -560,6 +560,7 @@ const PAX_HEAD_H = 1.25;
 const FURN_TOP_H = {
   seats: 0.52, seat3: 0.48, passenger: 0.42, bench3: 0.46, benches: 0.46,
   dining: (f, dx) => (dx === 0 || dx === f.w - 1 ? 0.45 : 0.78),   // 兩端是椅子、中間是桌子
+  toilet: 0.44, bathtub: 0.1,   // 第一世界的浴室：馬桶的座圈；浴缸的缸底（比 STEP_H 低，走得進去，站在水裡）
   table3: 0.75, telegraph: 0.78, bed: 0.56, trunks: 0.5, crates3: 0.75,
   // 第四世界的家具（賣場）
   chair4: 0.46, armchair: 0.44, sofa4: 0.44, coffee4: 0.45, table4: 0.77, desk4: 0.76, bed4: 0.55, nightstand4: 0.55,
@@ -576,6 +577,8 @@ const FURN_SIT = {
   seat3: {}, passenger: {}, bench3: {}, benches: {},
   dining: { tiles: (f, dx) => (dx === 0 ? 'e' : dx === f.w - 1 ? 'w' : null) },   // 餐桌兩端的椅子，面向桌子
   chair4: {}, armchair: {}, sofa4: {}, bench6: {},
+  toilet: { face: 's', label: '坐在馬桶上' },
+  bathtub: { face: 'w', label: '坐進浴缸泡澡' },   // label：互動按鈕上的字（沒寫就是「坐下」）
 };
 const FURN_LIE = { bed: {}, bed4: {}, bunk4: {} };
 // 乘客坐在家具的哪幾格（[dx, dy]）：家具的 paxAt 優先，不然照 type 的規則（跟 3D 畫面擺乘客的位置一樣）
