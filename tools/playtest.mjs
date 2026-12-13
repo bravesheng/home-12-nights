@@ -2062,6 +2062,54 @@ await scenario('n11', '設計師第十一次紙條：第一世界的浴缸走得
   check(w2.floor === 'stone' && w2.tub === 'fountain' && w2.wc === 'birdbath', `第二世界不受影響（地板 ${w2.floor}、${w2.tub}、${w2.wc}）`);
 });
 
+await scenario('w2g', '設計師第十一次紙條 6～7：第二世界是花園——沒有天花板（天空、晚上有月亮，萬物甦醒變紅）、燈座變路燈、臥室變溫室（6 塊菜圃）、浴室變噴水池和池塘；第一世界不變', {}, async ({ page, shot, check }) => {
+  await page.goto(BASE + '?world=2', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play');
+  await sleep(1500);
+  const a = await page.evaluate(() => {
+    G.t = 60;   // 白天（不是清晨）
+    const rug = FURN_BY_ID.rug2, gh = ROOMS.find(r => r.id === 'bedroom'), bath = ROOMS.find(r => r.id === 'bathroom'), P = GARDEN_W2.pond;
+    const inR = (o, r) => o.x >= r.x && o.y >= r.y && o.x + o.w <= r.x + r.w && o.y + o.h <= r.y + r.h;
+    const sock = G.sockets.find(s => s.id === 's_hall1'), ghs = G.sockets.find(s => s.id === 's_bedroom');
+    return { gh: gh.name, rug: rug.type, plots: GARDEN_W2.plots.length, inRug: GARDEN_W2.plots.every(pl => inR(pl, rug)), inGh: inR(rug, gh),
+      pond: inR(P, bath) && !FURN.some(f => f.solid !== false && f.x < P.x + P.w && f.x + f.w > P.x && f.y < P.y + P.h && f.y + f.h > P.y),
+      bed: FURN_BY_ID.bed.type, tub: FURN_BY_ID.bathtub.type, doors: DOORS.length === DOORS_HOUSE.length, sockets: G.sockets.length,
+      name: fixtureName(sock), ghName: fixtureName(ghs) };
+  });
+  check(a.gh === '溫室' && a.rug === 'plots' && a.plots === 6 && a.inRug && a.inGh, `臥室要變成溫室、裡面 6 塊菜圃（${JSON.stringify(a)}）`);
+  check(a.pond && a.tub === 'fountain', `浴室要是噴水池、池塘不能壓到家具（${a.pond}、${a.tub}）`);
+  check(a.bed === 'bed' && a.doors && a.sockets === 13, `床還能躺、門和燈座的位置照舊（${a.bed}、${a.doors}、${a.sockets}）`);
+  check(a.name === '路燈' && a.ghName === '溫室吊燈', `燈座在第二世界叫路燈、溫室裡是吊燈（${a.name}、${a.ghName}）`);
+  await page.evaluate(() => Object.assign(G.p, { x: 28, y: 12.3, face: -Math.PI / 2, pitch: 0.15 }));
+  await sleep(1200);
+  const day = await page.evaluate(() => garden2Info());
+  check(day.sky && !day.ceiling && day.greenhouse && day.pond, `第二世界要有天空、沒有天花板、有溫室和池塘（${JSON.stringify(day)}）`);
+  check(day.lamps === 12 && day.ghLamp, `12 盞路燈加溫室的吊燈（${day.lamps}、${day.ghLamp}）`);
+  check(!day.moon, '白天看不到月亮');
+  await shot('1-day-greenhouse');
+  await page.evaluate(() => Object.assign(G.p, { x: 37.5, y: 9.6, face: -Math.PI / 2, pitch: -0.35 }));
+  await sleep(1000);
+  await shot('2-day-pond');
+  // 晚上：月亮；萬物甦醒的晚上月亮、天空變紅
+  await page.evaluate(() => { G.phase = 'night'; G.t = 20; G.ev.blood = false; Object.assign(G.p, { x: 20, y: 20, face: -2.2, pitch: 0.3 }); });
+  await sleep(1500);
+  const night = await page.evaluate(() => garden2Info());
+  check(night.moon && night.moonCol === '#fff4d0', `晚上要有月亮（${JSON.stringify(night)}）`);
+  await shot('3-night');
+  await page.evaluate(() => { G.ev.blood = true; });
+  await sleep(1500);
+  const red = await page.evaluate(() => garden2Info());
+  const fr = parseInt(red.fog.slice(1, 3), 16), fg = parseInt(red.fog.slice(3, 5), 16);
+  check(red.moon && red.moonCol === '#ff3a2a' && fr > fg * 2, `萬物甦醒的晚上月亮和天空要變紅（月亮 ${red.moonCol}、霧 ${red.fog}）`);
+  await shot('4-awaken');
+  // 第一世界完全不變：有天花板、沒有天空
+  await page.goto(BASE + '?world=1', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play');
+  await sleep(1200);
+  const w1 = await page.evaluate(() => ({ ...garden2Info(), gh: ROOMS.find(r => r.id === 'bedroom').name, rug: FURN_BY_ID.rug2.type, sock: fixtureName(G.sockets[0]) }));
+  check(!w1.sky && w1.ceiling && !w1.greenhouse && !w1.pond && w1.lamps === 0 && w1.gh === '臥室' && w1.rug === 'rug' && w1.sock === '天花板燈座', `第一世界不能變（${JSON.stringify(w1)}）`);
+});
+
 await scenario('big2', '第二大世界「生存12夜2」（設計師第八次紙條）：五個世界都解鎖才有「完」、進去的動畫、選單（存檔、開始、圖鑑四種、排行榜、朋友、玩法說明、存檔轉移、回）、存檔清單（照片、第幾關、第幾天、幾秒，繼續、刪除）', {}, async ({ page, shot, check }) => {
   await page.goto(BASE, { waitUntil: 'load' });
   await page.waitForFunction(() => typeof refreshTitle === 'function' && window.Renderer);

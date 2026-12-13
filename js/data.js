@@ -338,8 +338,8 @@ const WORLD_NAMES = { 1: '第一世界：家', 2: '第二世界：家的花園',
 const ROOMS_W2 = {
   attic:    { name: '紫藤花架', floor: 'grass2', dayDark: 0.25 },
   study:    { name: '樹洞書屋', floor: 'grass' },
-  bedroom:  { name: '花田',     floor: 'flowers' },
-  bathroom: { name: '噴水池',   floor: 'stone' },
+  bedroom:  { name: '溫室',     floor: 'path' },     // 設計師第十一次紙條：臥室改成溫室（玻璃屋，見 GARDEN_W2）
+  bathroom: { name: '噴水池',   floor: 'stone' },    // 浴室改成噴水池和池塘
   hall:     { name: '花徑',     floor: 'path' },
   storage:  { name: '園丁小屋', floor: 'dirt' },
   living:   { name: '中央草坪', floor: 'grass' },
@@ -347,6 +347,18 @@ const ROOMS_W2 = {
   basement: { name: '樹根洞穴', floor: 'dirt2', dayDark: 0.6 },
   garage:   { name: '遊樂場',   floor: 'sand' },
   laundry:  { name: '水井邊',   floor: 'grass' },
+};
+// 第二世界「不是房子，是花園」（設計師第十一次紙條 6～7）：沒有天花板，外牆是高樹籬加鐵欄杆、裡面的隔間是矮樹籬（碰撞、門的位置跟第一世界一樣）；
+// 天花板的燈座變成路燈；臥室變成溫室（牆格畫成玻璃，溫室的燈吊在玻璃屋頂下），裡面 6 塊菜圃；浴室變成噴水池和池塘
+const GARDEN_W2 = {
+  greenhouse: { x0: 22, y0: 0, x1: 33, y1: 10, eave: 3.0, ridge: 4.0 },   // 玻璃牆的牆格範圍（含）、屋簷和屋脊的高度（公尺）
+  plots: [   // 菜圃（家具 rug2 的範圍裡，每塊 2×1 格；第 4 批照這張表種水果、澆水）
+    { id: 0, x: 26, y: 4, w: 2, h: 1 }, { id: 1, x: 28, y: 4, w: 2, h: 1 },
+    { id: 2, x: 26, y: 5, w: 2, h: 1 }, { id: 3, x: 28, y: 5, w: 2, h: 1 },
+    { id: 4, x: 26, y: 6, w: 2, h: 1 }, { id: 5, x: 28, y: 6, w: 2, h: 1 },
+  ],
+  pond: { x: 35, y: 6, w: 5, h: 3 },   // 噴水池南邊的淺池塘（走得進去，只是裝飾）
+  hedge: 1.9, hedgeOut: 3.4,           // 隔間的矮樹籬、外圍的高樹籬
 };
 // 第三世界的房間在下面（ROOMS_W3：整列車、車頂和車站，格局跟房子完全不同）
 function roomsForWorld(w) {
@@ -378,7 +390,8 @@ const FURN_W2 = {
   toolcab: { type: 'gardentools', name: '園藝工具箱' },
   shoecab: { type: 'pots', name: '花盆架' },
   plant2: { type: 'bigflower', color: '#ffe066' },
-  rug2: { type: 'flowerbed', color: '#9cc8ff' },
+  rug2: { type: 'plots', name: '菜圃' },   // 溫室裡種東西的地（GARDEN_W2.plots，第 4 批種水果）
+  bed: { name: '花園躺椅' },   // 還是 bed（可以躺、睡到傍晚），畫成柚木躺椅
   nightstand: { type: 'smallcab', name: '小木櫃' },
   closet: { type: 'clothesline', name: '曬衣籃' },
   dresser: { type: 'smallcab', name: '木頭櫃' },
