@@ -584,7 +584,7 @@ function gainItem(id, n = 1) {
   }
   if (UNIQUE_CONV[id] && G.inv[id]) return gainItem(...UNIQUE_CONV[id]);
   // 第四世界的背包只有 16 格：新的一種東西放不下就拿在手上（第 17 個），手上也有東西就拿不了
-  if (isW4() && !G.inv[id] && bagUsed() >= BAG_SLOTS) {
+  if (isW4() && !G.inv[id] && bagUsed() >= bagSlots()) {
     if (G.hand) { toast(`🎒 背包滿了（${BAG_SLOTS} 格），手上也拿著東西，拿不下${itemName(id)}。`, 'warn'); return []; }
     G.hand = { k: 'item', id, n }; invDirty = true;
     toast(`✋ 背包滿了，${itemName(id)}拿在手上（第 17 個）。背包空出一格就會自動收進去。`, 'warn');
@@ -645,6 +645,7 @@ function buildLights() {
   // 第六關：亮著的那幾盞路燈（一閃一閃）、商人攤位的彩色燈泡
   if (isW6()) { for (const f of FURN) if (f.type === 'lamp6' && f.lit && Math.sin(G.time * 13 + f.x * 7) > -0.86) L.push({ x: f.x + 0.5, y: f.y + 0.5, r: 5.5, tier: 0, room: ROOMS[0], f: 0.8 + Math.random() * 0.1, color: [255, 200, 120] }); L.push({ x: MERCHANT_POS.x - 2, y: MERCHANT_POS.y - 1, r: 4.5, tier: 0, room: ROOMS[0], f: 0.8, color: [255, 190, 150] }); }
   else if (G.stock && merchantHere()) L.push({ x: MERCHANT_POS.x + 0.3, y: MERCHANT_POS.y, r: 3.2, tier: 0, room: roomAt(MERCHANT_POS.x, MERCHANT_POS.y), f: 0.85 + Math.random() * 0.08, color: [255, 190, 110] });
+  petLights5(L);   // 第五關的寵物「燈籠尾狐」：尾巴發一點光（pets5.js）
   // 小丑突然出現在你面前的時候，身上有一點暗紅色的光（晚上才看得到他的臉）
   for (const e of G.enemies) if (e.kind === 'clown' && (e.pop > 0 || e.back > 0)) { const r = roomGrid[Math.floor(e.y)] && roomGrid[Math.floor(e.y)][Math.floor(e.x)]; if (r) L.push({ x: e.x, y: e.y, r: 2.0, tier: 0, room: r, f: 0.75, color: [255, 150, 140] }); }
   if (G.ev && G.ev.tvOn) L.push({ x: 15, y: 15.9, r: 2.6, tier: 0, room: roomGrid[16][15], f: 0.55 + Math.random() * 0.35, color: [140, 170, 255], tv: true });
@@ -3450,7 +3451,7 @@ function gotGift(d, from) {
   if (id === 'coin') { G.coins = (G.coins || 0) + n; toast(`🎁 ${name}給你 ${n} 枚硬幣。`, 'good'); }
   else {
     if (UNIQUE_CONV[id] && G.inv[id]) { back('has'); return; }
-    if (isW4() && !G.inv[id] && bagUsed() >= BAG_SLOTS) { back('full'); toast(`🎒 ${name}想送你${itemName(id)}，可是你的背包滿了。`, 'warn'); return; }
+    if (isW4() && !G.inv[id] && bagUsed() >= bagSlots()) { back('full'); toast(`🎒 ${name}想送你${itemName(id)}，可是你的背包滿了。`, 'warn'); return; }
     addItem(id, n);
     toast(`🎁 ${name}送你${itemName(id)}${n > 1 ? ' ×' + n : ''}。`, 'good');
   }
@@ -3643,6 +3644,7 @@ function useSelected() {
   if (!id || !G.inv[id]) return;
   const it = ITEMS[id], p = G.p;
   if (it.kind === 'seed2' || it.kind === 'fruit2') { useFarm2(id); return; }   // 第二世界的種子、水果（farm2.js）
+  if (it.kind === 'pet5') { usePet5(id); return; }   // 第五關收進背包的寵物：打開寵物選單（pets5.js）
   switch (it.kind) {
     case 'food': {
       makeNoise(3);
@@ -3786,7 +3788,7 @@ function tryJump() {
   if (p.grabbed) { grabEscapePress(); return; }   // 被草叢人抓住：連按跳掙脫
   if (ride && ride.climb) { letGoLadder4(); return; }   // 抓著梯子：放手
   if (p.pose) { standUp(); return; }               // 坐著、躺著：先起來
-  if (airborne(p)) return;
+  if (airborne(p)) { petAirJump5(); return; }   // 第五關的寵物「浮空水母豚」：空中多跳一次（pets5.js）
   p.vz = JUMP_V_WORLD[curWorld] || JUMP_V;
   p.stam = Math.max(0, p.stam - 6);
   Sound.play('jump');
@@ -4417,7 +4419,7 @@ function renderHotbar() {
   }).join('') + flashSlot() + (isW4() && G.hand ? handSlot4() : '');   // 最後面：右手的手電筒那一格；第四世界手上拿的那一格（✋）
   const it = G.selId && ITEMS[G.selId];
   let hint = '';
-  if (it) hint = { bulb: isW4() ? '[Q] 放一盞檯燈裝上去' : '[E] 裝到看著的燈座／燈具', lamp: '[Q] 放在前方', food: '[Q] 使用', battery: '[Q] 換電池', candle: '[Q] 點蠟燭', weapon: '[Q] 攻擊', charm: '帶在身上就有效', seed2: '看著溫室的土地按 E 種下', fruit2: '[Q] 吃' }[it.kind] || '';
+  if (it) hint = { bulb: isW4() ? '[Q] 放一盞檯燈裝上去' : '[E] 裝到看著的燈座／燈具', lamp: '[Q] 放在前方', food: '[Q] 使用', battery: '[Q] 換電池', candle: '[Q] 點蠟燭', weapon: '[Q] 攻擊', charm: '帶在身上就有效', seed2: '看著溫室的土地按 E 種下', fruit2: '[Q] 吃', pet5: '[Q] 寵物選單：裝備、賣出、合成' }[it.kind] || '';
   if (G.selId === 'slingshot') hint = `[Q] 發射（彈珠 ${G.inv.marble || 0} 顆）`;
   if (G.selId === 'watergun') hint = `[Q] 噴聖水（聖水 ${G.inv.holywater || 0} 瓶）`;
   $('itemInfo').innerHTML = it ? `<b>${itemName(G.selId)}</b>${rarityTag(G.selId)}　${itemDesc(G.selId)}<span class="hint">${hint}</span>` : '';

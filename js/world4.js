@@ -886,7 +886,7 @@ function stowHand4() {
   const h = G.hand;
   if (!h) return;
   if (h.k === 'item') {
-    if (bagUsed() < BAG_SLOTS || G.inv[h.id]) { G.hand = null; addItem(h.id, h.n); Sound.play('pickup'); }
+    if (bagUsed() < bagSlots() || G.inv[h.id]) { G.hand = null; addItem(h.id, h.n); Sound.play('pickup'); }
     else toast(`🎒 背包滿了（${BAG_SLOTS} 格）：先把別的東西放在地上。`, 'warn');
     return;
   }
@@ -928,13 +928,14 @@ function takeLoose4(l) {
 // 背包 16 格（一種東西一格），手上另外可以拿 1 個（第 17 個，照設計圖說的 bug）
 // ====================================================================
 const bagUsed = () => invList().length;
-const bagFull = () => isW4() && bagUsed() >= BAG_SLOTS;
+const bagSlots = () => BAG_SLOTS + petBagBonus5();   // 第五關的寵物「雲朵羊駝」：背包多帶幾格（pets5.js）
+const bagFull = () => isW4() && bagUsed() >= bagSlots();
 // 這樣東西放不放得進背包（已經有的一定放得進去；新的一種要有空格，或手上空著）
-const bagFits = id => !isW4() || id === 'coin' || !!G.inv[id] || bagUsed() < BAG_SLOTS || !G.hand;
+const bagFits = id => !isW4() || id === 'coin' || !!G.inv[id] || bagUsed() < bagSlots() || !G.hand;
 // 背包有空格了：手上的小東西自動收進去
 function settleHand4() {
   const h = G.hand;
-  if (h && h.k === 'item' && (bagUsed() < BAG_SLOTS || G.inv[h.id])) { G.hand = null; addItem(h.id, h.n); invDirty = true; }
+  if (h && h.k === 'item' && (bagUsed() < bagSlots() || G.inv[h.id])) { G.hand = null; addItem(h.id, h.n); invDirty = true; }
 }
 // 選中的東西放在地上（空出背包的格子）：放在前面的地上，是真的東西，看著它按 E 就能再撿起來
 function dropSelected4(all = true) {
@@ -1675,9 +1676,9 @@ function hud4() {
   const w4 = isW4();
   document.body.classList.toggle('holding', w4 && handBig());
   if (!w4) return;
-  const bag = `🎒 ${bagUsed()}/${BAG_SLOTS}`;
+  const bag = `🎒 ${bagUsed()}/${bagSlots()}`;
   if ($('bagCount').textContent !== bag) $('bagCount').textContent = bag;
-  $('bagCount').classList.toggle('full', bagUsed() >= BAG_SLOTS);
+  $('bagCount').classList.toggle('full', bagUsed() >= bagSlots());
   const ax = bld().axis;
   for (const b of document.querySelectorAll('#bbtns .bb[data-ax]')) b.classList.toggle('on', b.dataset.ax === ax);
   const st = `${bld().step}°<small>角度</small>`;
@@ -1805,10 +1806,10 @@ function toggleCrouch4() {
 }
 // 🎒 書包：看 16 格裡有什麼，可以把選中的東西丟在地上
 function openBag4() {
-  openModal(`🎒 書包（${bagUsed()}/${BAG_SLOTS}）`, () => {
+  openModal(`🎒 書包（${bagUsed()}/${bagSlots()}）`, () => {
     const cards = invList().map(id => `<div class="shopcard${id === G.selId ? ' sel' : ''}">${icBox(id)}<div class="nm">${itemName(id)}${G.inv[id] > 1 ? ' ×' + G.inv[id] : ''}</div>${rarityTag(id)}<div class="ds">${itemDesc(id)}</div>${G.inv[id] > 1 ? `<button data-act="one:${id}">放下 1 個</button>` : ''}<button data-act="drop:${id}">${G.inv[id] > 1 ? '全部放下' : '放在地上'}</button></div>`).join('');
     const hand = G.hand ? `<p class="hint">✋ 手上：${G.hand.k === 'item' ? itemName(G.hand.id) + '（背包滿了多拿的第 17 個）' : G.hand.k === 'plank' ? plankName(G.hand.tier, G.hand.door) : G.hand.f.name}</p>` : '';
-    return `<p class="hint">背包有 ${BAG_SLOTS} 格，一種東西一格（同樣的東西疊在一起）。板子和門可以收進背包（手上拿著時點物品列最後面「左手」那一格），家具不行。放在地上的東西是真的東西，看著它按 E 就能再拿起來。</p>${hand}<div class="shop">${cards || '<p class="hint">背包是空的。</p>'}</div>`;
+    return `<p class="hint">背包有 ${bagSlots()} 格，一種東西一格（同樣的東西疊在一起）。板子和門可以收進背包（手上拿著時點物品列最後面「左手」那一格），家具不行。放在地上的東西是真的東西，看著它按 E 就能再拿起來。</p>${hand}<div class="shop">${cards || '<p class="hint">背包是空的。</p>'}</div>`;
   }, act => {
     const [a, id] = act.split(':');
     if (!G.inv[id]) return;
@@ -1946,6 +1947,7 @@ function testStart4(q, night, kit) {
     const wx = (G.wx4.acid || []).find(a => a.day === G.day);
     G.acid = wx ? { ...wx, started: false } : null;
     if (G.day > 1) { regrow5(); stock5(false); }
+    if (q.has('pets')) testPets5(q);   // &pets：身邊馬上出現幾隻不同等級的動物（pets5.js）
   }
   if (q.has('cold')) { G.forceCold = true; G.cold = true; }
   if (q.has('red')) G.forceRed = true;
