@@ -6308,6 +6308,7 @@ function buildItem3D(id) {
         const b = cyl(g, 0.022, 0.022, 0.17, 0, 0.022, 0, lm(lv >= 4 ? c : '#3a3a3a'), 12); b.rotation.x = Math.PI / 2;
         const h = cyl(g, 0.034, 0.024, 0.05, 0, 0.022, 0.1, lm('#c8ccd0'), 12); h.rotation.x = Math.PI / 2;
       } else if (it.kind === 'fruit2' || it.kind === 'seed2') farmItem3D2(g, it);   // 第二世界的水果、種子包
+      else if (it.kind === 'pet5') petItem3D5(g, it);   // 第五關收進背包的寵物
       else pack(0.1, 0.12, 0.06, lm('#e8e4dc'), labelMat('it:' + id, '#5a6a7a', it.icon || '📦', it.name ? it.name.slice(0, 4) : ''));
   }
   g.traverse(o => { if (o.isMesh) o.castShadow = false; });
@@ -17742,6 +17743,7 @@ function buildMeadow5() {
   sky5 = makeSky5(); g.add(sky5);
   bolt5Mesh = null;
   if (w6) buildPark6(g);   // 第六關：鐵欄杆、倉庫
+  else buildMall5(g);     // 第五關：草原北邊外面的賣場大樓和透明牆（最後面「第五關的寵物」那一段）
 }
 // 一棵樹的樣子：站著的樹（樹幹、樹冠），砍倒了就只剩樹樁
 const _t5M = new THREE.Matrix4(), _t5Q = new THREE.Quaternion(), _t5S = new THREE.Vector3(), _t5P = new THREE.Vector3(), _t5Z = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -19816,6 +19818,7 @@ function render(dt) {
   syncAngels(t);
   syncExtras(t);
   syncFarm2(t);   // 第二世界種水果：土地、長大的樣子、花園商人（最後面那一段）
+  syncPets5(t, Math.min(dt, 0.1));   // 第五關的寵物：草原上的動物、跟著你的寵物、賣場大樓（最後面那一段）
   syncFriends(t, dt, dark);   // 跟朋友一起玩：朋友的人物（要在光照貼圖前面：手電筒照到的地方）
   syncFireballs(t);
   syncProjectiles(t);
@@ -20169,3 +20172,381 @@ function buildBarrow2() {
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   return g;
 }
+
+// ====================================================================
+// 第五關的寵物（設計師第十一次紙條 14～19；邏輯在 js/pets5.js）：
+// - 15 種動物的模型：這一批先用「簡單但看得出是哪一種」的模型，每種一個 build 函式（PET5_BUILD.<k>(g)，腳踩在 y=0、臉朝 +z），
+//   第 11 批做寫實的時候一隻一隻換掉這裡的函式就好；要動的零件放在 g.userData（wings 拍翅膀、glow 會一閃一閃）
+// - 等級顏色的光圈（地上的圈和一圈淡淡往上的光）：普通、稀有、史詩、傳說是單色，神話在 #FF1744 和 #FFD54F 之間流動，秘密是黑白交錯
+// - 草原北邊外面的賣場大樓（只是景：很高很寬，兩邊和樓頂都融進霧裡）和走到邊緣才隱隱約約亮起來的透明牆
+// ====================================================================
+const cone5 = (g, r, h, x, y0, z, mat, seg = 8) => { const m = new THREE.Mesh(geo(`k5${r},${h},${seg}`, () => new THREE.ConeGeometry(r, h, seg)), mat); m.position.set(x, y0 + h / 2, z); m.castShadow = true; g.add(m); return m; };
+const tor5 = (g, R, r, x, y, z, mat, arc = Math.PI * 2) => { const m = new THREE.Mesh(geo(`t5${R},${r},${arc}`, () => new THREE.TorusGeometry(R, r, 6, 16, arc)), mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+const glow5 = (color, op = 1) => ownBasic({ color, transparent: op < 1, opacity: op, depthWrite: op >= 1 });
+const eyes5 = (g, x, y, z, r = 0.018, col = '#101010') => { for (const s of [-1, 1]) sph(g, r, s * x, y, z, lm(col), 1, 1, 1, 8); };
+// 四隻腳的動物共用：身體（橢圓球）、四條腿、脖子上的頭；回傳頭那一組（耳朵、角自己加）
+function quad5(g, o) {
+  const { len = 0.5, w = 0.2, h = 0.22, leg = 0.25, legR = 0.035, col, legCol = col, neck = 0.1, headR = 0.1, headCol = col, snout = 0.08 } = o;
+  const M = typeof col === 'string' ? lm(col) : col, LM = typeof legCol === 'string' ? lm(legCol) : legCol, HM = typeof headCol === 'string' ? lm(headCol) : headCol;
+  sph(g, 0.5, 0, leg + h / 2, 0, M, w, h, len);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(g, legR, legR * 0.8, leg, sx * w * 0.32, 0, sz * len * 0.32, LM, 6);
+  if (neck > 0.12) { const n = cyl(g, headR * 0.55, headR * 0.7, neck, 0, leg + h * 0.7, len * 0.38, M, 8); n.rotation.x = 0.25; }
+  const head = new THREE.Group(); head.position.set(0, leg + h * 0.75 + neck, len * 0.45 + (neck > 0.12 ? neck * 0.25 : 0)); g.add(head);
+  sph(head, headR, 0, 0, 0, HM, 1, 0.9, 1.05);
+  if (snout) sph(head, headR * 0.55, 0, -headR * 0.2, headR * 0.8, HM, 0.8, 0.7, snout / (headR * 0.55));
+  eyes5(head, headR * 0.5, headR * 0.25, headR * 0.72, headR * 0.16);
+  return head;
+}
+const PET5_BUILD = {
+  // 01 苔蘚刺蝟：圓圓的背上滿滿的刺，背上長著一塊一塊綠色的苔蘚
+  hedgehog(g) {
+    const fur = lm('#b89a78'), spike = lm('#5a4634'), moss = lm('#5f9a3e');
+    sph(g, 0.5, 0, 0.13, 0, fur, 0.3, 0.24, 0.42);
+    sph(g, 0.5, 0, 0.16, -0.03, spike, 0.32, 0.27, 0.36);
+    for (let i = 0; i < 46; i++) {
+      const a = (i * 2.399) % 6.283, v = 0.15 + ((i * 0.618) % 1) * 0.8, r = Math.sin(v * 1.5);
+      const c = cone5(g, 0.014, 0.09, Math.cos(a) * r * 0.15, 0.16 + Math.cos(v * 1.5) * 0.12, -0.03 + Math.sin(a) * r * 0.17, i % 5 === 0 ? moss : spike, 5);
+      c.rotation.set(Math.sin(a) * r * 1.1 - 0.3, 0, -Math.cos(a) * r * 1.1);
+    }
+    for (const [x, y, z, s] of [[0.05, 0.28, -0.05, 0.07], [-0.07, 0.26, 0.03, 0.055], [0.02, 0.27, -0.14, 0.05]]) sph(g, s, x, y, z, moss, 1, 0.5, 1, 8);
+    cone5(g, 0.05, 0.1, 0, 0.06, 0.2, fur, 8).rotation.x = Math.PI / 2;
+    sph(g, 0.016, 0, 0.11, 0.26, lm('#1a1412'), 1, 1, 1, 6);
+    eyes5(g, 0.045, 0.15, 0.17, 0.014);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) sph(g, 0.03, sx * 0.09, 0.03, sz * 0.1, fur, 1, 1, 1.3, 6);
+  },
+  // 02 泡泡青蛙：蹲著的綠青蛙，身邊飄著幾顆透明的泡泡
+  frog(g) {
+    const skin = lm('#5fae4a'), belly = lm('#d8e8a8'), bub = glow5('#c8f0ff', 0.35);
+    sph(g, 0.5, 0, 0.11, 0, skin, 0.3, 0.2, 0.34);
+    sph(g, 0.5, 0, 0.08, 0.03, belly, 0.26, 0.14, 0.3);
+    for (const s of [-1, 1]) {
+      sph(g, 0.05, s * 0.07, 0.22, 0.1, skin, 1, 1, 1, 8); sph(g, 0.026, s * 0.075, 0.235, 0.135, lm('#141410'), 1, 1, 1, 8);
+      sph(g, 0.09, s * 0.15, 0.07, -0.08, skin, 0.7, 0.7, 1.3, 8);                         // 後腿
+      box(g, s * 0.15 - 0.05, s * 0.15 + 0.05, 0, 0.02, -0.06, 0.12, skin);                // 腳掌
+      cyl(g, 0.02, 0.02, 0.09, s * 0.1, 0, 0.14, skin, 6);
+    }
+    const bs = [];
+    for (const [x, y, z, r] of [[0.22, 0.38, 0.05, 0.07], [-0.2, 0.5, -0.05, 0.05], [0.05, 0.62, 0.12, 0.085], [-0.1, 0.34, 0.2, 0.04]]) bs.push(sph(g, r, x, y, z, bub, 1, 1, 1, 10));
+    bs.forEach(b => { b.castShadow = false; });
+    g.userData.float = bs;
+  },
+  // 03 風鈴蒲公英雀：白白蓬蓬像蒲公英的小鳥，尾巴掛著金色的小風鈴
+  bird(g) {
+    const body = lm('#f4f1e6'), wing = lm('#c8c2a8'), gold = lm('#d8b040');
+    sph(g, 0.11, 0, 0.12, 0, body, 1, 0.95, 1.15);
+    sph(g, 0.075, 0, 0.22, 0.09, body);
+    cone5(g, 0.02, 0.06, 0, 0.19, 0.17, lm('#e89a2a'), 6).rotation.x = Math.PI / 2;
+    eyes5(g, 0.04, 0.24, 0.14, 0.012);
+    const ws = [];
+    for (const s of [-1, 1]) { const p = new THREE.Group(); p.position.set(s * 0.09, 0.15, 0); g.add(p); const m = sph(p, 0.1, s * 0.09, 0, -0.02, wing, 1, 0.12, 0.7, 8); ws.push([p, s]); }
+    g.userData.wings = ws;
+    for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283; const c = cyl(g, 0.003, 0.003, 0.09, Math.cos(a) * 0.035, 0.29, 0.09 + Math.sin(a) * 0.035, body, 4); c.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); sph(g, 0.014, Math.cos(a) * 0.06, 0.375, 0.09 + Math.sin(a) * 0.06, glow5('#ffffff', 0.8), 1, 1, 1, 6); }
+    for (const s of [-1, 0, 1]) { cyl(g, 0.003, 0.003, 0.08, s * 0.03, 0.02, -0.15, gold, 4); cone5(g, 0.022, 0.035, s * 0.03, -0.01, -0.15, gold, 8); }
+    box(g, -0.04, 0.04, 0.09, 0.11, -0.2, -0.08, wing);
+  },
+  // 04 燈籠尾狐：橘色的狐狸，尾巴尖是一盞會發光的燈籠
+  fox(g) {
+    const fur = '#d8742a', white = lm('#f4ece0'), dark = lm('#2a1a12');
+    const head = quad5(g, { len: 0.55, w: 0.18, h: 0.2, leg: 0.22, legR: 0.028, col: fur, legCol: '#2a1a12', headR: 0.095, snout: 0.11 });
+    for (const s of [-1, 1]) cone5(head, 0.04, 0.1, s * 0.055, 0.06, -0.02, lm(fur), 4);
+    sph(head, 0.045, 0, -0.045, 0.08, white, 0.9, 0.6, 1.4, 8); sph(head, 0.014, 0, -0.02, 0.17, dark, 1, 1, 1, 6);
+    const tail = new THREE.Group(); tail.position.set(0, 0.34, -0.26); tail.rotation.x = -0.9; g.add(tail);
+    sph(tail, 0.07, 0, 0.16, 0, lm(fur), 1, 2.6, 1, 8); sph(tail, 0.05, 0, 0.33, 0, white, 1, 1.4, 1, 8);
+    const lan = new THREE.Group(); lan.position.set(0, 0.46, 0); tail.add(lan);
+    const bulb = sph(lan, 0.06, 0, 0, 0, glow5('#ffb04a'), 1, 1.25, 1, 10); bulb.castShadow = false;
+    cyl(lan, 0.035, 0.035, 0.015, 0, 0.07, 0, dark, 8); cyl(lan, 0.035, 0.035, 0.015, 0, -0.085, 0, dark, 8);
+    for (let i = 0; i < 4; i++) cyl(lan, 0.004, 0.004, 0.15, Math.cos(i * 1.571) * 0.058, -0.075, Math.sin(i * 1.571) * 0.058, dark, 4);
+    g.userData.glow = [bulb];
+  },
+  // 05 回音蝙蝠：大耳朵、張開的翅膀
+  bat(g) {
+    const fur = lm('#3a3038'), mem = lm('#5a4652', { side: THREE.DoubleSide }), ear = lm('#7a5a66');
+    sph(g, 0.08, 0, 0.1, 0, fur, 1, 1.2, 1); sph(g, 0.065, 0, 0.21, 0.03, fur);
+    for (const s of [-1, 1]) { const e = cone5(g, 0.04, 0.13, s * 0.045, 0.24, 0.02, ear, 4); e.rotation.z = -s * 0.25; }
+    eyes5(g, 0.028, 0.22, 0.085, 0.012, '#e8c040'); sph(g, 0.014, 0, 0.195, 0.095, lm('#1a1016'), 1, 1, 1, 6);
+    const ws = [];
+    for (const s of [-1, 1]) {
+      const p = new THREE.Group(); p.position.set(s * 0.06, 0.14, 0); g.add(p);
+      const sh = new THREE.Shape(); sh.moveTo(0, 0.06); sh.lineTo(0.42, 0.14); sh.lineTo(0.36, -0.02); sh.lineTo(0.27, 0.02); sh.lineTo(0.2, -0.08); sh.lineTo(0.12, -0.02); sh.lineTo(0, -0.1); sh.closePath();
+      const m = new THREE.Mesh(geo('bat5wing', () => new THREE.ShapeGeometry(sh)), mem); m.scale.x = s; m.castShadow = true; p.add(m);
+      ws.push([p, s]);
+    }
+    g.userData.wings = ws; g.userData.flap = 9;
+  },
+  // 06 磁石穿山甲：一片一片的鱗甲、長尾巴，尾巴尖是紅藍兩色的馬蹄形磁鐵
+  pangolin(g) {
+    const scale = lm('#8a6e4a'), skin = lm('#c8ac88'), dark = lm('#5a4630');
+    for (let i = 0; i < 9; i++) { const z = 0.22 - i * 0.06, r = 0.13 * Math.sin(0.5 + i * 0.3); const m = sph(g, r, 0, 0.14 + r * 0.25, z, i % 2 ? scale : dark, 1, 0.9, 0.55, 10); m.rotation.x = -0.3; }
+    for (let i = 0; i < 7; i++) { const r = 0.085 - i * 0.009; sph(g, r, 0, 0.07 + r * 0.3, -0.3 - i * 0.075, i % 2 ? dark : scale, 1, 0.7, 0.75, 8); }
+    sph(g, 0.06, 0, 0.12, 0.3, skin, 0.9, 0.85, 1.5, 8); cone5(g, 0.03, 0.09, 0, 0.065, 0.36, skin, 6).rotation.x = Math.PI / 2;
+    eyes5(g, 0.04, 0.14, 0.33, 0.011);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(g, 0.03, 0.035, 0.1, sx * 0.09, 0, sz * 0.13 + 0.02, skin, 6);
+    const mg = new THREE.Group(); mg.position.set(0, 0.11, -0.86); mg.rotation.x = Math.PI / 2; g.add(mg);
+    tor5(mg, 0.06, 0.02, 0, 0, 0, lm('#c8ccd0'), Math.PI).rotation.z = Math.PI;
+    box(mg, -0.08, -0.04, 0, 0.07, -0.02, 0.02, lm('#d83a34')); box(mg, 0.04, 0.08, 0, 0.07, -0.02, 0.02, lm('#3a6ad8'));
+  },
+  // 07 鏡面變色龍：像鏡子一樣反光的變色龍，捲捲的尾巴、凸出來的眼睛、頭上的盔
+  chameleon(g) {
+    const mir = patchLM(new THREE.MeshPhongMaterial({ color: 0xb8e8dc, specular: 0xffffff, shininess: 140, emissive: 0x2a4a48 })); mir.userData.own = true;
+    const pur = lm('#b070d8');
+    sph(g, 0.5, 0, 0.19, 0, mir, 0.17, 0.2, 0.42);
+    for (let i = 0; i < 7; i++) cone5(g, 0.02, 0.045, 0, 0.27, 0.14 - i * 0.05, pur, 4);
+    sph(g, 0.085, 0, 0.23, 0.24, mir, 0.9, 1, 1.2); cone5(g, 0.06, 0.12, 0, 0.26, 0.2, mir, 5).rotation.x = -0.5;
+    for (const s of [-1, 1]) { sph(g, 0.038, s * 0.07, 0.25, 0.27, pur, 1, 1, 1, 8); sph(g, 0.014, s * 0.1, 0.25, 0.285, lm('#101010'), 1, 1, 1, 6); }
+    tor5(g, 0.075, 0.025, 0, 0.14, -0.26, mir).rotation.y = Math.PI / 2;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const l = cyl(g, 0.018, 0.018, 0.14, sx * 0.1, 0, sz * 0.12, mir, 5); l.rotation.z = sx * 0.5; }
+    g.userData.tint = mir;
+  },
+  // 08 浮空水母豚：半透明的小海豚，肚子底下垂著水母的觸手，身體裡有星光
+  jellyfin(g) {
+    const body = patchLM(new THREE.MeshPhongMaterial({ color: 0x9ad8f4, specular: 0xffffff, shininess: 90, transparent: true, opacity: 0.62, emissive: 0x284a6a })); body.userData.own = true;
+    const pink = glow5('#f4a8e0', 0.55), star = glow5('#ffffff');
+    sph(g, 0.5, 0, 0.3, 0, body, 0.26, 0.26, 0.6);
+    sph(g, 0.07, 0, 0.27, 0.32, body, 0.8, 0.6, 1.8, 8);
+    cone5(g, 0.06, 0.14, 0, 0.4, -0.02, body, 4).rotation.x = -0.5;
+    const tl = new THREE.Group(); tl.position.set(0, 0.3, -0.3); g.add(tl);
+    for (const s of [-1, 1]) { const f = sph(tl, 0.1, s * 0.08, 0, -0.07, body, 1, 0.15, 0.6, 8); f.rotation.y = s * 0.6; }
+    for (const s of [-1, 1]) { const f = sph(g, 0.09, s * 0.15, 0.22, 0.1, body, 1, 0.15, 0.5, 8); f.rotation.z = s * 0.6; }
+    eyes5(g, 0.085, 0.32, 0.22, 0.016);
+    sph(g, 0.5, 0, 0.19, 0, pink, 0.24, 0.08, 0.4).castShadow = false;
+    const ts = [];
+    for (let i = 0; i < 7; i++) { const a = i / 7 * 6.283, c = cyl(g, 0.007, 0.003, 0.22 + (i % 3) * 0.06, Math.cos(a) * 0.07, -0.08 - (i % 3) * 0.03, Math.sin(a) * 0.12, pink, 4); c.castShadow = false; ts.push(c); }
+    for (let i = 0; i < 8; i++) sph(g, 0.012, Math.sin(i * 2.4) * 0.07, 0.28 + Math.cos(i * 1.7) * 0.06, Math.cos(i * 2.4) * 0.2, star, 1, 1, 1, 5).castShadow = false;
+    g.userData.sway = ts; g.userData.tail = tl;
+  },
+  // 09 雲朵羊駝：長脖子，身上的毛像一朵蓬蓬的積雨雲
+  alpaca(g) {
+    const wool = lm('#f6f4f0'), skin = '#d8c8b0';
+    const head = quad5(g, { len: 0.55, w: 0.26, h: 0.28, leg: 0.42, legR: 0.035, col: skin, neck: 0.36, headR: 0.085, snout: 0.07 });
+    for (const [x, y, z, r] of [[0, 0.6, 0, 0.2], [0.1, 0.66, 0.12, 0.14], [-0.1, 0.66, -0.1, 0.15], [0.08, 0.62, -0.18, 0.14], [-0.09, 0.6, 0.16, 0.13], [0, 0.72, 0.02, 0.14], [0, 0.56, -0.26, 0.12], [0, 0.8, 0.24, 0.09], [0, 0.94, 0.3, 0.08]]) sph(g, r, x, y, z, wool, 1, 1, 1, 10);
+    sph(head, 0.07, 0, 0.07, -0.02, wool, 1, 0.8, 1, 8);
+    for (const s of [-1, 1]) cone5(head, 0.022, 0.08, s * 0.05, 0.06, -0.03, lm(skin), 4);
+    for (const [x, z] of [[0.12, -0.34], [-0.1, -0.5]]) { const p = sph(g, 0.09, x, 0.006, z, glow5('#a8d8f4', 0.45), 1, 0.05, 1, 10); p.castShadow = false; }   // 走過的地方留下小水窪
+  },
+  // 10 鐘錶發條兔：耳朵和背上帶著黃銅齒輪的兔子，背上插著一把發條鑰匙
+  rabbit(g) {
+    const fur = lm('#e8dcc8'), brass = patchLM(new THREE.MeshPhongMaterial({ color: 0xc89a3a, specular: 0xfff0b0, shininess: 80 })); brass.userData.own = true;
+    sph(g, 0.5, 0, 0.17, -0.02, fur, 0.24, 0.26, 0.36);
+    sph(g, 0.09, 0, 0.33, 0.14, fur, 1, 0.95, 1.05);
+    eyes5(g, 0.05, 0.35, 0.2, 0.016); sph(g, 0.014, 0, 0.32, 0.23, lm('#d87a8a'), 1, 1, 1, 6);
+    for (const s of [-1, 1]) { const e = sph(g, 0.035, s * 0.04, 0.53, 0.1, fur, 1, 3.6, 0.5, 8); e.rotation.z = -s * 0.12; tor5(g, 0.035, 0.012, s * 0.045, 0.42, 0.1, brass).rotation.y = Math.PI / 2; }
+    for (const s of [-1, 1]) { sph(g, 0.07, s * 0.1, 0.07, -0.08, fur, 0.7, 0.9, 1.5, 8); cyl(g, 0.022, 0.022, 0.1, s * 0.06, 0, 0.12, fur, 6); }
+    sph(g, 0.045, 0, 0.14, -0.2, lm('#ffffff'), 1, 1, 1, 8);
+    const gear = (x, y, z, R, ry) => { const gg = new THREE.Group(); gg.position.set(x, y, z); gg.rotation.y = ry; g.add(gg); tor5(gg, R, R * 0.28, 0, 0, 0, brass); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; box(gg, Math.cos(a) * R * 1.3 - 0.008, Math.cos(a) * R * 1.3 + 0.008, Math.sin(a) * R * 1.3 - 0.008, Math.sin(a) * R * 1.3 + 0.008, -0.008, 0.008, brass, false); } return gg; };
+    const g1 = gear(0.125, 0.2, -0.02, 0.05, Math.PI / 2), g2 = gear(-0.125, 0.16, -0.06, 0.038, Math.PI / 2);
+    const key = new THREE.Group(); key.position.set(0, 0.3, -0.1); g.add(key);
+    cyl(key, 0.008, 0.008, 0.1, 0, 0, 0, brass, 6); for (const s of [-1, 1]) tor5(key, 0.028, 0.008, s * 0.03, 0.12, 0, brass);
+    g.userData.spin = [[g1, 'z', 2], [g2, 'z', -2.6], [key, 'y', 3]];
+  },
+  // 11 摺紙千鶴鹿：用發光的白紙摺出來的小鹿，一塊一塊的摺面、摺痕是金邊，角像紙鶴的翅膀
+  crane(g) {
+    const paper = patchLM(new THREE.MeshLambertMaterial({ color: 0xf8f4ea, flatShading: true, emissive: 0x4a4638 })); paper.userData.own = true;
+    const gold = glow5('#e8c050');
+    const oc = (r, x, y, z, sx, sy, sz) => { const m = octa(g, r, x, y, z, paper); m.scale.set(sx, sy, sz); m.castShadow = true; return m; };
+    oc(0.2, 0, 0.5, 0, 0.6, 0.6, 1.5);
+    oc(0.12, 0, 0.68, 0.26, 0.5, 1.4, 0.6).rotation.x = 0.5;
+    oc(0.09, 0, 0.84, 0.36, 0.7, 0.7, 1.5);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) cone5(g, 0.03, 0.42, sx * 0.07, 0, sz * 0.2, paper, 3).rotation.z = Math.PI;
+    for (const s of [-1, 1]) {
+      const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(0.2, 0.22); sh.lineTo(0.08, 0.2); sh.lineTo(0.12, 0.34); sh.lineTo(0, 0.2); sh.closePath();
+      const m = new THREE.Mesh(geo('crane5horn', () => new THREE.ShapeGeometry(sh)), lm('#f8f4ea', { side: THREE.DoubleSide })); m.position.set(s * 0.03, 0.9, 0.32); m.scale.x = s; m.rotation.y = s * 0.5; g.add(m);
+      box(g, s * 0.03 - 0.004, s * 0.03 + 0.004, 0.9, 1.1, 0.316, 0.324, gold, false);
+    }
+    box(g, -0.004, 0.004, 0.61, 0.62, -0.3, 0.3, gold, false);
+    for (const s of [-1, 1]) box(g, s * 0.12 - 0.003, s * 0.12 + 0.003, 0.495, 0.505, -0.02, 0.02, gold, false);
+    oc(0.05, 0, 0.52, -0.3, 0.5, 0.5, 1.6);
+    eyes5(g, 0.04, 0.86, 0.42, 0.012, '#2a2418');
+  },
+  // 12 霓虹幻影貓：優雅的黑貓，三條發光的霓虹尾巴
+  cat(g) {
+    const fur = '#16141c';
+    const head = quad5(g, { len: 0.5, w: 0.15, h: 0.17, leg: 0.24, legR: 0.022, col: fur, headR: 0.085, snout: 0.03 });
+    for (const s of [-1, 1]) { cone5(head, 0.035, 0.08, s * 0.05, 0.05, -0.01, lm(fur), 4); sph(head, 0.02, s * 0.04, 0.02, 0.07, glow5('#4af0ff'), 1, 0.7, 0.5, 8).castShadow = false; }
+    const tails = [];
+    ['#ff3ad0', '#3af0ff', '#f8f03a'].forEach((c, i) => {
+      const t = new THREE.Group(); t.position.set((i - 1) * 0.03, 0.36, -0.24); t.rotation.set(-0.7, 0, (i - 1) * 0.45); g.add(t);
+      const m = glow5(c);
+      for (let j = 0; j < 7; j++) sph(t, 0.024 - j * 0.0015, 0, j * 0.06, Math.sin(j * 0.55) * 0.05, m, 1, 1.5, 1, 6).castShadow = false;
+      tails.push(t);
+    });
+    g.userData.tails = tails;
+  },
+  // 13 琉璃沙漏龜：背甲是一座透明的沙漏，裡面的金沙會發光
+  turtle(g) {
+    const skin = lm('#6a8a5a'), rim = lm('#8a6a3a');
+    const glass = patchLM(new THREE.MeshPhongMaterial({ color: 0xcfeaf4, specular: 0xffffff, shininess: 120, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide })); glass.userData.own = true;
+    const sand = glow5('#ffd24a');
+    sph(g, 0.5, 0, 0.1, 0, skin, 0.42, 0.14, 0.52);
+    cyl(g, 0.2, 0.22, 0.03, 0, 0.15, 0, rim, 14);
+    sph(g, 0.07, 0, 0.14, 0.3, skin, 0.9, 0.85, 1.2, 8); eyes5(g, 0.04, 0.16, 0.35, 0.012);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) sph(g, 0.06, sx * 0.2, 0.04, sz * 0.17, skin, 1.2, 0.6, 0.9, 8);
+    cone5(g, 0.02, 0.08, 0, 0.07, -0.3, skin, 5).rotation.x = -Math.PI / 2;
+    const top = cone5(g, 0.15, 0.2, 0, 0.36, 0, glass, 14); top.rotation.x = Math.PI; top.castShadow = false;   // 上半（尖朝下）
+    cone5(g, 0.15, 0.2, 0, 0.18, 0, glass, 14).castShadow = false;                                              // 下半（尖朝上）
+    cyl(g, 0.16, 0.16, 0.015, 0, 0.555, 0, rim, 14);
+    for (let i = 0; i < 3; i++) cyl(g, 0.008, 0.008, 0.39, Math.cos(i * 2.094) * 0.15, 0.17, Math.sin(i * 2.094) * 0.15, rim, 5);
+    const s1 = cone5(g, 0.1, 0.09, 0, 0.43, 0, sand, 12); s1.rotation.x = Math.PI; s1.castShadow = false;
+    const s2 = cone5(g, 0.11, 0.07, 0, 0.18, 0, sand, 12); s2.castShadow = false;
+    const st = cyl(g, 0.006, 0.006, 0.2, 0, 0.22, 0, sand, 4); st.castShadow = false;
+    g.userData.glow = [s1, s2, st];
+  },
+  // 14 遺忘之鹿：白色的鹿，角上纏著發光的藤蔓，腳邊飄著淡淡的霧
+  deer(g) {
+    const fur = '#f2f0ee', vine = glow5('#7af0a0'), shard = glow5('#bfe0ff', 0.8), mist = glow5('#ffffff', 0.18);
+    const head = quad5(g, { len: 0.75, w: 0.24, h: 0.3, leg: 0.52, legR: 0.03, col: fur, neck: 0.3, headR: 0.095, snout: 0.11 });
+    for (const s of [-1, 1]) {
+      cone5(head, 0.025, 0.08, s * 0.085, 0.03, -0.03, lm(fur), 4).rotation.z = -s * 1.0;
+      const a = new THREE.Group(); a.position.set(s * 0.04, 0.08, -0.02); a.rotation.z = -s * 0.35; head.add(a);
+      cyl(a, 0.012, 0.016, 0.3, 0, 0, 0, lm('#d8d0c0'), 5);
+      for (const [y, l, r] of [[0.12, 0.14, 0.9], [0.2, 0.12, -0.8], [0.28, 0.1, 0.7]]) { const b = cyl(a, 0.008, 0.011, l, 0, y, 0, lm('#d8d0c0'), 5); b.rotation.z = r; b.position.x += Math.sin(-r) * l / 2; b.position.y += (Math.cos(r) - 1) * l / 2; }
+      for (let i = 0; i < 6; i++) sph(a, 0.016, Math.sin(i * 2.1) * 0.025, 0.04 + i * 0.05, Math.cos(i * 2.1) * 0.025, vine, 1, 1, 1, 6).castShadow = false;
+      octa(a, 0.022, s * 0.06, 0.36, 0, shard);
+    }
+    const ms = [];
+    for (let i = 0; i < 5; i++) { const m = sph(g, 0.22, Math.cos(i * 1.257) * 0.3, 0.1, Math.sin(i * 1.257) * 0.4, mist, 1, 0.4, 1, 8); m.castShadow = false; ms.push(m); }
+    g.userData.float = ms;
+  },
+  // 15 星塵織夢鯨：迷你的透明幼鯨，身體裡是黑白的星雲
+  whale(g) {
+    const body = patchLM(new THREE.MeshPhongMaterial({ color: 0xdfe8f4, specular: 0xffffff, shininess: 120, transparent: true, opacity: 0.4, depthWrite: false })); body.userData.own = true;
+    const blk = glow5('#060608'), wht = glow5('#ffffff');
+    for (let i = 0; i < 26; i++) { const a = i * 2.399, r = 0.02 + (i % 4) * 0.012; sph(g, r, Math.cos(a) * 0.1 * ((i % 5) / 5), 0.3 + Math.sin(a * 1.3) * 0.09, -0.2 + (i / 26) * 0.5, i % 2 ? blk : wht, 1, 1, 1, 6).castShadow = false; }
+    sph(g, 0.5, 0, 0.3, 0.02, body, 0.36, 0.34, 0.78).castShadow = false;
+    const tl = new THREE.Group(); tl.position.set(0, 0.3, -0.36); g.add(tl);
+    sph(tl, 0.08, 0, 0, -0.06, body, 0.8, 0.7, 1.8, 8).castShadow = false;
+    for (const s of [-1, 1]) { const f = sph(tl, 0.12, s * 0.1, 0, -0.2, body, 1, 0.12, 0.6, 8); f.rotation.y = s * 0.7; f.castShadow = false; }
+    for (const s of [-1, 1]) { const f = sph(g, 0.11, s * 0.2, 0.2, 0.14, body, 1, 0.12, 0.5, 8); f.rotation.z = s * 0.5; f.castShadow = false; }
+    eyes5(g, 0.15, 0.27, 0.27, 0.018);
+    g.userData.tail = tl; g.userData.glitch = 1;
+  },
+};
+// 等級的顏色（神話、秘密每一幀再換）
+const PET5_COL = [null, '#A8E6CF', '#00E5FF', '#E040FB', '#FF6E40', '#FF1744', '#FFFFFF'];
+const _p5a = new THREE.Color('#FF1744'), _p5b = new THREE.Color('#FFD54F');
+let pet5RingTex = null, pet5HaloTex = null;
+// 一隻動物：外面一組（位置、方向）、裡面一組模型（上下飄、跳）、地上的光圈和往上的光
+function buildPet5(k) {
+  const A = PET5[k], g = new THREE.Group(), body = new THREE.Group();
+  g.add(body);
+  PET5_BUILD[k](body);
+  const tier = A.t, R = 0.44;
+  // 秘密級：黑白交錯的圈（貼圖是一格黑一格白）
+  if (!pet5RingTex) pet5RingTex = canvasTex(256, 256, (c, w) => { for (let i = 0; i < 16; i++) { c.fillStyle = i % 2 ? '#000' : '#fff'; c.beginPath(); c.moveTo(w / 2, w / 2); c.arc(w / 2, w / 2, w / 2, i / 16 * 6.2832, (i + 1) / 16 * 6.2832); c.fill(); } });
+  if (!pet5HaloTex) pet5HaloTex = canvasTex(4, 64, (c, w, h) => { const gr = c.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, 'rgba(255,255,255,.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); });
+  const rm = ownBasic({ color: tier === 6 ? '#ffffff' : PET5_COL[tier], map: tier === 6 ? pet5RingTex : null, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(geo('pet5ring', () => new THREE.RingGeometry(R * 0.78, R, 40).rotateX(-Math.PI / 2)), rm);
+  ring.position.y = 0.035; ring.renderOrder = 3; g.add(ring);
+  const hm = ownBasic({ color: PET5_COL[tier], map: pet5HaloTex, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, blending: tier === 6 ? THREE.NormalBlending : THREE.AdditiveBlending });
+  const halo = new THREE.Mesh(geo('pet5halo', () => new THREE.CylinderGeometry(R, R, 0.4, 28, 1, true).translate(0, 0.2, 0)), hm);
+  halo.renderOrder = 3; g.add(halo);
+  return { g, body, ring, halo, k, tier, fly: A.fly || 0, ph: Math.random() * 6, y: 0 };
+}
+const petMap5 = new Map();
+let pets5G = null, mall5 = null, wall5 = null;
+function syncPets5(t, dt) {
+  const list = typeof petsView5 === 'function' && G && mode !== 'title' ? petsView5() : [];
+  if (!list.length && !petMap5.size) { syncMall5(t); return; }
+  if (!pets5G || !pets5G.parent) { pets5G = new THREE.Group(); scene.add(pets5G); }
+  const seen = new Set();
+  for (const a of list) {
+    seen.add(a.id);
+    let o = petMap5.get(a.id);
+    if (o && o.k !== a.k) { disposeGroup(o.g); o = null; }
+    if (!o) { o = buildPet5(a.k); pets5G.add(o.g); petMap5.set(a.id, o); }
+    const u = o.body.userData, fl = o.fly;
+    o.g.position.set(a.x, floorH(a.x, a.y), a.y);
+    o.g.rotation.y = Math.PI / 2 - a.face;
+    // 飛的飄在半空中（跟著你的飄低一點，才不會擋住臉）；走路的一跳一跳
+    const base = fl ? (a.mine ? Math.min(fl, 1.0) : fl) + Math.sin(t * 1.7 + o.ph) * 0.09 : a.moving ? Math.abs(Math.sin(t * (a.flee ? 16 : 9) + o.ph)) * 0.05 : 0;
+    o.y += (base - o.y) * Math.min(1, dt * 6);
+    o.body.position.y = o.y;
+    o.body.rotation.z = fl ? Math.sin(t * 1.3 + o.ph) * 0.06 : 0;
+    if (u.wings) for (const [p, s] of u.wings) p.rotation.z = s * Math.sin(t * (u.flap || 14) + o.ph) * 0.7;
+    if (u.glow) for (const m of u.glow) m.material.color.setScalar(1).multiplyScalar(0.82 + 0.18 * Math.sin(t * 5 + o.ph)).multiply(tmpC.set(o.k === 'fox' ? '#ffb04a' : '#ffd24a'));
+    if (u.float) u.float.forEach((m, i) => { m.position.y += Math.sin(t * 1.5 + i * 1.9 + o.ph) * 0.0009; });
+    if (u.sway) u.sway.forEach((m, i) => { m.rotation.x = Math.sin(t * 2 + i) * 0.18; m.rotation.z = Math.cos(t * 1.6 + i) * 0.14; });
+    if (u.tail) u.tail.rotation.x = Math.sin(t * 3 + o.ph) * 0.3;
+    if (u.tails) u.tails.forEach((m, i) => { m.rotation.z = (i - 1) * 0.45 + Math.sin(t * 2.4 + i * 2) * 0.22; });
+    if (u.spin) for (const [m, ax, sp] of u.spin) m.rotation[ax] = t * sp;
+    if (u.tint) u.tint.color.setHSL((t * 0.05 + o.ph) % 1, 0.35, 0.78);   // 鏡面變色龍：顏色跟著環境慢慢變
+    if (u.glitch) o.body.position.x = Math.sin(t * 37 + o.ph) > 0.985 ? 0.05 : 0;   // 星塵織夢鯨：偶爾閃一下的故障殘影
+    // 光圈：神話在紅和金之間流動，秘密黑白交錯地轉
+    const k = 0.5 + 0.5 * Math.sin(t * 2.2 + o.ph);
+    if (o.tier === 5) { o.ring.material.color.copy(_p5a).lerp(_p5b, k); o.halo.material.color.copy(_p5b).lerp(_p5a, k); }
+    else if (o.tier === 6) { o.ring.rotation.y = t * 1.5; o.halo.material.color.setScalar(k > 0.5 ? 1 : 0.05); }
+    o.ring.scale.setScalar(1 + 0.06 * Math.sin(t * 3 + o.ph));
+    o.halo.visible = !a.mine; o.ring.material.opacity = a.mine ? 0.55 : 0.9;
+    o.halo.material.opacity = 0.2 + 0.14 * k;
+    o.ring.position.y = 0.035 - 0;
+  }
+  for (const [id, o] of petMap5) if (!seen.has(id)) { disposeGroup(o.g); petMap5.delete(id); }
+  syncMall5(t);
+}
+// 拿在手上的寵物（背包裡的 pet_*）：縮小的模型（buildItem3D 會呼叫）
+function petItem3D5(g, it) {
+  const b = new THREE.Group();
+  PET5_BUILD[it.pet](b);
+  b.scale.setScalar(it.pet === 'deer' || it.pet === 'crane' || it.pet === 'alpaca' ? 0.2 : 0.3);
+  g.add(b);
+}
+// 遠處的賣場大樓：一大片正面（900 × 420 公尺）立在草原北邊外面，不吃場景的霧，自己照位置淡掉：
+// 往兩邊、往上都慢慢融進霧的顏色再變透明（看不到邊）；起霧、下雨、晚上更淡
+function buildMall5(g) {
+  const W = 900, H = 420;
+  // 外牆：一格 64 × 32 公尺，灰藍色的浪板、接縫，每一格上面一排窄窄的暗窗
+  const wallT = canvasTex(512, 256, (c, w, h) => {
+    c.fillStyle = '#8fa3b4'; c.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 4) { c.fillStyle = `rgba(${x % 8 ? 255 : 0},${x % 8 ? 255 : 0},${x % 8 ? 255 : 0},.05)`; c.fillRect(x, 0, 2, h); }
+    c.fillStyle = 'rgba(30,44,58,.55)'; for (let x = 0; x < w; x += 64) c.fillRect(x, 0, 2, h);
+    for (let y = 0; y < h; y += 64) c.fillRect(0, y, w, 2);
+    c.fillStyle = '#22303c'; for (let x = 10; x < w; x += 64) c.fillRect(x, 22, 44, 9);
+    c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(0, 0, w, 6);
+  });
+  // 正中間：入口的玻璃門、雨遮，上面藍底的「無盡賣場」招牌（60 × 30 公尺）
+  const signT = canvasTex(1024, 512, (c, w, h) => {
+    c.clearRect(0, 0, w, h);
+    c.fillStyle = '#3a8fd8'; c.fillRect(120, 40, w - 240, 200);
+    c.fillStyle = '#f2d23c'; c.fillRect(120, 226, w - 240, 14);
+    c.fillStyle = '#ffffff'; c.font = 'bold 150px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('無盡賣場', w / 2, 136);
+    c.fillStyle = '#5a6670'; c.fillRect(200, 380, w - 400, 16);
+    for (let i = 0; i < 8; i++) { const x = 220 + i * (w - 440) / 8; c.fillStyle = '#1c2630'; c.fillRect(x, 400, (w - 440) / 8 - 8, 112); c.fillStyle = 'rgba(200,225,240,.25)'; c.fillRect(x + 6, 406, 10, 100); }
+  });
+  signT.wrapS = signT.wrapT = THREE.ClampToEdgeWrapping;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: wallT }, uSign: { value: signT }, uFog: { value: new THREE.Color() }, uHaze: { value: 0.4 }, uDim: { value: 1 } },
+    vertexShader: `varying vec2 vP; void main() { vP = position.xy + vec2(0.0, ${(H / 2).toFixed(1)}); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform sampler2D uMap, uSign; uniform vec3 uFog; uniform float uHaze, uDim; varying vec2 vP;
+      void main() {
+        vec3 c = texture2D(uMap, vP / vec2(64.0, 32.0)).rgb;
+        vec2 s = (vP - vec2(-30.0, 0.0)) / vec2(60.0, 30.0);
+        if (s.x > 0.0 && s.x < 1.0 && s.y > 0.0 && s.y < 1.0) { vec4 sg = texture2D(uSign, s); c = mix(c, sg.rgb, sg.a); }
+        c *= uDim * (0.82 + 0.18 * smoothstep(0.0, 60.0, vP.y));
+        float fade = max(smoothstep(70.0, 330.0, abs(vP.x)), smoothstep(40.0, 230.0, vP.y));
+        gl_FragColor = vec4(mix(c, uFog, clamp(uHaze + fade * 0.9, 0.0, 1.0)), 1.0 - smoothstep(0.7, 1.0, fade));
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, fog: false,
+  });
+  mat.userData.own = true; mat.userData.maps = [wallT, signT];
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(W, H), mat);
+  m.userData.ownGeo = true; m.position.set(MAP_W / 2, H / 2, MALL5.y); m.renderOrder = -5; m.frustumCulled = false;
+  g.add(m);
+  mall5 = m;
+  // 透明牆：地圖北邊的邊緣，平常看不到，走近了才隱隱約約亮起一格一格的紋路
+  const gridT = canvasTex(128, 128, (c, w, h) => { c.clearRect(0, 0, w, h); c.strokeStyle = 'rgba(210,235,255,.9)'; c.lineWidth = 3; c.strokeRect(1, 1, w - 2, h - 2); c.fillStyle = 'rgba(210,235,255,.16)'; c.fillRect(0, 0, w, h); });
+  const wm = ownBasic({ map: gridT, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false }); wm.userData.maps = [gridT];
+  const wg = new THREE.PlaneGeometry(MAP_W, 8); for (let i = 0; i < wg.attributes.uv.count; i++) wg.attributes.uv.setXY(i, wg.attributes.uv.getX(i) * MAP_W * 2, wg.attributes.uv.getY(i) * 16);
+  wall5 = new THREE.Mesh(wg, wm); wall5.userData.ownGeo = true; wall5.position.set(MAP_W / 2, 4, MALL5.wallY + 0.02); wall5.visible = false; wall5.renderOrder = 4;
+  g.add(wall5);
+}
+function syncMall5(t) {
+  if (!mall5 || !mall5.parent || !isW5() || isW6()) return;
+  const u = mall5.material.uniforms, k = clamp(darkLevel() / NIGHT_DARK, 0, 1);
+  u.uFog.value.copy(scene.fog.color);
+  u.uHaze.value = clamp((fog5() ? 0.9 : rain5() > 0 ? 0.64 : 0.42) + 0.25 * k, 0, 0.97);
+  u.uDim.value = 1 - 0.8 * k;   // 晚上賣場的燈熄了，只剩一個黑黑的影子
+  const a = (G && G.wall5) || 0;
+  wall5.visible = a > 0.01;
+  wall5.material.opacity = a * (0.5 + 0.15 * Math.sin(t * 4));
+}
+window.pets5Info = () => ({ n: petMap5.size, kinds: [...petMap5.values()].map(o => o.k), builders: Object.keys(PET5_BUILD), mall: !!(mall5 && mall5.parent), mallY: mall5 ? mall5.position.z : null, haze: mall5 ? mall5.material.uniforms.uHaze.value : null, wall: wall5 ? wall5.material.opacity : 0, rings: [...petMap5.values()].map(o => o.k + ':' + o.ring.material.color.getHexString()) });

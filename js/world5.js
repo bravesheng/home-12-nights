@@ -257,6 +257,7 @@ function addTargets5(cands) {
   const p = G.p;
   blockTargets5(cands);
   if (isW6()) { addTargets6(cands); return; }   // 第六關：沒有砍樹、釣魚、工作台，換成寶箱和遊樂園裡的東西（world6.js）
+  addTargetsPets5(cands);   // 草原上的動物（對決）、自己的寵物（pets5.js）
   for (const f of FURN) {
     if (f.held || f.cut) continue;
     const rd = rectDist(p.x, p.y, f);
@@ -346,6 +347,7 @@ function update5(dt) {
   updateBath5(dt);
   if (G.bolt5 && (G.bolt5.t -= dt) <= 0) G.bolt5 = null;
   updateMotes5(dt);
+  updatePets5(dt);   // 草原上的動物、跟著你的寵物、北邊的透明牆（pets5.js）
   if (mode === 'play' && G.phase === 'day') {
     if (G.day === 1) dayTips5();
     if (!G.ev.duskWarn5 && G.t >= DAY_LEN - DUSK) { G.ev.duskWarn5 = 1; Sound.play('dusk'); toast('🌆 天快黑了……白霧裡傳來奇怪的聲音。快回家！', 'warn'); }
@@ -807,9 +809,10 @@ function loadVox5(list) {
 
 // ====================================================================
 function save5() {
-  return { cut: FURN.filter(f => f.type === 'tree5' && f.cut).map(f => [f.id, f.cut, f.chops || 0]), mk: G.mk5 || 0, mv: W5_MAP_VER, vox: voxList5() };   // vox：放好的方塊
+  return { cut: FURN.filter(f => f.type === 'tree5' && f.cut).map(f => [f.id, f.cut, f.chops || 0]), mk: G.mk5 || 0, mv: W5_MAP_VER, vox: voxList5(), pets: isW6() ? undefined : savePets5() };   // vox：放好的方塊；pets：裝備的寵物（pets5.js）
 }
 function load5(s) {
+  if (!isW6()) loadPets5(s && s.pets);   // 裝備的寵物（舊存檔沒有就是空的）
   if (!s) return;
   G.mk5 = s.mk || 0;
   loadVox5(s.vox);
@@ -829,4 +832,5 @@ function drawMinimap5(c) {
   for (const f of FURN) if (f.type === 'tree5' && !f.cut) c.fillRect(f.x + 0.2, f.y + 0.2, 0.6, 0.6);
   c.fillStyle = 'rgba(220,200,120,.9)';
   for (const b of OMAP().bridges) c.fillRect(b.x - 1, b.y - 1, 3, 3);
+  drawMinimapPets5(c);   // 回音蝙蝠：動物的位置（pets5.js）
 }

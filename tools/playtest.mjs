@@ -2228,6 +2228,229 @@ await scenario('farm2', '設計師第十一次紙條（第 4 批）：第二世�
   check(save.old === 0 && save.oldEmpty, `舊存檔沒有種水果的資料要當成空的（${save.old} 塊）`);
 });
 
+await scenario('pets5', '設計師第十一次紙條（第 10 批）：第五關的寵物（15 種動物 6 個等級、跑著靠近會跑掉、對決點擊拔河贏和輸、「點擊」的提示、裝備／賣出／收、滿 3 隻跟換、3 合 1、能力、存檔和舊存檔）、北邊外面的賣場大樓和透明牆；第六關沒有寵物', {}, async ({ page, shot, check }) => {
+  await page.goto(BASE + '?world=5&pets=all', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play');
+  await sleep(1500);
+  // 15 種、6 個等級；&pets=all 身邊 15 隻都出來，每種一個模型、有等級顏色的光圈
+  const info = await page.evaluate(() => {
+    document.getElementById('toasts').innerHTML = '';
+    return { kinds: PETS5.length, tiers: [1, 2, 3, 4, 5, 6].map(t => PETS5.filter(a => a.t === t).length), cols: PET_TIERS.slice(1).map(T => T.col), wild: pets5().wild.length, r: pets5Info(),
+      ups: PETS5.every(a => (a.t === 6 ? !a.up : PET5[a.up] && PET5[a.up].t === a.t + 1)), items: PETS5.every(a => ITEMS['pet_' + a.k] && ITEMS['pet_' + a.k].kind === 'pet5') };
+  });
+  check(info.kinds === 15 && info.tiers.join() === '3,3,3,3,2,1', `要有 15 種動物、6 個等級（${info.kinds} 種、${info.tiers}）`);
+  check(info.cols.slice(0, 5).join() === '#A8E6CF,#00E5FF,#E040FB,#FF6E40,#FF1744', `等級顏色要照紙條（${info.cols}）`);
+  check(info.ups && info.items, '每一種都要有「3 隻合成變成哪一隻」（高一級）和背包裡的物品');
+  check(info.wild === 15 && info.r.n === 15 && new Set(info.r.kinds).size === 15 && info.r.builders.length === 15, `&pets=all 要看得到 15 隻、每種一個模型（${info.wild} 隻、3D ${info.r.n} 個、build 函式 ${info.r.builders.length} 個）`);
+  check(info.r.rings.includes('hedgehog:a8e6cf') && info.r.rings.includes('fox:00e5ff') && info.r.rings.includes('chameleon:e040fb') && info.r.rings.includes('rabbit:ff6e40'), `光圈要是等級的顏色（${info.r.rings.slice(0, 6)}）`);
+  await shot('1-animals');
+  await page.evaluate(() => { Object.assign(G.p, { x: W5.start.x, y: W5.start.y - 1.2, face: -Math.PI / 2, pitch: -0.25 }); });
+  await sleep(700);
+  await shot('2-animals-near');
+  // 測試裡對決是一瞬間打完的，滑鼠鎖定放開的事件晚一步到會變成暫停（真的玩不會）：暫停了就繼續
+  const unpause = async () => { await sleep(200); await page.evaluate(() => { if (mode === 'pause') resumeGame(); }); };
+  // 遠處的賣場大樓（只是景）和北邊的透明牆
+  const mall = await page.evaluate(() => {
+    const r = pets5Info(), p = G.p;
+    Object.assign(p, { x: 40.5, y: 6, face: -Math.PI / 2, pitch: 0.2 });
+    for (let i = 0; i < 200; i++) move(p, 0, -0.1, PLAYER_R);
+    const stopY = p.y;
+    for (let i = 0; i < 20; i++) updatePets5(0.05);
+    return { mall: r.mall, mallY: r.mallY, stopY, wall: G.wall5, tip: [...document.querySelectorAll('.toast')].some(t => /看不見的牆/.test(t.textContent)) };
+  });
+  check(mall.mall && mall.mallY < 0, `草原北邊的外面要有賣場大樓（${mall.mall}，y=${mall.mallY}）`);
+  check(mall.stopY > 1 && mall.stopY < 2 && mall.wall > 0.9 && mall.tip, `往大樓走會被透明牆擋住（停在 y=${mall.stopY.toFixed(2)}、提示 ${mall.tip}）`);
+  await sleep(600);
+  await shot('3-wall');
+  await page.evaluate(() => { Object.assign(G.p, { x: 40.5, y: 30, face: -Math.PI / 2, pitch: 0.28 }); document.getElementById('toasts').innerHTML = ''; });
+  await sleep(600);
+  await shot('4-mall');
+  // 跑著靠近會跑掉、用走的不會（普通的）
+  const flee = await page.evaluate(() => {
+    const P = pets5(), p = G.p;
+    P.wild = []; Object.assign(p, { x: 30, y: 40, face: 0 });
+    const a = spawnPet5('hedgehog', 34, 40), b = spawnPet5('frog', 30, 54);
+    P.px = p.x; P.py = p.y;
+    for (let i = 0; i < 10; i++) { p.x += 0.15; updatePets5(0.05); }   // 每秒 3 公尺：走路
+    const walk = a.st;
+    for (let i = 0; i < 4; i++) { p.x += 0.25; updatePets5(0.05); }    // 每秒 5 公尺：跑
+    const run = a.st, x0 = a.x;
+    for (let i = 0; i < 20; i++) updatePets5(0.05);
+    return { walk, run, away: a.x - x0, other: b.st, target: !!(getTarget() || {}).id };
+  });
+  check(flee.walk !== 'flee' && flee.run === 'flee' && flee.away > 2 && flee.other !== 'flee', `走路靠近不會跑、跑著靠近會跑掉（走 ${flee.walk}、跑 ${flee.run}、逃了 ${flee.away.toFixed(1)} 公尺）`);
+  // 對決：看著動物按 E → 力量條；沒點的時候出現「點擊」；越高級力氣越大；點到底就贏
+  const duel = await page.evaluate(() => {
+    const P = pets5(), p = G.p;
+    P.wild = []; Object.assign(p, { x: 30, y: 40, face: 0, pitch: 0 }); P.px = p.x; P.py = p.y;
+    const a = spawnPet5('hedgehog', 31.6, 40);
+    const t = getTarget();
+    t.action();
+    const el = document.getElementById('duel5');
+    const open = !!duel5 && !el.classList.contains('hidden') && mode === 'modal';
+    for (let i = 0; i < 30; i++) duelTick5(0.05);   // 1.5 秒沒點
+    const tapHint = el.querySelector('.d5tap').classList.contains('show'), v1 = duel5.v;
+    return { label: t.label, open, tapHint, v1, pulls: PET_TIERS.slice(1).map(T => T.cps), me: el.querySelector('.d5me').textContent, bar: el.querySelector('.d5fill').style.width };
+  });
+  check(/^對決：苔蘚刺蝟/.test(duel.label) && duel.open, `看著動物要能「對決」，打開對決畫面（「${duel.label}」、${duel.open}）`);
+  check(duel.tapHint && duel.v1 < 0.5 && duel.me === 'me', `沒點的時候要出現「點擊」的圖示，力量條被動物拉過去（${duel.tapHint}、${duel.v1.toFixed(2)}）`);
+  check(duel.pulls.every((c, i) => i === 0 || c > duel.pulls[i - 1]), `越高級的動物力氣越大（每秒要點 ${duel.pulls} 下）`);
+  await sleep(300);
+  await shot('5-duel');
+  // 真的點：螢幕點幾下、空白鍵幾下，再用程式點到贏
+  await page.mouse.click(640, 500); await page.mouse.click(700, 520);
+  await page.keyboard.press('Space');
+  const won = await page.evaluate(() => {
+    const taps = duel5.taps, hint = document.querySelector('#duel5 .d5tap').classList.contains('show');
+    for (let i = 0; i < 40 && duel5 && !duel5.done; i++) { duelTap5(); duelTick5(0.03); }
+    const done = duel5 && duel5.done;
+    finishDuel5();
+    const btns = [...document.querySelectorAll('#mBody .p5btns button')].map(b => b.textContent.replace(/\s*🪙.*/, ''));
+    return { taps, hint, done, btns, modal: mode === 'modal' && !document.getElementById('modal').classList.contains('hidden'), wild: pets5().wild.length };
+  });
+  check(won.taps === 3 && !won.hint, `點螢幕和按空白鍵都算一下，一點「點擊」的圖示就收起來（${won.taps} 下）`);
+  check(won.done === 'win' && won.modal && won.btns.join() === '裝備,賣出,收' && won.wild === 0, `贏了要跳出「裝備／賣出／收」（${won.done}、${won.btns}）`);
+  await sleep(300);
+  await shot('6-win');
+  // 裝備 → 跟著你；再贏兩隻：一隻收進背包、一隻賣掉
+  const keep = await page.evaluate(() => {
+    const win = k => { const a = spawnPet5(k, G.p.x + 1.5, G.p.y); startDuel5(a); for (let i = 0; i < 60 && !duel5.done; i++) { duelTap5(); duelTap5(); duelTick5(0.02); } finishDuel5(); };
+    modalAct('equip');
+    const eq1 = pets5().eq.slice();
+    win('frog'); modalAct('keep');
+    const bag = G.inv.pet_frog;
+    const c0 = G.coins; win('bird'); modalAct('sell');
+    const sold = G.coins - c0;
+    for (let i = 0; i < 20; i++) updatePets5(0.05);
+    return { eq1, bag, sold, price: PET_TIERS[1].sell, fol: pets5().fol.length, view: petsView5().filter(v => v.mine).length, play: mode };
+  });
+  await unpause();
+  check(keep.eq1.join() === 'hedgehog' && keep.fol === 1 && keep.view === 1, `「裝備」的寵物要跟在你旁邊（${keep.eq1}、跟著 ${keep.fol} 隻）`);
+  check(keep.bag === 1 && keep.sold === keep.price && keep.play === 'play', `「收」放進背包、「賣出」拿到硬幣（背包 ${keep.bag} 隻、賣了 ${keep.sold}）`);
+  // 輸：不點，力量條被拉到底，動物跑掉
+  const lose = await page.evaluate(() => {
+    const a = spawnPet5('whale', G.p.x + 1.5, G.p.y);
+    startDuel5(a);
+    for (let i = 0; i < 200 && !duel5.done; i++) duelTick5(0.05);
+    const done = duel5.done; finishDuel5();
+    // 時間到也算輸：一直點但點太慢
+    const b = spawnPet5('turtle', G.p.x + 1.5, G.p.y); startDuel5(b);
+    let n = 0; for (let i = 0; i < 400 && !duel5.done; i++) { if (i % 4 === 0) { duelTap5(); n++; } duelTick5(0.05); }
+    const d2 = duel5.done, left = duel5.left; finishDuel5();
+    return { done, d2, left, wild: pets5().wild.length, eq: pets5().eq.length, mode };
+  });
+  await unpause();
+  check(lose.done === 'lose' && lose.d2 === 'lose' && lose.wild === 0 && lose.eq === 1 && lose.mode === 'play', `不點或點太慢就輸，動物跑掉（${lose.done}、${lose.d2}、剩 ${lose.left.toFixed(1)} 秒）`);
+  await unpause();
+  // 滿 3 隻：跳出「跟換／賣出」，跟換要選一隻換掉（換下來的收進背包）
+  const swap = await page.evaluate(() => {
+    const P = pets5();
+    equipPet5('fox'); equipPet5('bat');
+    const a = spawnPet5('rabbit', G.p.x + 1.5, G.p.y); startDuel5(a);
+    for (let i = 0; i < 200 && !duel5.done; i++) { duelTap5(); duelTap5(); duelTap5(); duelTick5(0.02); }
+    finishDuel5();
+    const btns = [...document.querySelectorAll('#mBody .p5btns button')].map(b => b.textContent.replace(/\s*🪙.*/, ''));
+    modalAct('swapsel'); refreshModal();
+    const rows = document.querySelectorAll('#mBody .p5row').length;
+    return { btns, rows };
+  });
+  check(swap.btns[0] === '跟換' && swap.btns[1] === '賣出' && swap.rows === 3, `已經裝備 3 隻時要跳出「跟換／賣出」，跟換要從 3 隻裡選（${swap.btns}、${swap.rows} 隻）`);
+  await sleep(300);
+  await shot('7-swap');
+  const swapped = await page.evaluate(() => { modalAct('swap:1'); return { eq: pets5().eq.slice(), fox: G.inv.pet_fox || 0, mode }; });
+  await unpause();
+  check(swapped.eq.join() === 'hedgehog,rabbit,bat' && swapped.fox === 1 && swapped.mode === 'play', `跟換：選的那一隻換成新的，換下來的收進背包（${swapped.eq}、背包裡的燈籠尾狐 ${swapped.fox}）`);
+  await unpause();
+  // 3 隻一樣的合成 1 隻更高一級的（裝備的和背包裡的一起算）
+  const merge = await page.evaluate(() => {
+    addItem('pet_hedgehog', 2);
+    const n = petCount5('hedgehog');
+    openPets5();
+    const has = !!document.querySelector('#mBody button[data-act="merge:hedgehog"]');
+    return { n, has };
+  });
+  await sleep(300);
+  await shot('8-pets-menu');
+  const merged = await page.evaluate(() => { modalAct('merge:hedgehog'); refreshModal(); closeModal(); return { eq: pets5().eq.slice(), left: petCount5('hedgehog'), up: PET5.hedgehog.up, got: petCount5(PET5.hedgehog.up), none: mergePet5('whale') }; });
+  await unpause();
+  check(merge.n === 3 && merge.has && merged.left === 0 && merged.got === 1 && merged.none === null, `3 隻苔蘚刺蝟要能合成 1 隻${merged.up}（合成前 ${merge.n} 隻、合成後 ${merged.left} 隻、拿到 ${merged.got} 隻）`);
+  // 能力（裝備著才有效）
+  const pow = await page.evaluate(() => {
+    const P = pets5(), p = G.p, out = {};
+    const only = (...ks) => { P.eq = ks; P.fol = []; };
+    // 08 浮空水母豚：空中多跳一次（沒裝備不行）
+    only(); p.z = 0; p.vz = 0; tryJump(); const v0 = p.vz; p.z = 0.5; p.vz = -1; tryJump(); out.noAir = p.vz === -1; p.z = 0; p.vz = 0;
+    only('jellyfin'); tryJump(); p.z = 0.5; p.vz = -1; tryJump(); out.air = p.vz > 3; p.vz = -1; tryJump(); out.airOnce = p.vz === -1; p.z = 0; p.vz = 0; updatePets5(0.05);
+    // 09 雲朵羊駝：背包多帶
+    only(); out.bag0 = bagSlots(); only('alpaca'); out.bag1 = bagSlots();
+    // 10 鐘錶發條兔：自動點；12 霓虹幻影貓：暴擊；13 琉璃沙漏龜：傳說以上多 6 秒；02 泡泡青蛙：一開始多一點
+    const start = k => { P.wild = []; startDuel5(spawnPet5(k, p.x + 1.5, p.y)); const d = { auto: duel5.auto, crit: duel5.crit, max: duel5.max, v: duel5.v }; closeDuel5(); mode = 'play'; P.wild = []; return d; };
+    only(); out.base = start('rabbit');
+    only('rabbit', 'cat', 'turtle'); out.help = start('rabbit'); out.easy = start('hedgehog');
+    only('frog'); out.frog = start('hedgehog');
+    only('whale'); out.whale = start('hedgehog'); out.whalePrice = petPrice5('fox'); out.whaleAir = petAirJumps5();
+    // 自動連點真的會幫忙推
+    only('rabbit'); P.wild = []; startDuel5(spawnPet5('hedgehog', p.x + 1.5, p.y)); duelTap5(); for (let i = 0; i < 400 && !duel5.done; i++) duelTick5(0.05); out.autoWin = duel5.done; finishDuel5(); modalAct('sell');
+    // 14 遺忘之鹿：傳說以上出現的機率高很多
+    const rate = () => { let n = 0; for (let i = 0; i < 4000; i++) if (PET5[rollPet5()].t >= 4) n++; return n / 4000; };
+    only(); out.r0 = rate(); only('deer'); out.r1 = rate();
+    // 11 摺紙千鶴鹿：傳送回商人
+    only('crane'); P.tpT = 0; Object.assign(p, { x: 10, y: 10 }); out.tp = petTeleport5(); out.tpD = Math.hypot(p.x - MERCHANT_POS.x, p.y - MERCHANT_POS.y); out.tpAgain = petTeleport5();
+    // 04 燈籠尾狐：尾巴的光；05 回音蝙蝠在小地圖；07 鏡面變色龍：史詩以上比較不會被嚇跑
+    only('fox'); updatePets5(0.05); const L = []; petLights5(L); out.light = L.length;
+    const scare = () => { let n = 0; for (let i = 0; i < 300; i++) { P.wild = []; const a = spawnPet5('turtle', p.x + 4, p.y); P.px = p.x - 0.3; P.py = p.y; wildAI5(a, 0.05, 6); if (a.st === 'flee') n++; } P.wild = []; return n / 300; };
+    only(); out.s0 = scare(); only('chameleon'); out.s1 = scare();
+    // 01 苔蘚刺蝟：慢慢回血
+    only('hedgehog'); p.hp = 50; for (let i = 0; i < 260; i++) updatePets5(0.05); out.hp = p.hp;
+    only('hedgehog', 'rabbit', 'bat'); P.fol = []; P.wild = [];
+    return out;
+  });
+  await unpause();
+  check(pow.noAir && pow.air && pow.airOnce, `浮空水母豚：裝備著才能在空中多跳一次，而且只有一次（沒裝備 ${pow.noAir}、多跳 ${pow.air}、第三次 ${pow.airOnce}）`);
+  check(pow.bag0 === 16 && pow.bag1 === 20, `雲朵羊駝：背包多 4 格（${pow.bag0} → ${pow.bag1}）`);
+  check(pow.base.auto === 0 && pow.help.auto === 4 && pow.help.crit === 0.25 && pow.help.max === pow.base.max + 6 && pow.easy.max === pow.base.max, `發條兔自動點、幻影貓暴擊、沙漏龜對決傳說以上多 6 秒（自動 ${pow.help.auto}、暴擊 ${pow.help.crit}、${pow.base.max} → ${pow.help.max} 秒、普通的 ${pow.easy.max} 秒）`);
+  check(pow.frog.v > 0.5 && pow.whale.auto === 4 && pow.whalePrice === 15 && pow.whaleAir === 1 && pow.autoWin === 'win', `泡泡青蛙一開始多一點、星塵織夢鯨自動點＋賣價加成＋空中多跳，自動連點真的推得贏普通的動物（${pow.frog.v}、${pow.whalePrice}、${pow.autoWin}）`);
+  check(pow.r1 > pow.r0 * 3 && pow.r0 < 0.1, `遺忘之鹿：傳說以上的機率高很多（${(pow.r0 * 100).toFixed(1)}% → ${(pow.r1 * 100).toFixed(1)}%）`);
+  check(pow.tp && pow.tpD < 2.5 && !pow.tpAgain, `摺紙千鶴鹿：一鍵傳送回商人旁邊，有冷卻（離商人 ${pow.tpD.toFixed(1)} 公尺）`);
+  check(pow.light === 1 && pow.s0 > 0.95 && pow.s1 < 0.7 && pow.hp >= 51, `燈籠尾狐會發光、鏡面變色龍讓史詩以上的比較不會被嚇跑（${pow.s0} → ${pow.s1.toFixed(2)}）、苔蘚刺蝟慢慢回血（${pow.hp}）`);
+  await page.evaluate(() => { Object.assign(G.p, { x: 40.5, y: 44, face: -Math.PI / 2 + 2.6, pitch: -0.35 }); for (let i = 0; i < 40; i++) updatePets5(0.05); document.getElementById('toasts').innerHTML = ''; });
+  await sleep(900);
+  const hud = await page.evaluate(() => { const h = document.getElementById('pets5hud'); return { show: !!h && !h.classList.contains('hidden'), txt: h ? h.textContent : '', mine: pets5Info().kinds.length - pets5().wild.length }; });
+  check(hud.show && /3\/3/.test(hud.txt) && hud.mine === 3, `有寵物時畫面左邊要有 🐾（${hud.txt}），3 隻寵物都看得到（${hud.mine}）`);
+  await shot('9-following');
+  // 鍵盤 U 打開寵物選單、背包裡的寵物按 Q 也是
+  await page.keyboard.press('KeyU');
+  const menu = await page.evaluate(() => { const open = mode === 'modal' && /寵物/.test(document.getElementById('mTitle').textContent); closeModal(); G.selId = 'pet_frog'; G.handEmpty = false; useSelected(); const q = mode === 'modal'; closeModal(); return { open, q }; });
+  check(menu.open && menu.q, `按 U、或選著背包裡的寵物按 Q 要打開寵物選單（${menu.open}、${menu.q}）`);
+  // 存檔：裝備的寵物在 w5.pets、背包裡的在 inv；舊存檔沒有 pets 就是空的；天黑動物躲起來
+  const save = await page.evaluate(() => {
+    spawnPet5('frog', 20, 20);
+    saveGame();
+    const s = JSON.parse(localStorage.getItem('home99_save_v1'));
+    const saved = s.w4 && s.w4.w5 && s.w4.w5.pets;
+    pets5().eq = [];
+    loadGame();
+    const a = { eq: pets5().eq.slice(), frog: G.inv.pet_frog || 0 };
+    delete s.w4.w5.pets; localStorage.setItem('home99_save_v1', JSON.stringify(s));
+    loadGame();
+    const old = { eq: pets5().eq.length, frog: G.inv.pet_frog || 0, world: curWorld };
+    updatePets5(0.05);
+    const day = pets5().wild.length;
+    G.phase = 'night'; updatePets5(0.05);
+    const night = pets5().wild.length; G.phase = 'day';
+    return { saved, a, old, day, night, max: PET_WILD_MAX };
+  });
+  check(save.saved && save.a.eq.join() === 'hedgehog,rabbit,bat' && save.a.frog === 1, `存檔要記住裝備的寵物和背包裡的寵物（${JSON.stringify(save.saved)}、${save.a.eq}）`);
+  check(save.old.eq === 0 && save.old.frog === 1 && save.old.world === 5, `舊存檔沒有寵物的資料要讀得進來、當成沒有裝備（${save.old.eq} 隻）`);
+  check(save.day === save.max && save.night === 0, `白天草原上有動物（${save.day} 隻），天黑就躲起來（${save.night} 隻）`);
+  // 第六關沒有寵物、沒有賣場大樓
+  await page.goto(BASE + '?world=6&pets', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play');
+  await sleep(800);
+  const w6 = await page.evaluate(() => { for (let i = 0; i < 5; i++) update5(0.05); const c = []; addTargets5(c); return { pets: !!G.pets, view: petsView5().length, r: pets5Info(), save: save5().pets, bag: bagSlots() }; });
+  check(!w6.pets && w6.view === 0 && w6.r.n === 0 && !w6.r.mall && w6.save === undefined && w6.bag === 16, `第六關不能有寵物和賣場大樓（${JSON.stringify({ pets: w6.pets, n: w6.r.n, mall: w6.r.mall })}）`);
+});
+
 await scenario('big2', '第二大世界「生存12夜2」（設計師第八次紙條）：五個世界都解鎖才有「完」、進去的動畫、選單（存檔、開始、圖鑑四種、排行榜、朋友、玩法說明、存檔轉移、回）、存檔清單（照片、第幾關、第幾天、幾秒，繼續、刪除）', {}, async ({ page, shot, check }) => {
   await page.goto(BASE, { waitUntil: 'load' });
   await page.waitForFunction(() => typeof refreshTitle === 'function' && window.Renderer);
