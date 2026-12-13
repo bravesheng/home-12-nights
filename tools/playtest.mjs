@@ -1774,6 +1774,17 @@ await scenario('w6', '第六關「褪色遊園」（?world=6&kit=1，設計師�
   });
   check(!loot.bad.length && loot.searchable > 30, `攤位、紙箱、倉庫、寶箱、商店只有設計師訂的東西（不該出現的：${loot.bad.join('、') || '沒有'}；可以搜的 ${loot.searchable} 個）`);
   await shot('1-park-entrance');
+  // 設計師第十一次紙條第 6 批：動物展板、怪奇展台、攤位、入口廣場照參考照片做真（畫是當場用畫布畫的，零件合併成幾個網格）
+  const p6 = await page.evaluate(() => window.park6Info());
+  check(['board6', 'glass6', 'pelt6', 'arch6', 'plateBook6'].every(k => p6.tex.includes(k)) && p6.tex.some(k => k.startsWith('poster6')) && p6.tex.some(k => k.startsWith('neon')), `展板的畫、玻璃、標本的毛皮、拱形招牌、海報、霓虹燈的貼圖都畫了（${p6.tex.join('、')}）`);
+  check(p6.parts.freak6 && p6.parts.freak6.glass && p6.parts.freak6.beasts === 2, `怪奇展台有玻璃和兩隻標本（${JSON.stringify(p6.parts.freak6)}）`);
+  check(Object.values(p6.parts).every(q => q.n <= 34 && q.tri < 14000), `每個場景的零件有合併（${JSON.stringify(p6.parts)}）`);
+  for (const [name, x, y, face, pitch] of [['1b-board', 8.8, 44.6, -Math.PI / 2, 0.12], ['1c-freak', 10.6, 16.4, -Math.PI / 2, 0.12], ['1d-stall', 32.6, 46.4, -Math.PI / 2, 0.02], ['1e-booth', 34.6, 55, 0, 0.12], ['1f-notice', 25, 58.6, -Math.PI / 2, 0.12]]) {
+    await page.evaluate(([x, y, face, pitch]) => { G.enemies = []; Object.assign(G.p, { x, y, face, pitch }); }, [x, y, face, pitch]);
+    await sleep(1200);
+    await shot(name);
+  }
+  await page.evaluate(() => Object.assign(G.p, { x: W6.start.x, y: W6.start.y, face: -Math.PI / 2, pitch: 0 }));
   // 一直都是跑；拍照：沒對準拍不到、對準了越近越清楚越值錢、沒膠卷不能拍
   const cam = await page.evaluate(() => {
     const out = {};
