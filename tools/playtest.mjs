@@ -2715,6 +2715,95 @@ await scenario('cut3', '第三到第四世界（?cut=3）：第三世界的結�
   check(await page.evaluate(() => curWorld === 4 && bagUsed() > 0), '要進第四世界、背包要帶過去');
 });
 
+await scenario('lobby', '派對大廳（?nettest）：主選單「👥 朋友」→「🎉 進派對大廳」，第一個人當大廳主人、第二個人是客人，在第 0 關的小場景互相看得到；沒解鎖的框不倒數；大廳主人離開後剩下的人變成新主人；兩個人站進同一個框、倒數結束一起出發，到同一個房間的同一關；出發的新局不蓋掉原本的存檔', { limit: 240000 }, async ({ page, ctx, shot, check }) => {
+  const b = await ctx.newPage();
+  b.on('pageerror', e => check(false, '第二個分頁 JS 錯誤：' + e.message));
+  b.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) check(false, '第二個分頁 console 錯誤：' + m.text()); });
+  const bshot = label => b.screenshot({ path: path.join(OUT, `lobby-${label}.png`) });
+  const SAVE = JSON.stringify({ v: 1, day: 3, diff: 'easy', world: 1, p: { x: 19.5, y: 23, hp: 100, san: 100, hunger: 100, bat: 100, flashLv: 1 }, inv: { bulb1: 1 }, sockets: [], lamps: [], containers: {}, stats: { searched: 0, dissolved: 0, bestTier: 1 } });
+  await page.goto(BASE + '?nettest', { waitUntil: 'load' });
+  await page.evaluate(s => { localStorage.setItem('home99_save_v1', s); localStorage.setItem('home99_progress_v1', JSON.stringify({ w2: true })); }, SAVE);   // 只解鎖到第二世界
+  await page.reload({ waitUntil: 'load' });
+  const unpause = pg => pg.evaluate(() => { if (mode === 'pause') resumeGame(); });   // 兩個分頁輪流在前面：不在前面的會自己暫停（大廳裡暫停只暫停自己）
+  const enter = async (pg, name) => {
+    await pg.waitForSelector('#btnFriends');
+    await pg.click('#btnFriends');
+    await pg.fill('#fName', name);
+    await pg.click('#fLobby');
+    await pg.waitForFunction(() => curWorld === 0 && mode !== 'title' && Net.active && Net.lobby === 1 && Net.ready && Lobby.state === 'in', null, { timeout: 60000 });
+  };
+  check(await page.evaluate(() => { document.getElementById('btnFriends').click(); const ok = !!document.getElementById('fLobby') && !document.getElementById('fLobbyBox').classList.contains('hidden') && !!document.getElementById('fHost') && !!document.getElementById('fCode'); document.getElementById('fBack').click(); return ok; }), '「👥 朋友」的畫面要有「🎉 進派對大廳」，原本的開房間、輸入代碼也要留著');
+  await enter(page, '阿主');
+  const a1 = await page.evaluate(() => ({ host: Net.isHost, w: curWorld, day: G.phase, info: window.lobby0Info(), enemies: G.enemies.length, hud: (document.getElementById('lobbyHud') || {}).textContent || '', cls: document.body.classList.contains('lobby') }));
+  check(a1.host && a1.w === 0 && a1.day === 'day', `第一個進大廳的人要當大廳主人、在第 0 關（${JSON.stringify(a1).slice(0, 120)}）`);
+  check(a1.info.built && a1.info.frames.length === 6 && a1.cls, `大廳的 3D 場景要有 6 個框（${JSON.stringify(a1.info)}）`);
+  await b.goto(BASE + '?nettest', { waitUntil: 'load' });
+  await enter(b, '小客');
+  await unpause(page); await unpause(b);
+  for (const pg of [page, b]) await pg.waitForFunction(() => Net.friends().some(f => f.ingame && f.world === 0), null, { timeout: 15000 }).catch(() => {});
+  const b1 = await b.evaluate(() => ({ guest: Net.guest, lobby: Net.lobby, fr: Net.friends().map(f => [f.name, f.ingame, f.world, f.lv]), n: Lobby.count() }));
+  const a2 = await page.evaluate(() => ({ fr: Net.friends().map(f => [f.name, f.ingame, f.world]), n: Lobby.count(), enemies: G.enemies.length, hp: G.p.hp }));
+  check(b1.guest && b1.lobby === 1 && b1.n === 2 && b1.fr.some(f => f[0] === '阿主' && f[1] && f[2] === 0 && f[3] >= 1), `第二個人要是同一個大廳的客人、看得到主人和他的 LV（${JSON.stringify(b1)}）`);
+  check(a2.n === 2 && a2.fr.some(f => f[0] === '小客' && f[1] && f[2] === 0) && a2.enemies === 0, `大廳主人要看得到客人，大廳裡沒有怪物（${JSON.stringify(a2)}）`);
+  // 面對面站著：3D 畫面上要有對方的人物
+  await page.evaluate(() => Object.assign(G.p, { x: 8.5, y: 7.5, face: 0, pitch: 0 }));
+  await b.evaluate(() => Object.assign(G.p, { x: 11, y: 7.5, face: Math.PI, pitch: 0 }));
+  await sleep(1500);
+  for (const pg of [page, b]) { await pg.bringToFront(); await unpause(pg); await pg.waitForFunction(() => Renderer.friends().some(r => r.visible && Math.abs(r.y - 7.5) < 0.3), null, { timeout: 15000 }).catch(() => {}); }   // 不在前面的分頁不會畫，輪流拿到前面
+  const rf = { a: await page.evaluate(() => ({ r: Renderer.friends(), f: Net.friends().map(f => [f.ingame, f.world, f.away]), m: mode })), b: await b.evaluate(() => ({ r: Renderer.friends(), f: Net.friends().map(f => [f.ingame, f.world, f.away]), m: mode })) };
+  check(rf.a.r.some(r => r.visible) && rf.b.r.some(r => r.visible), `兩邊的 3D 畫面都要有對方的人物（${JSON.stringify(rf).slice(0, 500)}）`);
+  await shot('1-host'); await bshot('1-guest');
+  // 沒解鎖的框（第三世界）：兩個人都沒解鎖，站進去不倒數
+  for (const pg of [page, b]) await pg.evaluate(() => { const F = LOBBY0.frames[2]; Object.assign(G.p, { x: F.x + (Net.isHost ? -0.4 : 0.4), y: F.y, face: -Math.PI / 2 }); });
+  await page.waitForFunction(() => Lobby.view()[2].n === 2, null, { timeout: 8000 }).catch(() => {});
+  await b.waitForFunction(() => Lobby.view()[2].n === 2, null, { timeout: 8000 }).catch(() => {});
+  const lk = await b.evaluate(() => ({ v: Lobby.view()[2], hud: document.getElementById('lobbyHud').textContent, sign: window.lobby0Info().frames[2] }));
+  check(lk.v.n === 2 && lk.v.left === -1 && lk.v.locked && lk.v.mine && lk.hud.includes('🔒'), `兩個人都沒解鎖的框：顯示 2 個人、🔒、不倒數（${JSON.stringify(lk)}）`);
+  await bshot('2-locked');
+  await sleep(1500);
+  check(await page.evaluate(() => curWorld === 0 && Lobby.state === 'in') && await b.evaluate(() => curWorld === 0 && Lobby.state === 'in'), '沒有人解鎖的框不能出發');
+  // 大廳裡暫停只暫停自己：主人開暫停畫面，客人照樣能走、框照樣會算
+  await page.evaluate(() => { pauseGame(); });
+  await b.evaluate(() => { const F = LOBBY0.frames[0]; Object.assign(G.p, { x: 10, y: 7.5 }); });
+  await b.waitForFunction(() => Lobby.view()[2].n === 1, null, { timeout: 8000 }).catch(() => {});
+  const pz = { a: await page.evaluate(() => mode), b: await b.evaluate(() => ({ m: mode, v: Lobby.view()[2].n })) };
+  check(pz.a === 'pause' && pz.b.m === 'play' && pz.b.v === 1, `大廳主人暫停不能把別人卡住，框的人數照樣更新（${JSON.stringify(pz)}）`);
+  await unpause(page);
+  await page.evaluate(() => Object.assign(G.p, { x: 9, y: 7.5 }));
+  // 大廳主人離開（回主選單）：剩下的人留在大廳、變成新的主人
+  await page.evaluate(() => toTitle());
+  await b.waitForFunction(() => Net.active && Net.isHost && Net.lobby === 1 && Lobby.state === 'in', null, { timeout: 30000 }).catch(() => {});
+  const mg = await b.evaluate(() => ({ host: Net.isHost, lobby: Net.lobby, w: curWorld, m: mode, st: Lobby.state, title: !document.getElementById('title').classList.contains('hidden') }));
+  check(mg.host && mg.lobby === 1 && mg.w === 0 && mg.m !== 'title' && !mg.title, `大廳主人離開後，剩下的人要留在大廳變成新主人（${JSON.stringify(mg)}）`);
+  check(await page.evaluate(() => mode === 'title' && !Net.active && Lobby.state === ''), '回主選單的人要離開大廳');
+  // 原本的主人再進來：這次是客人
+  await enter(page, '阿主');
+  await unpause(page); await unpause(b);
+  check(await page.evaluate(() => Net.guest && Net.lobby === 1) && await b.evaluate(() => Lobby.count() === 2), '再進大廳的人要加入現在的大廳（當客人）');
+  // 兩個人站進第二世界的框：倒數、一起出發
+  await b.evaluate(() => { const F = LOBBY0.frames[1]; Object.assign(G.p, { x: F.x - 0.4, y: F.y }); });
+  await b.waitForFunction(() => Lobby.view()[1].n === 1 && Lobby.view()[1].left > 0, null, { timeout: 8000 }).catch(() => {});
+  await page.evaluate(() => { const F = LOBBY0.frames[1]; Object.assign(G.p, { x: F.x + 0.4, y: F.y }); });
+  await page.waitForFunction(() => Lobby.view()[1].n === 2, null, { timeout: 8000 }).catch(() => {});
+  const cd = await page.evaluate(() => ({ v: Lobby.view()[1], hud: document.getElementById('lobbyHud').textContent, sign: window.lobby0Info().frames[1] }));
+  check(cd.v.n === 2 && cd.v.left > 0 && cd.v.left <= 10 && !cd.v.locked && cd.hud.includes('第二世界') && cd.hud.includes('2 個人') && /秒後出發/.test(cd.hud), `站進同一個框：畫面上要寫哪一關、幾個人、倒數幾秒（${JSON.stringify(cd)}）`);
+  check(/^2\|\d+\|0$/.test(cd.sign), `牆上的立牌也要照著更新（${cd.sign}）`);
+  await shot('3-countdown');
+  // 沒有 GPU 的時候蓋世界要十幾秒：多等一下
+  for (const pg of [page, b]) await pg.waitForFunction(() => curWorld === 2 && mode !== 'title' && Net.active && !Net.lobby && Net.ready, null, { timeout: 120000 }).catch(() => {});
+  await unpause(page); await unpause(b);
+  const ga = await page.evaluate(() => ({ w: curWorld, host: Net.isHost, guest: Net.guest, code: Net.code, n: Net.roster().length, ns: noSaveRun, st: Lobby.state, day: G.day }));
+  const gb = await b.evaluate(() => ({ w: curWorld, host: Net.isHost, guest: Net.guest, code: Net.code, n: Net.roster().length, ns: noSaveRun, st: Lobby.state, day: G.day }));
+  check(ga.w === 2 && gb.w === 2 && ga.code === gb.code && /^[A-Z2-9]{4}$/.test(ga.code) && ga.n === 2 && gb.n === 2 && ga.host !== gb.host && (ga.guest || gb.guest), `兩個人要一起到第二世界、在同一個房間（${JSON.stringify(ga)}；${JSON.stringify(gb)}）`);
+  check(gb.host && gb.ns === 'party' && ga.st === '' && gb.st === '', `先站進框的人當房主，這一局不存檔（${JSON.stringify(gb)}）`);
+  for (const pg of [page, b]) await pg.waitForFunction(() => Net.friends().some(f => f.ingame && f.world === 2), null, { timeout: 15000 }).catch(() => {});
+  check(await page.evaluate(() => Net.friends().some(f => f.ingame && f.world === 2)) && await b.evaluate(() => Net.friends().some(f => f.ingame && f.world === 2)), '到了那一關也要互相看得到');
+  await b.evaluate(() => { saveGame(); });
+  check(await b.evaluate(s => localStorage.getItem('home99_save_v1') === s, SAVE), '從大廳出發的新局不能蓋掉原本的存檔');
+  check(await b.evaluate(() => !document.body.classList.contains('lobby') && !(document.getElementById('lobbyHud') || { textContent: '' }).textContent), '離開大廳後，大廳的畫面要收起來');
+  await bshot('4-world2');
+  await b.close();
+});
 await scenario('net', '跟朋友一起玩（?nettest：同一個瀏覽器開兩個分頁，用 BroadcastChannel 互連，不用上網）：遊戲中開房間、用代碼加入、客人進到房主的世界和天數、時間對齊、看得到彼此的 3D 人物和手電筒、自訂事件（大訊息切塊）、換白天晚上、客人倒下天亮時醒來、客人的存檔不變、暫停同步（有人暫停大家都暫停、寫著是誰、誰按繼續大家一起繼續、開書包不算暫停）、切到別的 App 時藏起人物、離開房間（人物馬上消失）、在主選單等房主開始、關掉分頁馬上算離開、第四世界一起蓋房子（板子、家具、架上的東西、斜坡同步）、怪物同步（交給離牠最近的人算、打朋友算的怪物、用手電筒照，第一和第四世界）、第一世界的門、燈泡、櫃子、地上的東西、停電都同步、有人倒下今晚多 10 秒、房主倒下不用重來', { limit: 300000 }, async ({ page, ctx, shot, check }) => {
   // 房主用測試版（不存檔，不會蓋掉客人的存檔；兩個分頁共用 localStorage），客人用正式版
   const guest = await ctx.newPage();

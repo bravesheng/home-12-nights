@@ -135,7 +135,7 @@ const NetRank = (() => {
   }
   // 自己玩：照這一局（G.run）算，開新的一局、換世界就從頭算；每一項最好的另外記著
   function soloTick(dt) {
-    if (typeof G === 'undefined' || !G || mode === 'title' || mode === 'cutscene' || mode === 'over') { S.phase = ''; return; }
+    if (typeof G === 'undefined' || !G || mode === 'title' || mode === 'cutscene' || mode === 'over' || curWorld === 0) { S.phase = ''; return; }   // 派對大廳（第 0 關）不算
     // 換了一個 G（開新遊戲、讀檔、換世界）：編號跟記著的一樣是接著玩，不一樣就從頭算；這一局第一次存檔才有編號
     if (G !== S.soloG) {
       if (!(G.run && G.run !== 'legacy' && G.run === S.solo.run)) S.solo = { run: '', a: 0, c: 0, n: 0, dn: 0 };

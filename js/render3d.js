@@ -941,6 +941,7 @@ function buildHouse() {
 
   if (w2) { buildGardenDeco(list); return; }
   if (w3) { buildBackdrop(); buildStopEyes(); buildRoof3(); return; }
+  if (isLobby()) { buildLobby0(); return; }   // 派對大廳（第 0 關）：沒有窗戶，地上的框、立牌、彩旗在最後面「派對大廳」那一段
   // 窗戶：窗外是夢核（Dreamcore）的景觀（設計師第十一次紙條第 4 項），白天過曝的粉藍天空和大朵白雲，晚上變暗、有點不對勁（winView1）
   const W = [['n', 17.5], ['n', 27.5], ['n', 38.5], ['e', 19.5], ['e', 22.5], ['e', 12.5], ['w', 23.5], ['e', 30.5], ['s', 21.5], ['s', 28.5]];
   const frameMat = lm('#d8d2c8');
@@ -20418,6 +20419,7 @@ function render(dt) {
   else if (isW6() || chestMap.size) syncChests3(t);   // 第六關也有寶箱（world6.js）
   if (isW4()) { syncBuild4(t); syncStore4(t, dark); syncGrass4(); syncPuddles4(t); syncWaves4(); }
   if (isW5()) syncMeadow5(t, dark);   // 第五世界：天空、河水、閃電
+  if (isLobby()) syncLobby0(t);   // 派對大廳：框和立牌（最後面那一段）
   syncRain5(Math.min(dt, 0.1));
   if (isW4() || ghostMesh4) { syncGhost4(); syncHand4(); }
   if (isW4() || weather4) syncWeather4(Math.min(dt, 0.1));
@@ -21141,3 +21143,130 @@ function syncMall5(t) {
   wall5.material.opacity = a * (0.5 + 0.15 * Math.sin(t * 4));
 }
 window.pets5Info = () => ({ n: petMap5.size, kinds: [...petMap5.values()].map(o => o.k), builders: Object.keys(PET5_BUILD), mall: !!(mall5 && mall5.parent), mallY: mall5 ? mall5.position.z : null, haze: mall5 ? mall5.material.uniforms.uHaze.value : null, wall: wall5 ? wall5.material.opacity : 0, rings: [...petMap5.values()].map(o => o.k + ':' + o.ring.material.color.getHexString()) });
+
+// ====================================================================
+// 派對大廳（第 0 關；設計師第十一次紙條 32，邏輯在 lobby.js）
+// 一個亮亮的木地板大房間：地上 6 個發光的框（每一關一個顏色），框後面的牆上掛一塊立牌（哪一關、幾個人、倒數幾秒，照 Lobby.view() 重畫），
+// 天花板拉彩旗和燈串、中間一張地毯、西牆的布條和一張放飲料的長桌。buildHouse 在第 0 關蓋完地板和牆之後呼叫 buildLobby0，render 每一幀呼叫 syncLobby0
+// ====================================================================
+const LOBBY_COL = ['#ffffff', '#ffb347', '#7ed957', '#e8554e', '#5aa9ff', '#c58bff', '#ff7ab8'];
+const LOBBY_ICON = ['', '🏠', '🌸', '🚂', '🏬', '🌫️', '🎡'];
+let lobby0 = null;
+function lobbySignDraw(c, w, h, F, st) {
+  const col = LOBBY_COL[F.w] || '#fff', nm = String(WORLD_NAMES[F.w] || '').split('：');
+  c.fillStyle = '#17141d'; c.fillRect(0, 0, w, h);
+  c.strokeStyle = col; c.lineWidth = 10; c.strokeRect(9, 9, w - 18, h - 18);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = '#cfc8dc'; c.font = 'bold 34px sans-serif'; c.fillText(nm[0] || '', w / 2, 50);
+  c.fillStyle = '#fff'; c.font = 'bold 62px sans-serif'; c.fillText(`${LOBBY_ICON[F.w] || ''} ${nm[1] || nm[0] || ''}`, w / 2, 118);
+  c.fillStyle = st.locked ? '#ff9a9a' : col; c.font = 'bold 40px sans-serif';
+  const line = st.n > 0 ? `${st.n} 個人・${st.left < 0 ? '等解鎖的人' : st.left > 0 ? st.left + ' 秒後出發' : '出發！'}` : st.locked ? '🔒 還沒解鎖' : '站進框裡出發';
+  c.fillText((st.locked && st.n > 0 ? '🔒 ' : '') + line, w / 2, 200);
+}
+function buildLobby0() {
+  const g = new THREE.Group(); houseGroup.add(g);
+  const H = ceilH(), R = ROOMS[0], x0 = R.x, x1 = R.x + R.w, y0 = R.y, y1 = R.y + R.h;
+  lobby0 = { frames: [] };
+  const wood = lm('#5b3d26'), dark = lm('#2b2430'), white = lm('#e9e4da');
+  // 地上的框：四條發光的邊、裡面一片淡淡的光；牆上的立牌
+  for (const F of LOBBY0.frames) {
+    const col = new THREE.Color(LOBBY_COL[F.w]);
+    const edge = ownBasic({ color: col }), fill = ownBasic({ color: col, transparent: true, opacity: 0.16, depthWrite: false });
+    const e = 0.09, r = F.r;
+    box(g, F.x - r, F.x + r, 0.005, 0.03, F.y - r, F.y - r + e, edge, false); box(g, F.x - r, F.x + r, 0.005, 0.03, F.y + r - e, F.y + r, edge, false);
+    box(g, F.x - r, F.x - r + e, 0.005, 0.03, F.y - r, F.y + r, edge, false); box(g, F.x + r - e, F.x + r, 0.005, 0.03, F.y - r, F.y + r, edge, false);
+    const pl = new THREE.Mesh(geo('lobbyFill', () => new THREE.PlaneGeometry(1, 1)), fill);
+    pl.rotation.x = -Math.PI / 2; pl.scale.set(r * 2, r * 2, 1); pl.position.set(F.x, 0.012, F.y); pl.renderOrder = 1; g.add(pl);
+    const st = { n: 0, left: 0, locked: false };
+    const tex = canvasTex(512, 256, (c, w, h) => lobbySignDraw(c, w, h, F, st));
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    const sm = ownBasic({ map: tex }); sm.userData.maps = [tex];
+    const sign = new THREE.Mesh(geo('lobbySign', () => new THREE.PlaneGeometry(2.3, 1.15)), sm);
+    const north = F.side === 'n', wz = north ? y0 + 0.07 : y1 - 0.07;
+    sign.position.set(F.x, 1.5, wz); if (!north) sign.rotation.y = Math.PI; g.add(sign);
+    box(g, F.x - 1.22, F.x + 1.22, 0.88, 2.12, north ? y0 : wz + 0.01, north ? wz - 0.01 : y1, wood, false);   // 立牌的木框（貼在牆上）
+    lobby0.frames.push({ F, fill, tex, key: '' });
+  }
+  // 彩旗：沿著四面牆、靠近天花板，一面一面的小三角旗（一個網格，頂點上色）
+  const pos = [], colr = [], cols = ['#e8554e', '#ffd166', '#5aa9ff', '#7ed957', '#ff7ab8', '#c58bff'].map(c => new THREE.Color(c));
+  let fi = 0;
+  const flags = (ax, az, bx, bz, n) => {
+    for (let i = 0; i < n; i++) {
+      const u0 = (i + 0.1) / n, u1 = (i + 0.9) / n, um = (i + 0.5) / n, sag = u => H - 0.14 - 0.12 * Math.sin(Math.PI * ((u * 3) % 1));
+      const c = cols[fi++ % cols.length];
+      pos.push(ax + (bx - ax) * u0, sag(u0), az + (bz - az) * u0, ax + (bx - ax) * u1, sag(u1), az + (bz - az) * u1, ax + (bx - ax) * um, sag(um) - 0.26, az + (bz - az) * um);
+      for (let k = 0; k < 3; k++) colr.push(c.r, c.g, c.b);
+    }
+  };
+  flags(x0 + 0.2, y0 + 0.12, x1 - 0.2, y0 + 0.12, 42); flags(x1 - 0.2, y1 - 0.12, x0 + 0.2, y1 - 0.12, 42);
+  flags(x0 + 0.12, y1 - 0.2, x0 + 0.12, y0 + 0.2, 30); flags(x1 - 0.12, y0 + 0.2, x1 - 0.12, y1 - 0.2, 30);
+  const fg = new THREE.BufferGeometry();
+  fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); fg.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3)); fg.computeVertexNormals();
+  const fm = ownBasic({ vertexColors: true, side: THREE.DoubleSide });
+  const fmesh = new THREE.Mesh(fg, fm); fmesh.userData.ownGeo = true; g.add(fmesh);
+  // 燈串：三條橫過房間的電線，上面一顆一顆暖色的小燈泡
+  const bulbs = [];
+  for (const z of [y0 + 3.3, (y0 + y1) / 2, y1 - 3.3]) {
+    const pts = [];
+    for (let i = 0; i <= 36; i++) { const u = i / 36, x = x0 + 0.1 + (x1 - x0 - 0.2) * u, y = H - 0.12 - 0.3 * Math.sin(Math.PI * ((u * 2) % 1)); pts.push(new THREE.Vector3(x, y, z)); if (i % 2) bulbs.push([x, y - 0.05, z]); }
+    const lg = new THREE.BufferGeometry().setFromPoints(pts), ln = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0x1a1a1a }));
+    ln.userData.ownGeo = true; ln.material.userData.own = true; g.add(ln);
+  }
+  const bm = ownBasic({ color: 0xffffff });
+  const bmesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 8, 6), bm, bulbs.length);
+  bmesh.userData.ownGeo = true;
+  const mtx = new THREE.Matrix4(), warm = ['#ffe7a8', '#ffd0a0', '#fff3d0'].map(c => new THREE.Color(c));
+  bulbs.forEach((b, i) => { mtx.makeTranslation(b[0], b[1], b[2]); bmesh.setMatrixAt(i, mtx); bmesh.setColorAt(i, warm[i % 3]); });
+  g.add(bmesh);
+  // 中間的地毯
+  const rugT = canvasTex(256, 160, (c, w, h) => {
+    c.fillStyle = '#6a1f2b'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#d9b36a'; c.lineWidth = 6; c.strokeRect(10, 10, w - 20, h - 20); c.lineWidth = 2; c.strokeRect(22, 22, w - 44, h - 44);
+    c.fillStyle = 'rgba(217,179,106,.5)';
+    for (let i = 0; i < 9; i++) for (let j = 0; j < 5; j++) { c.save(); c.translate(40 + i * 22, 40 + j * 20); c.rotate(Math.PI / 4); c.fillRect(-4, -4, 8, 8); c.restore(); }
+    for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(0,0,0,${Math.random() * 0.12})`; c.fillRect(Math.random() * w, Math.random() * h, 2, 1); }
+  });
+  rugT.wrapS = rugT.wrapT = THREE.ClampToEdgeWrapping;
+  const rm = patchLM(new THREE.MeshLambertMaterial({ map: rugT })); rm.userData.own = true; rm.userData.maps = [rugT];
+  const rug = new THREE.Mesh(geo('lobbyRug', () => new THREE.PlaneGeometry(6.4, 3.2)), rm);
+  rug.rotation.x = -Math.PI / 2; rug.position.set((x0 + x1) / 2, 0.008, (y0 + y1) / 2); rug.receiveShadow = true; g.add(rug);
+  // 西牆：布條「派對大廳」，下面一張長桌，桌上幾個杯子和一個水壺；東牆：一塊說明的牌子
+  const bannerT = canvasTex(512, 128, (c, w, h) => {
+    c.fillStyle = '#f3ead6'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#c0392b'; c.fillRect(0, 0, w, 12); c.fillRect(0, h - 12, w, 12);
+    c.fillStyle = '#2a2230'; c.font = 'bold 72px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🎉 派對大廳 🎉', w / 2, h / 2 + 4);
+  });
+  bannerT.wrapS = bannerT.wrapT = THREE.ClampToEdgeWrapping;
+  const bnm = ownBasic({ map: bannerT }); bnm.userData.maps = [bannerT];
+  const banner = new THREE.Mesh(geo('lobbyBanner', () => new THREE.PlaneGeometry(4.4, 1.1)), bnm);
+  banner.position.set(x0 + 0.03, 1.85, (y0 + y1) / 2); banner.rotation.y = Math.PI / 2; g.add(banner);
+  const tz = (y0 + y1) / 2;
+  box(g, x0 + 0.15, x0 + 0.95, 0.74, 0.8, tz - 1.6, tz + 1.6, white);
+  for (const [dx, dz] of [[0.2, -1.5], [0.9, -1.5], [0.2, 1.5], [0.9, 1.5]]) box(g, x0 + dx - 0.03, x0 + dx + 0.03, 0, 0.74, tz + dz - 0.03, tz + dz + 0.03, dark);
+  const cupC = ['#e8554e', '#5aa9ff', '#ffd166', '#7ed957'];
+  for (let i = 0; i < 9; i++) cyl(g, 0.045, 0.035, 0.11, x0 + 0.35 + (i % 3) * 0.2, 0.8, tz - 1.1 + Math.floor(i / 3) * 0.22, lm(cupC[i % 4]), 10);
+  cyl(g, 0.1, 0.12, 0.3, x0 + 0.55, 0.8, tz + 0.6, lm('#9fc4d8'), 12); cyl(g, 0.16, 0.16, 0.05, x0 + 0.55, 0.8, tz + 1.15, lm('#f4efe6'), 16); cyl(g, 0.13, 0.13, 0.1, x0 + 0.55, 0.85, tz + 1.15, lm('#7a4a2a'), 16);
+  const infoT = canvasTex(512, 256, (c, w, h) => {
+    c.fillStyle = '#1f2a33'; c.fillRect(0, 0, w, h); c.strokeStyle = '#8fb8d0'; c.lineWidth = 6; c.strokeRect(6, 6, w - 12, h - 12);
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = 'bold 40px sans-serif'; c.fillText('怎麼一起去玩？', w / 2, 50);
+    c.font = '30px sans-serif'; c.fillStyle = '#d6e6f0';
+    ['走進地上的框', '站在同一個框裡的人', '倒數結束一起出發', '🔒 的關卡要跟解鎖的人一起'].forEach((s, i) => c.fillText(s, w / 2, 105 + i * 40));
+  });
+  infoT.wrapS = infoT.wrapT = THREE.ClampToEdgeWrapping;
+  const im = ownBasic({ map: infoT }); im.userData.maps = [infoT];
+  const info = new THREE.Mesh(geo('lobbyInfo', () => new THREE.PlaneGeometry(2.6, 1.3)), im);
+  info.position.set(x1 - 0.03, 1.7, (y0 + y1) / 2); info.rotation.y = -Math.PI / 2; g.add(info);
+}
+function syncLobby0(t) {
+  if (!lobby0 || typeof Lobby === 'undefined') return;
+  const v = Lobby.view();
+  lobby0.frames.forEach((fr, i) => {
+    const st = v[i] || { n: 0, left: 0, locked: false }, key = st.n + '|' + st.left + '|' + (st.locked ? 1 : 0);
+    if (key !== fr.key) {
+      fr.key = key;
+      const cv = fr.tex.image; lobbySignDraw(cv.getContext('2d'), cv.width, cv.height, fr.F, st); fr.tex.needsUpdate = true;
+    }
+    fr.fill.opacity = st.n > 0 ? 0.3 + 0.16 * Math.sin(t * 6) : 0.13 + 0.05 * Math.sin(t * 2 + i);
+  });
+}
+window.lobby0Info = () => ({ built: !!(lobby0 && houseGroup && isLobby()), frames: lobby0 ? lobby0.frames.map(f => f.key) : [] });

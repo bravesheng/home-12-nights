@@ -135,6 +135,8 @@
         <!-- 圖鑑：兩個大世界一樣（四種：怪物、燈泡、手電筒、牆壁；設計師第十一次紙條 33） -->
         <button id="btnDex" class="ghost">圖鑑</button>
         <button id="btnTransfer" class="ghost">存檔轉移</button>
+        <!-- 測試版才有：複製正式版的試玩網址（?try=1～6，game.js 的 startTry） -->
+        <button id="btnTryUrl" class="ghost hidden">🔗 複製試玩網址</button>
       </div>
       <p id="w2Badge" class="t1only w2badge hidden">🌸 第二世界：家的花園 已解鎖</p>
       <p id="w3Badge" class="t1only w2badge w3badge hidden">🚂 第三世界：末班列車 已解鎖</p>
@@ -145,6 +147,18 @@
       <p id="lvInfo" class="small lvinfo"></p>
       <p id="saveInfo" class="small"></p>
       <p id="buildInfo" class="small build"></p>
+    </div>
+  </div>
+
+  <!-- 測試版：複製試玩網址（在正式版打開就能直接玩那一關，不存檔） -->
+  <div id="tryUrl" class="screen hidden">
+    <div class="panel small-panel">
+      <h2>🔗 複製試玩網址</h2>
+      <p class="small">選一關，會複製一個「正式版」的網址。把它傳給想先玩的人：打開就能直接玩那一關（還沒解鎖也可以），那一局不會存檔，也不會改到他原本的存檔和進度。</p>
+      <div id="tryUrlBtns" class="btns col"></div>
+      <input id="tryUrlOut" type="text" readonly style="width:100%;margin-top:10px">
+      <p id="tryUrlMsg" class="small"></p>
+      <div class="btns"><button id="btnTryUrlBack" class="ghost">返回</button></div>
     </div>
   </div>
 
@@ -268,6 +282,8 @@
       <div id="fSetup">
         <label class="fname">你的名字 <input id="fName" maxlength="8" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
         <div id="fLook" class="flook"><button data-look="m">🧑 男生</button><button data-look="f">👧 女生</button></div>
+        <!-- 派對大廳（lobby.js）：不管認不認識都在同一個大廳，站在同一個框裡的人一起去那一關 -->
+        <div id="fLobbyBox"><button id="fLobby">🎉 進派對大廳</button><p class="small">大家都在同一個大廳，走進地上的框，跟站在同一個框裡的人一起去那一關。下面是原本的方法：開房間、把代碼告訴朋友。</p></div>
         <div class="btns"><button id="fHost">🏠 開房間</button></div>
         <div id="fJoinBox" class="fjoin">
           <input id="fCode" maxlength="4" placeholder="代碼" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" inputmode="text" enterkeyhint="go">
@@ -430,6 +446,7 @@
   <script src="js/netmon.js?v=47"></script>
   <script src="js/netshare.js?v=47"></script>
   <script src="js/netrank.js?v=47"></script>
+  <script src="js/lobby.js?v=47"></script>
   <script src="js/game.js?v=47"></script>
   <script type="module" src="js/render3d.js?v=47"></script>
 </body>
