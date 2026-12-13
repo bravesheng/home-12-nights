@@ -20,7 +20,7 @@ const NetRank = (() => {
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = (v, max) => Math.max(0, Math.min(max, Math.floor(+v) || 0));
   const live = () => typeof Net !== 'undefined' && Net.active;
-  const testMode = () => typeof TEST_MODE !== 'undefined' && TEST_MODE;
+  const testMode = () => typeof noProg === 'function' && noProg();   // 測試版、試玩的一局都不寫
   const myLv = () => (typeof playerLv === 'function' ? playerLv().lv : 1);
   const myName = () => (typeof Net !== 'undefined' && Net.name) || '你';
 

@@ -22,6 +22,11 @@ const PROG_KEY = 'home99_progress_v1';   // 已解鎖的世界（跟存檔分開
 // 測試版（test.html 會先設 window.TEST_MODE = true）：所有世界和圖鑑的怪物都開著、新遊戲可以從任一夜開始；
 // 不讀也不寫存檔和解鎖紀錄，所以不會影響正式版的進度
 const TEST_MODE = !!window.TEST_MODE;
+// 這一局不存檔、不寫進度（設計師第十一次紙條 35）：'try' 是用測試版複製的網址（?try=6）在正式版試玩還沒解鎖的關卡，
+// 'party' 是從派對大廳出發的新的一局（lobby.js）。讀照常讀，所有寫 localStorage 的存檔和進度的地方都先問 noSave()；回主選單時結束（toTitle）
+let noSaveRun = '';
+const noSave = () => TEST_MODE || !!noSaveRun;
+const noProg = () => TEST_MODE || noSaveRun === 'try';   // 進度（解鎖、圖鑑、LV、節日獎勵）：派對大廳出發的那一局照樣記，只是不動存檔
 // 跟朋友一起玩（js/net.js，在這個檔案之前載入）：客人玩的是房主的世界，不存檔、時間跟著房主
 const NET_OK = typeof Net !== 'undefined';
 const isGuest = () => NET_OK && Net.guest;
@@ -104,7 +109,7 @@ const OPTS_KEY = 'home99_opts_v1';
 const OPTS = (() => { try { return { pickTips: true, ...JSON.parse(localStorage.getItem(OPTS_KEY) || '{}') }; } catch (e) { return { pickTips: true }; } })();
 function saveOpts() { try { localStorage.setItem(OPTS_KEY, JSON.stringify(OPTS)); } catch (e) { /* 無法存的時候忽略 */ } }
 function readProg() { if (TEST_MODE) return { w2: true, w3: true, w4: true, w5: true, seenInit: true }; try { return JSON.parse(localStorage.getItem(PROG_KEY)) || {}; } catch (e) { return {}; } }
-function writeProg(p) { if (TEST_MODE) return; try { localStorage.setItem(PROG_KEY, JSON.stringify(p)); } catch (e) { /* 無法存檔時忽略 */ } }
+function writeProg(p) { if (noProg()) return; try { localStorage.setItem(PROG_KEY, JSON.stringify(p)); } catch (e) { /* 無法存檔時忽略 */ } }
 const w2Unlocked = () => TEST_MODE || !!readProg().w2;
 const w3Unlocked = () => TEST_MODE || !!readProg().w3;
 const w4Unlocked = () => TEST_MODE || !!readProg().w4;
@@ -356,19 +361,19 @@ function readSaves() {
   try { const l = JSON.parse(localStorage.getItem(SAVES_KEY) || '[]'); return Array.isArray(l) ? l.filter(r => r && r.id && r.save) : []; } catch (e) { return []; }
 }
 function writeSaves(list) {
-  if (TEST_MODE) return;
+  if (noSave()) return;
   for (let n = list.length; n >= 0; n--) {   // 放不下（空間滿了）：從最舊的開始丟，還是放不下就不要照片
     try { localStorage.setItem(SAVES_KEY, JSON.stringify(list.slice(0, n))); return; } catch (e) { if (n === 1) list = list.map(r => ({ ...r, shot: '' })), n = 2; }
   }
 }
 function recordSave(s, shot) {
-  if (TEST_MODE || !s || !s.run) return;
+  if (noSave() || !s || !s.run) return;
   const list = readSaves(), old = list.find(r => r.id === s.run);
   const rec = { id: s.run, at: Date.now(), world: worldOf(s.world), day: s.day, secs: Math.floor((s.stats && s.stats.secs) || 0), diff: s.diff, shot: shot || (old && old.shot) || '', save: s };
   writeSaves([rec, ...list.filter(r => r.id !== s.run)].slice(0, SAVES_MAX));
 }
 function saveGame() {
-  if (TEST_MODE || isGuest()) return;   // 測試版不存檔；跟朋友一起玩的客人也不存（玩的是房主的世界，自己的存檔不變）
+  if (noSave() || isGuest()) return;   // 測試版、試玩的一局不存檔；跟朋友一起玩的客人也不存（玩的是房主的世界，自己的存檔不變）
   const s = {
     v: 1, day: G.day, diff: G.diff, world: G.world || 1,
     p: { x: G.p.x, y: G.p.y, hp: G.p.hp, san: G.p.san, hunger: G.p.hunger, bat: G.p.bat, flashLv: G.p.flashLv, candleLeft: G.p.candleLeft },   // candleLeft：手上那根蠟燭還能燒幾秒
@@ -4029,7 +4034,7 @@ function deathInfo(box, cause, coop) {
   if (!box) return;
   const s = !coop && !isGuest() ? readSave() : null;
   G.deathN = Math.max(G.deathN || 0, (s && s.deaths) || 0) + 1;
-  if (s && !TEST_MODE) { s.deaths = G.deathN; try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 存不了就算了 */ } }   // 重來是讀早上的存檔：次數要先記進去
+  if (s && !noSave()) { s.deaths = G.deathN; try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 存不了就算了 */ } }   // 重來是讀早上的存檔：次數要先記進去
   const secs = Math.floor(G.phase === 'night' ? DAY_LEN + G.t : G.t);
   const k = G.killer && G.time - G.killer.at < 12 ? G.killer.kind : '', b = !CAUSE_PHOTO[cause] && k ? BESTIARY.find(o => o.kind === k) : null;
   const fell = !CAUSE_PHOTO[cause] && k === 'fall';   // 從很高的地方掉下來摔倒的
@@ -4875,6 +4880,9 @@ for (const b of document.querySelectorAll('#dex2 [data-dex]')) b.onclick = () =>
 // （不改原本那一份存檔：沒有編號的舊存檔在清單裡叫 'legacy'，接著玩、再存檔的時候才會寫進編號）
 (() => { const s0 = readSave(); if (!s0) return; const id = s0.run || 'legacy'; if (!readSaves().some(r => r.id === id)) recordSave({ ...s0, run: id }, ''); })();
 function toTitle() {
+  // 試玩的一局結束：重新載入（拿掉網址的 ?try=），記憶體裡這一局拿到的經驗、圖鑑才不會之後被寫進正式的進度
+  if (noSaveRun === 'try') { noSaveRun = ''; try { location.replace(location.pathname); return; } catch (e) { /* 換不了網址就照一般的回主選單 */ } }
+  noSaveRun = '';
   mode = 'title'; soloDowned = false; $('netDown').classList.add('hidden');
   if (NET_OK) Net.onTitle();   // 先跟朋友說（客人回主選單就是離開房間；房主的房間還開著），蓋主選單的場景要一點時間，朋友那邊才會馬上看不到你的人物
   Sound.setDrone(0);
@@ -5137,10 +5145,39 @@ function testSetup(w, night, kit, q = new URLSearchParams('')) {
   if (w >= 4) testStart4(q, night, kit);   // &cold、&acid、&red；kit 另外帶各級板子、木柴和煤炭（第五世界另外 &rain、&storm、&fog）
   if (night > 1 || q.has('dusk')) G.t = DAY_LEN - 3;
 }
+// 試玩網址（設計師第十一次紙條 35：「測試版複製網址，可用在正式版！讓想先玩下一關的人可以玩」）：
+// 測試版主選單的「🔗 複製試玩網址」選一關，產生正式版的網址 ?try=1～6；在正式版打開就直接玩那一關（還沒解鎖也可以），
+// 這一局像測試版一樣不存檔、不寫進度（noSaveRun = 'try'），回主選單時重新載入、回到正常的正式版
+const TRY_NAMES = ['', '第一世界：家', '第二世界：家的花園', '第三世界：末班列車', '第四世界：無盡賣場', '第五世界：世界夾層', '第六關：褪色遊園'];
+function startTry(w) {
+  w = clamp(Math.floor(w) || 1, 1, 6);
+  noSaveRun = 'try';
+  newGame('normal', w);
+  toast(`🧪 試玩「${TRY_NAMES[w]}」：這一局不會存檔，也不會改到你原本的存檔和進度`, 'good');
+}
+const tryUrl = w => new URL('./?try=' + w, location.href).href;
+if (TEST_MODE && $('btnTryUrl')) {
+  $('btnTryUrl').classList.remove('hidden');
+  $('btnTryUrl').onclick = () => { Sound.init(); $('title').classList.add('hidden'); $('tryUrl').classList.remove('hidden'); $('tryUrlOut').value = ''; $('tryUrlMsg').textContent = '選一關，網址會複製起來'; };
+  $('btnTryUrlBack').onclick = () => { $('tryUrl').classList.add('hidden'); $('title').classList.remove('hidden'); };
+  for (let w = 1; w <= 6; w++) {
+    const b = document.createElement('button');
+    b.textContent = TRY_NAMES[w]; b.dataset.w = w;
+    b.onclick = async () => {
+      const out = $('tryUrlOut'), url = tryUrl(w);
+      out.value = url;
+      let ok = false;
+      try { await navigator.clipboard.writeText(url); ok = true; } catch (e) { try { out.focus(); out.select(); ok = document.execCommand('copy'); } catch (e2) { /* 複製不了就請他自己選起來複製 */ } }
+      $('tryUrlMsg').textContent = ok ? `✅ 已經複製「${TRY_NAMES[w]}」的網址，貼給想先玩的人` : '複製不了，請長按上面的網址自己複製';
+    };
+    $('tryUrlBtns').appendChild(b);
+  }
+}
 // 測試用網址參數：?world=2&night=6（直接開某個世界的某一夜）、&kit=1（帶齊武器和燈泡）、?cut=1（直接播破關動畫）、?model=cradle（看模型）
 (function testStart() {
   const q = new URLSearchParams(location.search);
   if (q.has('model')) { openModelView(q.get('model')); return; }
+  if (q.has('try') && !TEST_MODE) { startTry(+q.get('try')); return; }
   if (!q.has('world') && !q.has('cut')) return;
   const cut = +q.get('cut') || 0;
   const w = cut ? cut : worldOf(+q.get('world'));

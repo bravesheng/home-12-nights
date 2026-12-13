@@ -1155,7 +1155,7 @@ function endVictory3() {
   CUT = null; $('cutscene').classList.add('hidden'); $('cutFade').style.opacity = '0'; cutCaption('');
   mode = 'over';
   Sound.play('win');
-  if (!TEST_MODE) try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }   // 測試版不碰正式版的存檔
+  if (!noSave()) try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }   // 測試版不碰正式版的存檔
   $('goTitle').textContent = '🚂 列車到站了';
   $('goText').innerHTML = `天亮了，列車慢慢停進終點站……月台上空無一人，只有你一個。<br>你在第三世界撐過了 ${LAST_NIGHT} 夜！<br>你搜索了 ${G.stats.searched} 次，驅散了 ${G.stats.dissolved} 個怪物。<br>最好的燈泡：${bulbName(G.stats.bestTier)}<br>🏬 車站對面有一間好大的家具賣場，招牌寫著「3008」……第四世界解鎖了！`;
   $('btnRetry').classList.add('hidden');
