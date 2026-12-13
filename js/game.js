@@ -336,7 +336,8 @@ function saveGame() {
     // 第三世界
     fire: G.fire.queue.map(q => ({ id: q.id, left: Math.round(q.left) })), temp: Math.round(G.p.temp), baymaxGot: G.baymaxGot || 0,
     chests3: G.chests3.map(c => ({ x: c.x, y: c.y, lv: c.lv, open: !!c.open, out: !!c.out })),
-    w4: isW4() ? save4() : undefined,   // 第四世界：自己蓋的牆、屋頂、搬過的家具、家、天氣
+    w4: isW4() ? save4() : undefined,
+    farm: isW2() ? saveFarm2() : undefined,   // 第二世界種水果：土地、種下的東西、成熟進度（farm2.js）   // 第四世界：自己蓋的牆、屋頂、搬過的家具、家、天氣
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 無法存檔時忽略 */ }
   recordSave(s, mode !== 'title' && window.Renderer && Renderer.snap ? Renderer.snap() : '');   // 存檔清單（第二大世界的「存檔」）
@@ -409,6 +410,7 @@ function loadGame() {
   G.p.temp = s.temp === undefined ? 100 : s.temp;
   G.baymaxGot = s.baymaxGot || 0;
   if (world === 3) loadDay3(s.chests3 || []);
+  if (world === 2) loadFarm2(s.farm);   // 舊存檔沒有就是空的
   if (world === 4 && !G.pickups.some(pk => pk.s)) stockShelves4(true);   // 架上還沒擺東西（舊存檔）
   if (world === 5 && !G.pickups.some(pk => pk.s)) stock5(true);
   return true;
@@ -3500,6 +3502,7 @@ function getTarget() {
   if (fd < 1.15 && lookAngle(FRONT_DOOR.x + 0.5, FRONT_DOOR.y + 0.5) < 1.0) cands.push({ d: fd, id: 'front', label: isW4() ? '出口的自動門' : isW3() ? '打開連結處的門' : '打開前門', hold: 0, action: openFrontDoor });
   if (isW3()) addTargets3(cands);   // 火爐、寶箱、可以關的機車室門
   if (isW4()) addTargets4(cands);   // 自己蓋的牆和門、板材堆、地上的板子、可以搬的家具
+  if (isW2()) addTargetsFarm2(cands);   // 第二世界種水果：花園商人、溫室的土地、水井接水（farm2.js）
   cands.sort((a, b) => a.d - b.d);
   return cands[0] || null;
 }
@@ -3590,6 +3593,7 @@ function useSelected() {
   const id = G.selId;
   if (!id || !G.inv[id]) return;
   const it = ITEMS[id], p = G.p;
+  if (it.kind === 'seed2' || it.kind === 'fruit2') { useFarm2(id); return; }   // 第二世界的種子、水果（farm2.js）
   switch (it.kind) {
     case 'food': {
       makeNoise(3);
@@ -3916,6 +3920,7 @@ function update(dt) {
   updateEnemies(dt);
   solidBodies();
   updateCandle(dt);
+  if (isW2()) updateFarm2(dt);   // 第二世界種水果：長大、每天補種子（farm2.js）
   G.stats.secs = (G.stats.secs || 0) + dt;   // 這一局玩了幾秒（存檔清單上寫的）
   for (const c of G.candles) c.life -= dt;
   G.candles = G.candles.filter(c => c.life > 0);
@@ -4361,7 +4366,7 @@ function renderHotbar() {
   }).join('') + flashSlot() + (isW4() && G.hand ? handSlot4() : '');   // 最後面：右手的手電筒那一格；第四世界手上拿的那一格（✋）
   const it = G.selId && ITEMS[G.selId];
   let hint = '';
-  if (it) hint = { bulb: isW4() ? '[Q] 放一盞檯燈裝上去' : '[E] 裝到看著的燈座／燈具', lamp: '[Q] 放在前方', food: '[Q] 使用', battery: '[Q] 換電池', candle: '[Q] 點蠟燭', weapon: '[Q] 攻擊', charm: '帶在身上就有效' }[it.kind] || '';
+  if (it) hint = { bulb: isW4() ? '[Q] 放一盞檯燈裝上去' : '[E] 裝到看著的燈座／燈具', lamp: '[Q] 放在前方', food: '[Q] 使用', battery: '[Q] 換電池', candle: '[Q] 點蠟燭', weapon: '[Q] 攻擊', charm: '帶在身上就有效', seed2: '看著溫室的土地按 E 種下', fruit2: '[Q] 吃' }[it.kind] || '';
   if (G.selId === 'slingshot') hint = `[Q] 發射（彈珠 ${G.inv.marble || 0} 顆）`;
   if (G.selId === 'watergun') hint = `[Q] 噴聖水（聖水 ${G.inv.holywater || 0} 瓶）`;
   $('itemInfo').innerHTML = it ? `<b>${itemName(G.selId)}</b>${rarityTag(G.selId)}　${itemDesc(G.selId)}<span class="hint">${hint}</span>` : '';

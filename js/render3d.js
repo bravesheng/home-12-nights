@@ -968,6 +968,7 @@ function buildGardenDeco(wallList) {
     for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) {
       const f = furnGrid[y][x];
       if (f) continue;
+      if (farmPlots2().some(p => x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h)) continue;   // 溫室的土地上不長草（farm2.js）
       const bed = FURN.some(o => o.solid === false && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h);
       if (r() < pg) grass.push([x + 0.15 + r() * 0.7, y + 0.15 + r() * 0.7, 0.6 + r() * 0.6, r() * Math.PI]);
       for (let k = 0, n = bed ? 3 : 1; k < n; k++) {
@@ -5995,7 +5996,8 @@ function buildItem3D(id) {
         const lv = FLASH_UP[id], c = FLASH_TIERS[lv].color;
         const b = cyl(g, 0.022, 0.022, 0.17, 0, 0.022, 0, lm(lv >= 4 ? c : '#3a3a3a'), 12); b.rotation.x = Math.PI / 2;
         const h = cyl(g, 0.034, 0.024, 0.05, 0, 0.022, 0.1, lm('#c8ccd0'), 12); h.rotation.x = Math.PI / 2;
-      } else pack(0.1, 0.12, 0.06, lm('#e8e4dc'), labelMat('it:' + id, '#5a6a7a', it.icon || '📦', it.name ? it.name.slice(0, 4) : ''));
+      } else if (it.kind === 'fruit2' || it.kind === 'seed2') farmItem3D2(g, it);   // 第二世界的水果、種子包
+      else pack(0.1, 0.12, 0.06, lm('#e8e4dc'), labelMat('it:' + id, '#5a6a7a', it.icon || '📦', it.name ? it.name.slice(0, 4) : ''));
   }
   g.traverse(o => { if (o.isMesh) o.castShadow = false; });
   return g;
@@ -18929,6 +18931,7 @@ function render(dt) {
   syncFlowers(t);
   syncAngels(t);
   syncExtras(t);
+  syncFarm2(t);   // 第二世界種水果：土地、長大的樣子、花園商人（最後面那一段）
   syncFriends(t, dt, dark);   // 跟朋友一起玩：朋友的人物（要在光照貼圖前面：手電筒照到的地方）
   syncFireballs(t);
   syncProjectiles(t);
@@ -19005,3 +19008,275 @@ function init() {
   resize();
 }
 loadPhotos().then(init);   // 照片貼圖載入好才開始（最多等 5 秒）
+
+// ====================================================================
+// 第二世界的種水果（設計師第十一次紙條 8～13；邏輯在 farm2.js）：
+// 溫室（本來的臥室）裡的 6 塊土地（木框、翻過的土、澆過水的濕土）、土裡長大的樣子（樹苗、矮叢、貼地的瓜藤三種長法）、
+// 寫實的花園商人（戴草帽、穿格子襯衫和帆布圍裙的老園丁，旁邊一台裝著種子的獨輪車）、拿在手上的水果和種子包（buildItem3D 會呼叫 farmItem3D2）
+// ====================================================================
+let farm2G = null, farm2Built = -1, gardener2 = null, barrow2 = null;
+const farm2Plants = new Map();
+const FRUIT2_HABIT = { strawberry: 'bush', blueberry: 'bush', grape: 'bush', pineapple: 'ground', watermelon: 'ground', melon: 'ground' };   // 其他是小樹苗
+// 一顆水果（底部在 y=0，大小照真的）：over 是還沒熟的綠色
+function fruit3D2(g, k, over) {
+  const f = FRUIT2[k], M = c => over || lm(c), skin = M(f.c), stemM = lm('#5a3a1a'), leafM = lm('#3f7a2a');
+  const leaf = (x, y, z, ry = 0) => { const m = sph(g, 0.02, x, y, z, leafM, 1, 0.18, 0.5, 8); m.rotation.set(0.3, ry, 0.5); };
+  switch (k) {
+    case 'apple': sph(g, 0.04, 0, 0.037, 0, skin, 1, 0.9, 1); cyl(g, 0.003, 0.003, 0.022, 0, 0.065, 0, stemM, 5); leaf(0.012, 0.08, 0); break;
+    case 'orange': sph(g, 0.038, 0, 0.038, 0, skin); sph(g, 0.006, 0, 0.075, 0, lm('#5a7a2a')); break;
+    case 'banana': for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(geo('bana2', () => new THREE.TorusGeometry(0.08, 0.016, 8, 16, 1.7)), skin); m.position.set((i - 1) * 0.025, 0.1, 0); m.rotation.set(0, (i - 1) * 0.25, Math.PI * 1.08); m.castShadow = true; g.add(m); } break;
+    case 'strawberry': { const m = new THREE.Mesh(geo('straw2', () => new THREE.ConeGeometry(0.018, 0.034, 10)), skin); m.position.y = 0.017; m.rotation.x = Math.PI; g.add(m); sph(g, 0.018, 0, 0.03, 0, skin, 1, 0.5, 1); sph(g, 0.014, 0, 0.038, 0, leafM, 1, 0.25, 1, 8); break; }
+    case 'cherry': for (const s of [-1, 1]) { sph(g, 0.013, s * 0.016, 0.013, 0, skin); const c = cyl(g, 0.0015, 0.0015, 0.05, s * 0.008, 0.022, 0, stemM, 4); c.rotation.z = -s * 0.3; } break;
+    case 'blueberry': for (let i = 0; i < 5; i++) sph(g, 0.009, Math.cos(i * 1.3) * 0.012, 0.009 + (i % 2) * 0.012, Math.sin(i * 1.3) * 0.012, skin, 1, 1, 1, 8); break;
+    case 'pineapple': sph(g, 0.06, 0, 0.09, 0, skin, 1, 1.45, 1); for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(geo('pinel2', () => new THREE.ConeGeometry(0.012, 0.11, 4)), M(f.c2)); const a = i * 0.7; m.position.set(Math.cos(a) * 0.012, 0.21, Math.sin(a) * 0.012); m.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); g.add(m); } break;
+    case 'mango': { const m = sph(g, 0.045, 0, 0.042, 0, skin, 1.35, 0.95, 0.85); m.rotation.z = 0.4; sph(g, 0.03, 0.02, 0.058, 0, M(f.c2), 1, 0.7, 0.9); break; }
+    case 'watermelon': sph(g, 0.13, 0, 0.11, 0, skin, 1.15, 0.85, 1.15); for (let i = 0; i < 6; i++) { const m = sph(g, 0.13, 0, 0.11, 0, M('#163a1a'), 0.12, 0.86, 1.162, 16); m.rotation.y = i * Math.PI / 6; } break;
+    case 'melon': sph(g, 0.08, 0, 0.078, 0, skin); sph(g, 0.081, 0, 0.078, 0, over || lm('#efe8c8', { wireframe: true }), 1, 1, 1, 10); break;
+    case 'peach': sph(g, 0.038, 0, 0.038, 0, skin); sph(g, 0.03, 0.012, 0.045, 0.014, M(f.c2), 1, 1, 1); leaf(0.01, 0.075, 0); break;
+    case 'grape': for (let i = 0; i < 14; i++) { const r = Math.floor(i / 4); sph(g, 0.012, ((i % 4) - 1.5) * 0.02 * (1 - r * 0.22), 0.11 - r * 0.024, (i % 2) * 0.01, skin, 1, 1, 1, 8); } cyl(g, 0.002, 0.002, 0.04, 0, 0.12, 0, stemM, 4); break;
+    case 'eclipse': sph(g, 0.045, 0, 0.044, 0, skin); for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(geo('pomc2', () => new THREE.ConeGeometry(0.006, 0.018, 4)), M(f.c2)); const a = i * 1.26; m.position.set(Math.cos(a) * 0.01, 0.094, Math.sin(a) * 0.01); g.add(m); } if (!over) { const s = ownSprite(glowTex, 0xf2c14e); s.position.y = 0.045; s.scale.setScalar(0.22); g.add(s); } break;
+    case 'crystal': { const m = new THREE.Mesh(geo('pear2', () => new THREE.OctahedronGeometry(0.04, 1)), over || lm('#bfe6ff', { transparent: true, opacity: 0.78 })); m.scale.set(0.9, 1.35, 0.9); m.position.y = 0.054; m.castShadow = true; g.add(m); if (!over) { const s = ownSprite(glowTex, 0x9ad8ff); s.position.y = 0.05; s.scale.setScalar(0.2); g.add(s); } break; }
+    case 'hourglass': sph(g, 0.032, 0, 0.03, 0, skin, 1, 0.9, 1); sph(g, 0.032, 0, 0.088, 0, skin, 1, 0.9, 1); cyl(g, 0.008, 0.008, 0.03, 0, 0.044, 0, M('#fff1c0')); cyl(g, 0.036, 0.036, 0.006, 0, 0.115, 0, M(f.c2)); if (!over) { const s = ownSprite(glowTex, 0xb08aff); s.position.y = 0.06; s.scale.setScalar(0.22); g.add(s); } break;
+  }
+  return g;
+}
+// 拿在手上的水果和種子包
+function farmItem3D2(g, it) {
+  const f = FRUIT2[it.fruit];
+  if (it.kind === 'fruit2') { fruit3D2(g, f.k); return; }
+  box(g, -0.045, 0.045, 0, 0.12, -0.008, 0.008, lm('#e8dcc0'));
+  box(g, -0.045, 0.045, 0.004, 0.018, 0.008, 0.01, lm(FARM2_TIERS[f.t].col), false);
+  const s = new THREE.Group(); fruit3D2(s, f.k); const k = 0.035 / Math.max(0.04, { watermelon: 0.16, melon: 0.08, pineapple: 0.09, grape: 0.07, banana: 0.09 }[f.k] || 0.045);
+  s.scale.setScalar(k * 1.2); s.position.set(0, 0.045, 0.012); g.add(s);
+}
+// 一株植物：樹苗、矮叢、瓜藤，上面掛著水果（ripe／green 兩組，成熟了才換顏色）
+function buildPlant2(k) {
+  const g = new THREE.Group(), body = new THREE.Group(), habit = FRUIT2_HABIT[k] || 'tree', f = FRUIT2[k];
+  g.add(body);
+  const leafM = lm(f.t === 5 ? '#4a6a3a' : '#3d7a2c'), leafM2 = lm('#5a9a3a'), stemM = lm(habit === 'tree' ? '#6a4a2a' : '#4a7a2a');
+  const leaf = (x, y, z, s, a, m = leafM) => { const l = sph(body, 0.05 * s, x, y, z, m, 1, 0.14, 0.45, 8); l.rotation.set(0.2, a, 0.35); };
+  const ripe = new THREE.Group(), green = new THREE.Group(), greenM = lm('#7aa04a');
+  const spots = [];
+  if (habit === 'tree') {
+    cyl(body, 0.012, 0.02, 0.5, 0, 0, 0, stemM, 6);
+    for (let i = 0; i < 12; i++) { const a = i * 2.4, h = 0.28 + (i % 4) * 0.07; leaf(Math.cos(a) * 0.08, h, Math.sin(a) * 0.08, 1.1, a, i % 3 ? leafM : leafM2); }
+    spots.push([0.07, 0.3, 0.05], [-0.06, 0.36, -0.04], [0.02, 0.42, -0.07]);
+  } else if (habit === 'bush') {
+    for (let i = 0; i < 14; i++) { const a = i * 2.4, r = 0.03 + (i % 3) * 0.04; leaf(Math.cos(a) * r, 0.05 + (i % 4) * 0.05, Math.sin(a) * r, 0.9, a, i % 3 ? leafM : leafM2); }
+    if (k === 'grape') { cyl(body, 0.006, 0.006, 0.4, -0.12, 0, 0, lm('#6a4a2a'), 5); cyl(body, 0.006, 0.006, 0.4, 0.12, 0, 0, lm('#6a4a2a'), 5); }
+    spots.push(...(k === 'grape' ? [[0, 0.1, 0.08]] : [[0.06, 0.06, 0.06], [-0.05, 0.1, 0.04], [0.02, 0.05, -0.07]]));
+  } else {
+    for (let i = 0; i < 10; i++) { const a = i * 2.4, r = 0.05 + (i % 3) * 0.06; leaf(Math.cos(a) * r, 0.03 + (k === 'pineapple' ? (i % 4) * 0.03 : 0), Math.sin(a) * r, 1.3, a, i % 3 ? leafM : leafM2); }
+    if (k !== 'pineapple') for (let i = 0; i < 4; i++) { const c = cyl(body, 0.004, 0.004, 0.25, 0, 0.01, 0, stemM, 4); c.rotation.set(Math.PI / 2, i * 1.6, 0); }
+    spots.push(k === 'pineapple' ? [0, 0.04, 0] : [0.08, 0, 0.04]);
+  }
+  for (const [x, y, z] of spots) {
+    for (const [grp, over] of [[ripe, null], [green, greenM]]) { const h = new THREE.Group(); fruit3D2(h, k, over); h.position.set(x, habit === 'tree' ? y - 0.05 : y, z); h.scale.setScalar(habit === 'ground' ? 1 : 1.5); grp.add(h); }
+  }
+  g.add(ripe, green);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { g, body, ripe, green, k };
+}
+function plotSign2(i) {
+  const tex = canvasTex(128, 64, (c, w, h) => {
+    c.fillStyle = '#b89464'; c.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 4) { c.fillStyle = `rgba(80,50,20,${0.08 + Math.random() * 0.1})`; c.fillRect(0, y, w, 2); }
+    c.fillStyle = '#2a1a0a'; c.font = 'bold 22px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(`${i + 1} 號地`, w / 2, 20); c.fillText(`${PLOT2_PRICE[i]} 元`, w / 2, 46);
+  });
+  return ownLM('#ffffff', { map: tex });
+}
+function buildFarm2() {
+  if (farm2G) disposeGroup(farm2G);
+  farm2Plants.clear();
+  farm2G = new THREE.Group(); scene.add(farm2G);
+  const F = farm2(), wood = lm('#7a5434'), soil = lm('#4a3424'), wet = lm('#2a1c12'), rope = lm('#c8b48a');
+  for (const pl of farmPlots2()) {
+    const g = new THREE.Group(), own = pl.i < F.n;
+    g.position.set(pl.x, 0, pl.y); farm2G.add(g);
+    // 木框（四片木板）
+    box(g, 0, 2, 0, 0.18, 0, 0.06, wood); box(g, 0, 2, 0, 0.18, 1.94, 2, wood);
+    box(g, 0, 0.06, 0, 0.18, 0.06, 1.94, wood); box(g, 1.94, 2, 0, 0.18, 0.06, 1.94, wood);
+    if (own) {
+      box(g, 0.06, 1.94, 0, 0.14, 0.06, 1.94, soil);
+      for (let r = 0; r < 2; r++) box(g, 0.1, 1.9, 0.14, 0.16, 0.4 + r * 0.9, 0.7 + r * 0.9, soil);   // 兩條隆起的畦
+      g.userData.wet = [];
+      for (let j = 0; j < PLOT2_SLOTS; j++) {
+        const sp = slotPos2(pl, j), m = new THREE.Mesh(geo('wet2', () => new THREE.CircleGeometry(0.2, 14)), wet);
+        m.rotation.x = -Math.PI / 2; m.position.set(sp.x - pl.x, 0.163, sp.y - pl.y); m.receiveShadow = true; g.add(m); g.userData.wet.push(m);
+      }
+    } else {
+      // 還沒買的：插著木樁、拉著繩子，前面一塊寫著幾號地、幾元的木牌
+      for (const [x, z] of [[0.05, 0.05], [1.95, 0.05], [0.05, 1.95], [1.95, 1.95]]) cyl(g, 0.025, 0.025, 0.5, x, 0, z, wood, 6);
+      box(g, 0.05, 1.95, 0.42, 0.43, 0.04, 0.06, rope, false); box(g, 0.05, 1.95, 0.42, 0.43, 1.94, 1.96, rope, false);
+      box(g, 0.04, 0.06, 0.42, 0.43, 0.05, 1.95, rope, false); box(g, 1.94, 1.96, 0.42, 0.43, 0.05, 1.95, rope, false);
+      cyl(g, 0.02, 0.02, 0.6, 1, 0, 2.08, wood, 6);
+      const sign = new THREE.Mesh(geo('sign2', () => new THREE.PlaneGeometry(0.5, 0.25)), plotSign2(pl.i));
+      sign.position.set(1, 0.5, 2.1); sign.userData.ownGeo = false; g.add(sign);
+    }
+    g.userData.plot = pl;
+  }
+  farm2Built = F.n;
+}
+function syncFarm2(t) {
+  const on = isW2() && !!G && mode !== 'title';
+  if (!on) { if (farm2G) farm2G.visible = false; if (gardener2) gardener2.visible = barrow2.visible = false; return; }
+  const F = farm2();
+  if (!farm2G || farm2Built !== F.n || !farm2G.parent) buildFarm2();
+  farm2G.visible = true;
+  const seen = new Set();
+  for (const g of farm2G.children) {
+    const pl = g.userData.plot;
+    if (!pl || pl.i >= F.n) continue;
+    F.plots[pl.i].forEach((c, j) => {
+      const wetM = g.userData.wet[j];
+      wetM.visible = !!(c && c.w);
+      if (!c) return;
+      const key = pl.i + ',' + j;
+      seen.add(key);
+      let P = farm2Plants.get(key);
+      if (P && P.k !== c.s) { disposeGroup(P.g); P = null; }
+      if (!P) { P = buildPlant2(c.s); const sp = slotPos2(pl, j); P.g.position.set(sp.x, 0.16, sp.y); P.g.scale.setScalar(1.35); P.g.rotation.y = (pl.i * 7 + j * 3) % 6; farm2G.add(P.g); farm2Plants.set(key, P); }
+      // 長大的樣子：沒澆水是一小撮土和種子（不長），澆了水從小苗慢慢長大，快熟的時候掛上綠色的果子，熟了換成真的顏色
+      const k = clamp(c.g / growSecs2(c.s), 0, 1), ripe = k >= 1;
+      const s = c.w ? 0.12 + 0.88 * Math.min(1, k * 1.25) : 0.06;
+      P.body.scale.setScalar(s);
+      P.green.visible = !ripe && k > 0.55;
+      P.green.scale.setScalar(Math.max(0.01, (k - 0.55) / 0.45) * s);
+      P.ripe.visible = ripe;
+      P.ripe.scale.setScalar(1 + (ripe && FRUIT2[c.s].t >= 4 ? Math.sin(t * 3) * 0.04 : 0));
+    });
+  }
+  for (const [key, P] of farm2Plants) if (!seen.has(key)) { disposeGroup(P.g); farm2Plants.delete(key); }
+  // 花園商人（白天才在），面向你；旁邊的獨輪車不動
+  if (!gardener2) { gardener2 = buildGardener2(); barrow2 = buildBarrow2(); scene.add(gardener2, barrow2); }
+  const here = merchantHere();
+  gardener2.visible = barrow2.visible = here;
+  if (here) {
+    gardener2.position.set(GARDEN2_POS.x, 0, GARDEN2_POS.y);
+    const want = Math.atan2(G.p.x - GARDEN2_POS.x, G.p.y - GARDEN2_POS.y), cur = gardener2.rotation.y;
+    gardener2.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * 0.08;
+    gardener2.userData.chest.scale.set(1, 1 + Math.sin(t * 1.6) * 0.012, 1 + Math.sin(t * 1.6) * 0.02);   // 呼吸
+    gardener2.userData.head.rotation.x = Math.sin(t * 0.7) * 0.04 - 0.05;
+    barrow2.position.set(GARDEN2_POS.x - 1.25, 0, GARDEN2_POS.y + 1.05); barrow2.rotation.y = Math.PI / 2;
+  }
+}
+// 臉的貼圖：曬黑、有皺紋的皮膚（球的 u=0.25 是正面），後腦勺是灰白的短髮
+function gardenerFace2() {
+  return canvasTex(256, 128, (c, w, h) => {
+    c.fillStyle = '#b98262'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(${Math.random() < 0.5 ? '90,45,30' : '230,180,150'},${Math.random() * 0.08})`; c.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    const fx = w * 0.25;
+    const g = c.createRadialGradient(fx, 70, 4, fx, 70, 44); g.addColorStop(0, 'rgba(200,110,90,.25)'); g.addColorStop(1, 'rgba(200,110,90,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h);   // 曬紅的臉頰
+    c.strokeStyle = 'rgba(70,35,22,.45)'; c.lineWidth = 1.2;
+    for (let i = 0; i < 3; i++) { c.beginPath(); c.moveTo(fx - 22, 34 + i * 6); c.quadraticCurveTo(fx, 31 + i * 6, fx + 22, 34 + i * 6); c.stroke(); }   // 抬頭紋
+    for (const s of [-1, 1]) {
+      c.fillStyle = 'rgba(60,30,20,.25)'; c.beginPath(); c.ellipse(fx + s * 13, 55, 9, 5, 0, 0, 7); c.fill();   // 眼窩
+      for (let i = 0; i < 3; i++) { c.beginPath(); c.moveTo(fx + s * 23, 52 + i * 3); c.lineTo(fx + s * 30, 49 + i * 5); c.stroke(); }   // 魚尾紋
+      c.beginPath(); c.moveTo(fx + s * 7, 64); c.quadraticCurveTo(fx + s * 14, 76, fx + s * 12, 86); c.stroke();   // 法令紋
+    }
+    c.fillStyle = '#8e8a84';
+    c.fillRect(w * 0.45, 0, w * 0.6, 74); c.fillRect(0, 0, w * 0.04, 74);
+    for (let i = 0; i < 400; i++) { c.fillStyle = Math.random() < 0.5 ? '#6a6660' : '#b4b0aa'; c.fillRect(w * 0.45 + Math.random() * w * 0.55, Math.random() * 74, 1, 3); }
+  });
+}
+// 寫實的花園商人：六十幾歲的老園丁，草帽、灰白鬍子、捲起袖子的格子襯衫、上了蠟的帆布圍裙（口袋插著種子包）、工作褲和泥巴靴、園藝手套，
+// 一手提著裝水果的籐籃、一手拿著小鏟子
+function buildGardener2() {
+  const g = new THREE.Group();
+  const skinC = '#b98262', skin = lm(skinC), boot = lm('#3a2818'), pants = lm('#4a4a36'), glove = lm('#a8946a'), apron = lm('#6a5a3c'), strap = lm('#4a3a24');
+  const plaid = ownLM('#ffffff', { map: canvasTex(64, 64, (c, w, h) => {
+    c.fillStyle = '#7a3428'; c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(20,30,20,.55)'; for (let x = 0; x < w; x += 16) c.fillRect(x, 0, 6, h); for (let y = 0; y < h; y += 16) c.fillRect(0, y, w, 6);
+    c.fillStyle = 'rgba(230,200,150,.35)'; for (let x = 10; x < w; x += 16) c.fillRect(x, 0, 1, h); for (let y = 10; y < h; y += 16) c.fillRect(0, y, w, 1);
+  }) });
+  plaid.map.repeat.set(3, 2);
+  const straw = ownLM('#ffffff', { map: canvasTex(64, 64, (c, w, h) => {
+    c.fillStyle = '#c9a866'; c.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 6) { c.fillStyle = (x / 6 + y / 3) % 2 ? '#a88446' : '#dcc084'; c.fillRect(x, y, 5, 2); }
+  }) });
+  straw.map.repeat.set(4, 1);
+  // 腳、腿、皮帶
+  for (const s of [-1, 1]) {
+    sph(g, 0.11, s * 0.1, 0.055, 0.04, boot, 0.55, 0.5, 1.05);
+    cyl(g, 0.06, 0.058, 0.12, s * 0.1, 0.05, 0, boot, 10);
+    cyl(g, 0.072, 0.064, 0.66, s * 0.1, 0.17, 0, pants, 10);
+    sph(g, 0.03, s * 0.1, 0.5, 0.06, lm('#3a3a2a'), 1.6, 1.4, 0.4);   // 膝蓋的補丁
+  }
+  const chest = new THREE.Group(); chest.position.y = 0.84; g.add(chest);
+  cyl(chest, 0.17, 0.165, 0.06, 0, -0.03, 0, pants, 14);
+  cyl(chest, 0.17, 0.17, 0.045, 0, 0.0, 0, lm('#2a1e14'), 14);
+  box(chest, -0.025, 0.025, 0.005, 0.04, 0.165, 0.176, lm('#a89060'), false);
+  const torso = cyl(chest, 0.19, 0.17, 0.56, 0, 0.0, 0, plaid, 16); torso.scale.z = 0.78;
+  sph(chest, 0.19, 0, 0.56, 0, plaid, 1, 0.35, 0.78);   // 肩膀的弧度
+  // 圍裙：前面一大片、兩條肩帶、口袋插著種子包
+  box(chest, -0.17, 0.17, -0.32, 0.46, 0.138, 0.152, apron);
+  for (const s of [-1, 1]) box(chest, s * 0.1 - 0.02, s * 0.1 + 0.02, 0.44, 0.62, 0.12 + 0.02, 0.15, strap, false);
+  box(chest, -0.12, 0.12, -0.05, 0.12, 0.152, 0.162, lm('#5a4a30'), false);
+  ['#3cc85a', '#3a8cff', '#ff6f61', '#e8dcc0'].forEach((col, i) => { const p = box(chest, -0.1 + i * 0.055, -0.06 + i * 0.055, 0.08, 0.17, 0.153, 0.158, lm(col), false); p.rotation.z = (i - 1.5) * 0.12; });
+  // 脖子、頭（貼圖畫皺紋）、耳朵、鼻子、眼睛、眉毛、灰白的鬍子
+  cyl(chest, 0.055, 0.06, 0.1, 0, 0.6, 0, skin, 10);
+  const head = new THREE.Group(); head.position.y = 0.76; chest.add(head);
+  const hm = new THREE.Mesh(geo('gdHead2', () => new THREE.SphereGeometry(0.105, 24, 18)), ownLM('#ffffff', { map: gardenerFace2() }));
+  hm.scale.set(0.9, 1.08, 0.98); hm.castShadow = true; head.add(hm);
+  for (const s of [-1, 1]) {
+    sph(head, 0.026, s * 0.094, -0.005, -0.005, skin, 0.4, 1, 0.75);
+    sph(head, 0.012, s * 0.035, 0.022, 0.083, lm('#e8e0d4'), 1, 0.7, 0.6, 10);
+    sph(head, 0.0065, s * 0.035, 0.021, 0.092, lm('#3a2a1a'), 1, 1, 0.5, 8);
+    sph(head, 0.014, s * 0.035, 0.03, 0.085, skin, 1.1, 0.45, 0.75, 10);   // 下垂的眼皮
+    const b = box(head, s * 0.035 - 0.018, s * 0.035 + 0.018, 0.043, 0.052, 0.085, 0.097, lm('#9a968e'), false); b.rotation.z = s * -0.15;
+  }
+  sph(head, 0.02, 0, -0.002, 0.098, lm('#a87050'), 0.85, 1.2, 1.1);
+  sph(head, 0.075, 0, -0.06, 0.035, lm('#9a968e'), 1.05, 0.62, 0.95, 14);   // 下巴的鬍子
+  sph(head, 0.03, 0, -0.03, 0.09, lm('#a8a49c'), 1.5, 0.45, 0.6, 10);       // 八字鬍
+  box(head, -0.02, 0.02, -0.048, -0.042, 0.1, 0.104, lm('#5a2a22'), false);
+  // 草帽：寬帽沿、帽頂、深色帽帶
+  cyl(head, 0.25, 0.26, 0.012, 0, 0.075, 0, straw, 28);
+  cyl(head, 0.1, 0.115, 0.1, 0, 0.085, 0, straw, 20);
+  cyl(head, 0.117, 0.117, 0.025, 0, 0.088, 0, lm('#3a2a1a'), 20);
+  // 手臂：捲起袖子的前臂、手套；右手拿小鏟子，左手提籐籃
+  for (const s of [-1, 1]) {
+    const sh = new THREE.Group(); sh.position.set(s * 0.215, 0.52, 0); sh.rotation.set(-0.18, 0, s * 0.08); chest.add(sh);
+    cyl(sh, 0.062, 0.055, 0.3, 0, -0.3, 0, plaid, 10);
+    sph(sh, 0.06, 0, 0, 0, plaid, 1, 0.8, 1);
+    const el = new THREE.Group(); el.position.y = -0.3; el.rotation.x = s < 0 ? -0.15 : -0.9; sh.add(el);
+    cyl(el, 0.06, 0.06, 0.05, 0, -0.04, 0, plaid, 10);   // 捲起來的袖子
+    cyl(el, 0.047, 0.04, 0.24, 0, -0.27, 0, skin, 10);
+    sph(el, 0.046, 0, -0.3, 0, glove, 0.85, 1.15, 0.65);
+    if (s > 0) {
+      const tr = new THREE.Group(); tr.position.set(0, -0.32, 0.02); tr.rotation.x = 1.3; el.add(tr);
+      cyl(tr, 0.012, 0.014, 0.1, 0, -0.02, 0, lm('#7a4a24'), 8);
+      box(tr, -0.03, 0.03, 0.08, 0.2, -0.004, 0.004, lm('#8a9096'));
+    } else {
+      const bk = new THREE.Group(); bk.position.set(0, -0.48, 0); el.add(bk);
+      cyl(bk, 0.13, 0.1, 0.12, 0, 0, 0, lm('#8a6a3a'), 14, true);
+      cyl(bk, 0.1, 0.1, 0.01, 0, 0.005, 0, lm('#6a4a24'), 14);
+      const hdl = new THREE.Mesh(geo('bkh2', () => new THREE.TorusGeometry(0.11, 0.008, 6, 16, Math.PI)), lm('#7a5a2a')); hdl.position.y = 0.12; bk.add(hdl);
+      [['apple', -0.05, 0.02], ['orange', 0.04, -0.03], ['peach', 0.0, 0.05], ['apple', 0.05, 0.05]].forEach(([k, x, z]) => { const fg = new THREE.Group(); fruit3D2(fg, k); fg.position.set(x, 0.06, z); bk.add(fg); });
+    }
+  }
+  g.userData.chest = chest; g.userData.head = head;
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+// 獨輪車：鐵斗裡裝著土和一盒盒種子包
+function buildBarrow2() {
+  const g = new THREE.Group(), steel = lm('#4a5a52'), wood = lm('#7a5434');
+  const tray = new THREE.Group(); tray.position.set(0, 0.42, 0); tray.rotation.x = -0.06; g.add(tray);
+  box(tray, -0.3, 0.3, -0.12, -0.1, -0.4, 0.4, steel);
+  box(tray, -0.32, -0.3, -0.12, 0.12, -0.4, 0.4, steel); box(tray, 0.3, 0.32, -0.12, 0.12, -0.4, 0.4, steel);
+  box(tray, -0.3, 0.3, -0.12, 0.12, -0.42, -0.4, steel); box(tray, -0.3, 0.3, -0.12, 0.16, 0.4, 0.42, steel);
+  box(tray, -0.29, 0.29, -0.1, 0.06, -0.39, 0.39, lm('#4a3424'));
+  ['#3cc85a', '#3a8cff', '#ff6f61', '#c86ad8', '#8a4dff'].forEach((col, i) => {
+    box(tray, -0.22 + i * 0.1, -0.14 + i * 0.1, 0.06, 0.12, -0.2, 0.0, lm('#8a6a44'));
+    for (let j = 0; j < 3; j++) box(tray, -0.21 + i * 0.1, -0.15 + i * 0.1, 0.1, 0.2, -0.17 + j * 0.05, -0.16 + j * 0.05, lm(j ? '#e8dcc0' : col), false);
+  });
+  const wh = new THREE.Mesh(geo('bwh2', () => new THREE.TorusGeometry(0.17, 0.04, 8, 20)), lm('#1e1e1e'));
+  wh.rotation.y = Math.PI / 2; wh.position.set(0, 0.2, 0.55); wh.castShadow = true; g.add(wh);
+  for (const s of [-1, 1]) {
+    const h = box(g, s * 0.22 - 0.02, s * 0.22 + 0.02, 0.3, 0.34, -0.9, 0.55, wood); h.rotation.x = -0.12;
+    cyl(g, 0.015, 0.015, 0.3, s * 0.2, 0, -0.25, steel, 6);
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}

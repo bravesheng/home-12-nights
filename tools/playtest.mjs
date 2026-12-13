@@ -2030,6 +2030,124 @@ await scenario('n11', '設計師第十一次紙條：第一世界的浴缸走得
   check(w2.floor === 'stone' && w2.tub === 'fountain' && w2.wc === 'birdbath', `第二世界不受影響（地板 ${w2.floor}、${w2.tub}、${w2.wc}）`);
 });
 
+await scenario('farm2', '設計師第十一次紙條（第 4 批）：第二世界種水果：花園商人的商店（15 種種子、5 個等級、有貨機率）、買土地、種、去水井接水、澆水、成熟、收成動畫（光圈、skip）、吃（夢幻級的特殊效果）、賣給花園商人、存檔', {}, async ({ page, shot, check }) => {
+  await page.goto(BASE + '?world=2', { waitUntil: 'load' });
+  await page.waitForFunction(() => mode === 'play');
+  await sleep(1200);
+  const look = (x, y) => `Object.assign(G.p, { face: Math.atan2(${y} - G.p.y, ${x} - G.p.x), pitch: -0.2, z: 0, pose: null });`;
+  // 花園商人：15 種種子、5 個等級各 3 種；沒貨的「買」是灰的
+  const shop = await page.evaluate(new Function(`
+    G.coins = 1000;
+    const F = farm2(); restockFarm2();
+    for (const k in F.stock) F.stock[k] = 0;
+    Object.assign(F.stock, { apple: 3, banana: 2, crystal: 1, eclipse: 1, hourglass: 1 });
+    Object.assign(G.p, { x: GARDEN2_POS.x - 1.2, y: GARDEN2_POS.y + 0.3 }); ${look('GARDEN2_POS.x', 'GARDEN2_POS.y')}
+    const t = getTarget(); t.action();
+    const rows = document.querySelectorAll('#mBody .f2row').length, off = [...document.querySelectorAll('#mBody .f2row.none button')].every(b => b.disabled);
+    const tiers = [1, 2, 3, 4, 5].map(n => FRUITS2.filter(f => f.t === n).length);
+    return { label: t.label, rows, off, tiers, seeds: FRUITS2.length, ripeAt: FARM2_TIERS.slice(1).map(T => T.grow) };`));
+  check(shop.label.startsWith('花園商人'), `看著花園商人按 E 要打開商店（互動「${shop.label}」）`);
+  check(shop.seeds === 15 && shop.tiers.every(n => n === 3) && shop.rows >= 16 && shop.off, `商店要有 15 種種子、5 個等級各 3 種，加上土地；沒貨的「買」是灰的（${shop.rows} 格、等級 ${shop.tiers}、灰的 ${shop.off}）`);
+  check(shop.ripeAt.join() === '5,20,60,180,300', `成熟時間是 5 秒、20 秒、1 分鐘、3 分鐘、5 分鐘（${shop.ripeAt}）`);
+  await sleep(500);
+  await shot('1-shop');
+  // 買種子、買土地（第一塊 5 元）
+  const bought = await page.evaluate(() => {
+    const c0 = G.coins;
+    for (const a of ['buy:apple', 'buy:apple', 'buy:crystal', 'buy:eclipse', 'buy:hourglass', 'buy:banana', 'land']) { modalAct(a); refreshModal(); }
+    const soldOut = document.querySelector('#mBody button[data-act="buy:eclipse"]').disabled;
+    closeModal();
+    return { spent: c0 - G.coins, n: farm2().n, apple: G.inv.s2_apple, crystal: G.inv.s2_crystal, soldOut };
+  });
+  check(bought.n === 1 && bought.apple === 2 && bought.crystal === 1 && bought.soldOut, `要買得到種子和第一塊土地，買完的「買」變灰（土地 ${bought.n} 塊、蘋果種子 ${bought.apple}、賣完 ${bought.soldOut}）`);
+  check(bought.spent === 2 * 2 + 60 * 3 + 2 + 5, `種子和土地的錢要扣對（花了 ${bought.spent}）`);
+  // 種：看著第一塊土地，選著種子按 E 種下；永凍水晶梨不用澆水
+  const plant = await page.evaluate(new Function(`
+    const pl = farmPlots2()[0];
+    Object.assign(G.p, { x: pl.x + 1, y: pl.y + 2.6 }); ${look('pl.x + 1', 'pl.y + 1')}
+    G.selId = 's2_apple'; G.handEmpty = false;
+    const t = getTarget(); t.action();
+    for (const k of ['apple', 'crystal', 'eclipse', 'hourglass', 'banana']) plantSeed2(0, k);
+    const cells = farm2().plots[0], t2 = getTarget();
+    return { label: t.label, full: cells.filter(Boolean).length, crystal: cells.find(c => c && c.s === 'crystal').w, dry: t2 && t2.label, left: G.inv.s2_apple || 0 };`));
+  check(plant.label === '種下蘋果種子' && plant.full === 6 && plant.left === 0, `看著土地按 E 要種下選著的種子，一塊種 6 個（「${plant.label}」、種了 ${plant.full} 個）`);
+  check(plant.crystal === 1 && /還沒澆水/.test(plant.dry), `永凍水晶梨種下去就算澆過水；其他的要澆水（「${plant.dry}」）`);
+  // 去水井接水、回來澆水
+  const water = await page.evaluate(new Function(`
+    const w = FURN.find(f => f.type === 'well');
+    Object.assign(G.p, { x: w.x + w.w / 2, y: w.y + w.h + 0.6 }); ${look('w.x + w.w / 2', 'w.y + 0.5')}
+    const t = getTarget(); t.action();
+    const got = farm2().water;
+    const pl = farmPlots2()[0];
+    Object.assign(G.p, { x: pl.x + 1, y: pl.y + 2.6 }); ${look('pl.x + 1', 'pl.y + 1')}
+    const t2 = getTarget(); t2.action();
+    return { well: t.label, got, wl: t2.label, dry: farm2().plots[0].filter(c => c && !c.w).length, left: farm2().water };`));
+  check(water.well === '用水桶接水' && water.got === 12, `看著水井按住 E 要接滿一桶水（「${water.well}」、${water.got}）`);
+  check(/^澆水/.test(water.wl) && water.dry === 0 && water.left === water.got - 5, `看著土地按住 E 要澆水（「${water.wl}」、還沒澆 ${water.dry} 個、水桶剩 ${water.left}）`);
+  // 長大：常見 5 秒、夢幻 5 分鐘
+  const grow = await page.evaluate(() => {
+    for (let i = 0; i < 6; i++) updateFarm2(1);
+    const early = farm2().plots[0].map(c => ripe2(c));
+    for (let i = 0; i < 300; i++) updateFarm2(1);
+    return { early, all: farm2().plots[0].every(c => ripe2(c)) };
+  });
+  check(grow.early[0] && grow.early[1] && !grow.early[3] && grow.all, `常見的 5 秒成熟、夢幻的 5 分鐘才熟（6 秒後 ${grow.early}）`);
+  await page.evaluate(() => {
+    // 多買幾塊、各種水果都種一些，截一張長大的樣子
+    G.coins += 500; buyPlot2(); buyPlot2();
+    FRUITS2.forEach((f, i) => { if (i < 12) farm2().plots[1 + Math.floor(i / 6)][i % 6] = { s: f.k, w: 1, g: i % 4 ? 999 : growSecs2(f.k) * 0.4 }; });
+    const pl = farmPlots2()[1];
+    Object.assign(G.p, { x: pl.x + 0.2, y: pl.y + 3.4, face: -Math.PI / 2 - 0.45, pitch: -0.5 });
+    document.getElementById('toasts').innerHTML = '';
+  });
+  await sleep(900);
+  await shot('2-grown');
+  // 收成：收成動畫（水果名字、等級顏色的光圈、skip）
+  const harv = await page.evaluate(new Function(`
+    const pl = farmPlots2()[0];
+    Object.assign(G.p, { x: pl.x + 1, y: pl.y + 2.6 }); ${look('pl.x + 1', 'pl.y + 1')}
+    const t = getTarget(); t.action();
+    return { label: t.label, anim: !!document.querySelector('#mBody .f2harv .f2ring'), name: document.querySelector('#mBody .f2name').textContent, skip: !!document.querySelector('#mBody button[data-act="skip"]'), apple: G.inv.f2_apple, eclipse: G.inv.f2_eclipse, empty: farm2().plots[0].every(c => !c) };`));
+  check(/^收成/.test(harv.label) && harv.anim && harv.skip && harv.name, `看著成熟的土地按住 E 要收成，跳出收成動畫（光圈、「${harv.name}」、skip）`);
+  check(harv.apple === 4 && harv.eclipse === 1 && harv.empty, `收成的水果要進背包、土地空出來（蘋果 ${harv.apple}、日蝕石榴 ${harv.eclipse}）`);
+  await sleep(700);
+  await shot('3-harvest');
+  const skip = await page.evaluate(() => { const a = document.querySelector('#mBody .f2name').textContent; modalAct('skip'); refreshModal(); const b = document.querySelector('#mBody .f2name'); const r = { a, b: b && b.textContent }; closeModal(); return r; });
+  check(skip.b && skip.b !== skip.a, `按 skip 要換下一個水果（${skip.a} → ${skip.b}）`);
+  // 吃：日蝕石榴手電筒 +1 級（超過第二關的 3 級）、時光沙漏果今晚縮短、蘋果加飢餓
+  const eat = await page.evaluate(() => {
+    G.p.flashLv = 3;
+    G.selId = 'f2_eclipse'; useSelected();
+    const lv = G.p.flashLv;
+    G.selId = 'f2_hourglass'; useSelected();
+    const cut = farm2().cut;
+    G.p.hunger = 50; G.selId = 'f2_apple'; useSelected();
+    // 晚上：沙漏果縮短的秒數套用到今晚
+    G.phase = 'night'; G.t = 10; updateFarm2(0.01);
+    const t = G.t; G.phase = 'day'; G.t = 5;
+    return { lv, cut, t, hunger: G.p.hunger, apple: G.inv.f2_apple };
+  });
+  check(eat.lv === 4, `吃日蝕石榴手電筒要升到第 4 級（可以超過第二關的上限）（${eat.lv}）`);
+  check(eat.cut >= 15 && eat.cut <= 20 && eat.t >= 25, `吃時光沙漏果今晚要縮短 15～20 秒（${eat.cut} 秒，晚上 10 秒 → ${eat.t.toFixed(1)}）`);
+  check(eat.hunger === 65 && eat.apple === 3, `吃蘋果飢餓要 +15（${eat.hunger}）`);
+  // 賣給花園商人
+  const sell = await page.evaluate(() => { const c0 = G.coins; openGardenShop2(); const has = !!document.querySelector('#mBody button[data-act="sellall:apple"]'); modalAct('sellall:apple'); refreshModal(); closeModal(); return { has, got: G.coins - c0, left: G.inv.f2_apple || 0 }; });
+  check(sell.has && sell.got === 3 * 2 && sell.left === 0, `收成的水果要賣得掉（3 個蘋果賺了 ${sell.got}）`);
+  // 存檔：土地、種下的東西、成熟進度；舊存檔沒有 farm 就是空的
+  const save = await page.evaluate(() => {
+    farm2().plots[0][0] = { s: 'mango', w: 1, g: 12.5 };
+    saveGame();
+    const s = JSON.parse(localStorage.getItem('home99_save_v1'));
+    loadGame();
+    const a = { n: farm2().n, c: farm2().plots[0][0], grape: farm2().plots[2].some(c => c && c.s === 'grape') };
+    delete s.farm; localStorage.setItem('home99_save_v1', JSON.stringify(s));
+    loadGame();
+    return { ...a, old: farm2().n, oldEmpty: farm2().plots.every(p => p.every(c => !c)) };
+  });
+  check(save.n === 3 && save.c && save.c.s === 'mango' && save.c.g === 12.5 && save.grape, `存檔要記住土地和種下的東西、成熟進度（${save.n} 塊、${JSON.stringify(save.c)}）`);
+  check(save.old === 0 && save.oldEmpty, `舊存檔沒有種水果的資料要當成空的（${save.old} 塊）`);
+});
+
 await scenario('big2', '第二大世界「生存12夜2」（設計師第八次紙條）：五個世界都解鎖才有「完」、進去的動畫、選單（存檔、開始、圖鑑四種、排行榜、朋友、玩法說明、存檔轉移、回）、存檔清單（照片、第幾關、第幾天、幾秒，繼續、刪除）', {}, async ({ page, shot, check }) => {
   await page.goto(BASE, { waitUntil: 'load' });
   await page.waitForFunction(() => typeof refreshTitle === 'function' && window.Renderer);
