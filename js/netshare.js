@@ -28,6 +28,7 @@ const NetShare = (() => {
     put('stock', G.stock || []);
     put('tr', G.treasure || 0);
     if (curWorld <= 2) put('chests', Object.keys(G.chests || {}).filter(k => G.chests[k]).sort());
+    if (isW2()) put('wx', G.wx2 || 0);   // 第二世界的天氣（garden2.js）：照房主的
     if (isW2()) put('fl', G.flowers.map(f => [f.x, f.y, f.lv, f.ptype || 'eye']));
     if (isW3()) {
       put('ch3', G.chests3.map(c => [c.x, c.y, c.lv, c.open ? 1 : 0, c.out ? 1 : 0]));
@@ -41,6 +42,7 @@ const NetShare = (() => {
     if (k === 'lamps') { if (Array.isArray(v)) G.lamps = v.filter(l => inMap(l[1], l[2])).map(([type, x, y, bulb]) => G.lamps.find(o => o.type === type && o.x === x && o.y === y && (o.bulb || 0) === bulb) || { kind: 'lamp', type, x, y, bulb, dying: 0, room: roomGrid[y][x] }); return; }
     if (k === 'pw') { if (!!v !== !!G.power) { G.power = !!v; Sound.play(v ? 'powerUp' : 'lightsOff', 0.6); if (!v) toast('⚡ 停電了！', 'warn'); } return; }
     if (k === 'stock') { if (Array.isArray(v)) G.stock = v; return; }
+    if (k === 'wx') { if (isW2() && v && Net.guest) loadWx2(v); return; }
     if (k === 'tr') { G.treasure = v && typeof v === 'object' ? v : null; return; }
     if (k === 'chests') { if (curWorld <= 2 && Array.isArray(v)) { G.chests = Object.fromEntries(v.map(x => [x, true])); syncTchests(); } return; }
     if (k === 'fl') {

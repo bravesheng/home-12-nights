@@ -112,10 +112,10 @@ const OPTS = (() => { try { return { pickTips: true, ...JSON.parse(localStorage.
 function saveOpts() { try { localStorage.setItem(OPTS_KEY, JSON.stringify(OPTS)); } catch (e) { /* 無法存的時候忽略 */ } }
 function readProg() { if (TEST_MODE) return { w2: true, w3: true, w4: true, w5: true, seenInit: true }; try { return JSON.parse(localStorage.getItem(PROG_KEY)) || {}; } catch (e) { return {}; } }
 function writeProg(p) { if (noProg()) return; try { localStorage.setItem(PROG_KEY, JSON.stringify(p)); } catch (e) { /* 無法存檔時忽略 */ } }
-const w2Unlocked = () => TEST_MODE || !!readProg().w2;
-const w3Unlocked = () => TEST_MODE || !!readProg().w3;
-const w4Unlocked = () => TEST_MODE || !!readProg().w4;
-const w5Unlocked = () => TEST_MODE || !!readProg().w5;   // 第五世界：打贏第四世界才解鎖
+const w2Unlocked = () => TEST_MODE || !!readProg().w2 || tixOn();   // tixOn：派對大廳輸入代碼拿到的 7 天解鎖票（dex.js）
+const w3Unlocked = () => TEST_MODE || !!readProg().w3 || tixOn();
+const w4Unlocked = () => TEST_MODE || !!readProg().w4 || tixOn();
+const w5Unlocked = () => TEST_MODE || !!readProg().w5 || tixOn();   // 第五世界：打贏第四世界才解鎖
 // 第四世界：打贏第三世界就解鎖；設計師說有網路（WIFI）的時候不用通關也可以直接玩
 const w4Online = () => !w4Unlocked() && navigator.onLine !== false;
 const w4Open = () => w4Unlocked() || w4Online();
@@ -127,11 +127,11 @@ function unlockW5() { const p = readProg(); p.w2 = true; p.w3 = true; p.w4 = tru
 // ====================================================================
 // 人也有 LV（設計師第十一次紙條 20～22，所有關卡）：LV 和經驗值是玩家的，不是某一局的，
 // 存在 home99_progress_v1 的 lv、xp（舊進度沒有就是 1 級 0 經驗；測試版不寫 localStorage，只記在記憶體裡）。
-// 經驗：看到新的怪 +100（world3.js 的 markSeen）、拿到新手電筒／新木板／新燈泡 +50（world4.js 的 markGot）、
-// 活過 1 天 +150（startDay）、倒下 +10（gameOver）、破一個小世界直接 +1 等（victory）。
+// 經驗：看到新的怪（world3.js 的 markSeen）、拿到新手電筒／新木板／新燈泡（world4.js 的 markGot）、新的物品、種子、水果、家具、寵物 +100～150（dex.js，
+// 越稀有越多；設計師第十二次紙條 24）、活過 1 天 +150（startDay）、倒下 +10（gameOver）；集滿一套 +1 級、破一個小世界 +2 級、第一大世界全破 +5 級（dex.js）。
 // 升級要的經驗：1 級 150、2 級 250、3 級 350……每級多 100（xpNeed）。LV 現在只是顯示（有什麼用等設計師回覆）。
 // ====================================================================
-const XP_GAIN = { seen: 100, flash: 50, planks: 50, bulbs: 50, day: 150, down: 10 };
+const XP_GAIN = { day: 150, down: 10 };
 const LV_MAX = 999;
 const xpNeed = lv => 50 + 100 * lv;
 let lvCache = null;
@@ -162,13 +162,13 @@ function addXp(n, why) {
   if (G && mode !== 'title') { toast(`⭐ 經驗 +${n}（${why}）`, 'good'); if (!up) Sound.play('xp'); }
   if (up) lvUpFx();
 }
-// 破一個小世界：直接升 1 級（經驗條留著）
-function addLevel(why) {
+// 破一個小世界、集滿一套：直接升 n 級（經驗條留著）
+function addLevel(why, n = 1) {
   const s = playerLv();
   if (s.lv >= LV_MAX) return;
-  s.lv++;
+  s.lv = Math.min(LV_MAX, s.lv + n);
   saveLv();
-  if (G && mode !== 'title') toast(`⭐ ${why}：直接升 1 級`, 'good');
+  if (G && mode !== 'title') toast(`⭐ ${why}：直接升 ${n} 級`, 'good');
   lvUpFx();
 }
 
@@ -350,6 +350,7 @@ function startPlay() {
   for (const id of ['title', 'help', 'pause', 'gameover', 'book', 'bulbBook', 'transfer', 'diffPick', 'worldPick', 'saves', 'dex2', 'soon2']) $(id).classList.add('hidden');
   $('hud').classList.remove('hidden');
   lockPointer();
+  checkSets();   // 圖鑑：已經集滿的那幾套升級（dex.js）
 }
 
 // ====================================================================
@@ -397,6 +398,7 @@ function saveGame() {
     chests3: G.chests3.map(c => ({ x: c.x, y: c.y, lv: c.lv, open: !!c.open, out: !!c.out })),
     w4: isW4() ? save4() : undefined,
     hol: saveHoliday(),   // 節日限定：今天撿過哪些（holiday.js）
+    wx2: isW2() ? saveWx2() : undefined, heat2: isW2() ? Math.round(G.p.heat2 || 0) : undefined,   // 第二世界的天氣和溫度計（garden2.js）
     farm: isW2() ? saveFarm2() : undefined,   // 第二世界種水果：土地、種下的東西、成熟進度（farm2.js）   // 第四世界：自己蓋的牆、屋頂、搬過的家具、家、天氣
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 無法存檔時忽略 */ }
@@ -471,6 +473,7 @@ function loadGame() {
   G.p.temp = s.temp === undefined ? 100 : s.temp;
   G.baymaxGot = s.baymaxGot || 0;
   if (world === 3) loadDay3(s.chests3 || []);
+  if (world === 2) { loadWx2(s.wx2); G.p.heat2 = clamp(+s.heat2 || 0, -100, 100); }
   if (world === 2) loadFarm2(s.farm);   // 舊存檔沒有就是空的
   if (world === 4 && !G.pickups.some(pk => pk.s)) stockShelves4(true);   // 架上還沒擺東西（舊存檔）
   if (world === 5 && !G.pickups.some(pk => pk.s)) stock5(true);
@@ -505,6 +508,7 @@ function refillContainers(chance = 0.35) {
     const n = food ? 1 + (Math.random() < 0.6) + (Math.random() < 0.3) : 1 + (Math.random() < 0.2 * k);
     for (let i = 0; i < n; i++) c.items.push(rollItem(f.loot, f.room.level, G.day));
   }
+  if (isW2()) stockCoins2();   // 第二世界：錢可以找到的地方變多，一個地方 1～5 元（garden2.js）
 }
 // 名字和說明會跟著世界變（第二世界的花、樹、水燈泡）
 const bulbVariant = t => (isW3() ? BULBS_W3[t] : isW2() ? BULBS_W2[t] : null);
@@ -551,6 +555,7 @@ function addItem(id, n = 1) {
   if (id === 'bulb' + BAYMAX_TIER) G.baymaxGot = (G.baymaxGot || 0) + n;   // 整個遊戲最多拿到 2 顆
   const it = ITEMS[id];
   if (it.kind === 'bulb' && it.tier > G.stats.bestTier) G.stats.bestTier = it.tier;
+  if (mode !== 'title') dexItem(id);   // 第一次拿到的東西有經驗（dex.js）；新遊戲一開始就有的不算
   invDirty = true;
 }
 function removeItem(id, n = 1) {
@@ -624,7 +629,7 @@ function search(f) {
   const counts = {}, left = [];
   for (const id of c.items) {
     if (!bagFits(id)) { left.push(id); continue; }   // 第四世界背包滿了：拿不下的留在櫃子裡
-    for (const [gid, gn] of gainItem(id, LOOT_QTY[id] || 1)) counts[gid] = (counts[gid] || 0) + gn;
+    for (const [gid, gn] of gainItem(id, id === 'coin' && isW2() ? coinQty2() : LOOT_QTY[id] || 1)) counts[gid] = (counts[gid] || 0) + gn;
   }
   c.items = left;
   if (!Object.keys(counts).length) { toast(`🎒 背包滿了（${BAG_SLOTS} 格），${f.name}裡的東西拿不下。`, 'warn'); Sound.play('empty'); return; }
@@ -659,6 +664,7 @@ function buildLights() {
   // 第六關：亮著的那幾盞路燈（一閃一閃）、商人攤位的彩色燈泡
   if (isW6()) { for (const f of FURN) if (f.type === 'lamp6' && lampLit6(f, true) && Math.sin(G.time * 13 + f.x * 7) > -0.86) L.push({ x: f.x + 0.5, y: f.y + 0.5, r: 5.5, tier: 0, room: ROOMS[0], f: 0.8 + Math.random() * 0.1, color: [255, 200, 120] }); L.push({ x: MERCHANT_POS.x - 2, y: MERCHANT_POS.y - 1, r: 4.5, tier: 0, room: ROOMS[0], f: 0.8, color: [255, 190, 150] }); }
   else if (G.stock && merchantHere()) L.push({ x: MERCHANT_POS.x + 0.3, y: MERCHANT_POS.y, r: 3.2, tier: 0, room: roomAt(MERCHANT_POS.x, MERCHANT_POS.y), f: 0.85 + Math.random() * 0.08, color: [255, 190, 110] });
+  if (isW2() && G.phase === 'night' && mode !== 'title') L.push({ x: GARDEN2_POS.x - 1.25, y: GARDEN2_POS.y + 0.75, r: 3, tier: 0, room: roomAt(GARDEN2_POS.x, GARDEN2_POS.y), f: 0.8 + Math.random() * 0.08, color: [255, 190, 110] });   // 花園商人晚上也在：獨輪車上掛著一盞提燈
   holidayLights(L);   // 節日限定：聖誕樹和節日廣場的燈、金色發光、月亮光環（holiday.js）
   petLights5(L);   // 第五關的寵物「燈籠尾狐」：尾巴發一點光（pets5.js）
   // 小丑突然出現在你面前的時候，身上有一點暗紅色的光（晚上才看得到他的臉）
@@ -745,6 +751,7 @@ function hits(x, y, r) {
         continue;
       }
       if (!isSolid(tx, ty)) continue;
+      if (pz > 2 && flyOver(tx, ty, pz)) continue;   // 騎著寵物飛在樹的上面（mount.js）
       if (pz >= 0) {
         const top = tileTopH(tx, ty); if (top !== null && pz >= top - STEP_H) continue;
         const dk = deckAt(tx, ty, pz); if (dk && pz + bodyH(G.p) <= dk.next - DECK_BEAM) continue;   // 貨架的某一層：頭上夠高才進得去（要蹲下）
@@ -755,7 +762,11 @@ function hits(x, y, r) {
   if (pz >= 0 && isW4() && hitsHigh4(x, y, r, G.p)) return true;   // 第四世界：放在樓上、黏在柱子高處的家具
   return b4On() && G.b4.n > 0 && hitsWall4(x, y, r);   // 第四世界：自己蓋的牆
 }
+// 所有怪物的速度快 20%（設計師第十二次紙條 20）：輪到怪物走路時（updateEnemies）monK 是 1.2，走路、飄過去的地方都乘它
+const MON_FAST = 1.2;
+let monK = 1;
 function move(e, dx, dy, r) {
+  if (monK !== 1 && e.kind && e !== G.p) { dx *= monK; dy *= monK; }
   moveWho = e;   // 第四世界：黑球鑽得過板子的縫（hitsWall4 看是誰在動）
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 0.15));
   dx /= steps; dy /= steps;
@@ -805,8 +816,8 @@ function groundUnder(x, y, r = PLAYER_R) {
   if (isW4() && G.b4) h = Math.max(h, surf4(x, y, G.p.z || 0), highGround4(x, y, r, G.p.z || 0));   // 第四世界：自己放的斜坡、屋頂上也站得住；放在樓上的家具上面也是
   return h;
 }
-// 掉落傷害（設計師第十次紙條：超過 40 公尺掉下木板會減血，80 公尺會死）：40 公尺扣 10，越高扣越多，80 公尺以上直接倒下
-const FALL_HURT_M = 40, FALL_DIE_M = 80;
+// 掉落傷害（設計師第十次紙條；第十二次紙條 19 改成超過 30 公尺減血、60 公尺會死）：30 公尺扣 10，越高扣越多，60 公尺以上直接倒下
+const FALL_HURT_M = 30, FALL_DIE_M = 60;
 function fallHurt(drop) {
   const p = G.p;
   if (!(drop > FALL_HURT_M) || mode !== 'play') return;
@@ -1065,11 +1076,15 @@ function updateEnemies(dt) {
   const p = G.p, n = diffN();
   G.stare = Math.max(0, (G.stare || 0) - dt * 1.5);
   for (const e of G.enemies) {
+    if (e.iceT > 0) e.iceT -= dt;
+    if (p.frostT > 0) frostTouch(e);   // 永凍水晶梨：碰到你的怪物結冰（garden2.js）
     if (e.rm) { NetMon.remote(e, dt); continue; }   // 跟朋友一起玩：朋友算的怪物，照朋友送來的畫（netmon.js）
     NetMon.cur = e;   // 牠發出的聲音也送給朋友
     const air = outOfReach(e), inv0 = p.inv;   // 你站在牠碰不到的高處：這一隻這一幀打不到你（設計師第十次紙條：鬼不會憑空打人）
     if (air) { airGuard = true; p.inv = Math.max(p.inv || 0, 0.01); }
+    monK = MON_FAST;
     updateEnemy(e, dt, n);
+    monK = 1;
     if (air) { airGuard = false; p.inv = inv0; }
   }
   NetMon.cur = null;
@@ -1082,6 +1097,7 @@ let airGuard = false;
 function outOfReach(e) {
   const p = G.p;
   if (!e.kind || p.grabbed === e) return false;
+  if ((e.z || 0) - (p.z || 0) > 1.7 && !e.leap) return true;   // 牠在上面的板子上、你在底下（world4.js 的 climbTo4）
   const top = (e.z || 0) + (REACH_H[e.kind] || Math.max(1.3, targetH(e)));
   return (p.z || 0) - Math.max(0, floorH(p.x, p.y)) > top + 0.25;
 }
@@ -1453,8 +1469,8 @@ function updateStick(e, dt) {
     if (e.dead) return;
   } else e.burn = Math.max(0, e.burn - dt * 0.3);
   const sp = Math.min(1.1 + n * 0.008, 1.8) * (e.spawn > 0 ? 0.3 : 1) * (e.burn > 0 ? 0.5 : 1);
-  e.x = clamp(e.x + dx / d * sp * dt, 0.5, MAP_W - 0.5);
-  e.y = clamp(e.y + dy / d * sp * dt, 0.5, MAP_H - 0.5);
+  e.x = clamp(e.x + dx / d * sp * monK * dt, 0.5, MAP_W - 0.5);
+  e.y = clamp(e.y + dy / d * sp * monK * dt, 0.5, MAP_H - 0.5);
   e.whistleT -= dt;
   if (e.whistleT <= 0 && d < 12) { Sound.play('whistle', nearVol(d)); e.whistleT = rand(5, 8); }
   if (d < 0.6 && e.spawn <= 0 && p.inv <= 0) {
@@ -2158,7 +2174,7 @@ function openBook(from) {
   bookFrom = from;
   $(from).classList.add('hidden');
   $('book').classList.remove('hidden');
-  if (!bookBuilt) showBookPage(from === 'pause' && G ? G.world || 1 : bookWorld);
+  if (!bookBuilt || $('book').classList.contains('petdex')) showBookPage(from === 'pause' && G ? G.world || 1 : bookWorld);
 }
 // 看模型（網址 ?model=cradle，還沒放進遊戲的怪物也看得到）：圖鑑畫面只放這一隻、大大的，
 // 拖曳左右轉、上下改仰角，兩指捏合或滾輪縮放
@@ -2192,6 +2208,7 @@ function openModelView(kind) {
   aim();
 }
 function showBookPage(w) {
+  if ($('book').classList.contains('petdex')) { $('book').classList.remove('petdex'); $('book').querySelector('h2').textContent = '生物圖鑑'; }   // 從寵物那一頁（dex.js）回來
   bookWorld = w;
   bookBuilt = true;
   for (const b of document.querySelectorAll('#bookTabs button')) b.classList.toggle('on', +b.dataset.w === w);
@@ -3303,17 +3320,18 @@ function updatePlayer(dt) {
   const w4 = isW4();
   // 第四世界：🏃 開著就一直跑；⬇ 蹲下的時候不能跑
   const sprint = (keys.shift || Math.hypot(joy.x, joy.y) > 0.92 || (w4 && p.autoRun) || isW6()) && moving && p.stam > 1 && !(w4 && p.crouch);
-  const sneakKey = keys.c && !w4;   // 第四世界的 C 是切換蹲下
+  const mnt = mountTick();   // 騎寵物（mount.js）：跑得快、不會累、會飛的按蹲下是往下降
+  const sneakKey = keys.c && !w4 && !mnt;   // 第四世界的 C 是切換蹲下
   // 踩到大嘴觸角蟲的黏液會變慢（跳起來就沒事）
   const sticky = p.z < 0.08 && onTrail(p.x, p.y);
   if (sticky && !G.ev.trailTip) { G.ev.trailTip = 1; toast('🐌 踩到黏液了，走不快！跳過去就不會變慢。', 'warn'); }
-  const sp = (sprint ? 4.8 : 3.0) * (sneakKey && !sprint ? 0.45 : 1) * (sticky ? 0.45 : 1) * (isW3() ? speedMult3() : 1) * (w4 ? speedMult4() : 1);
+  const sp = (sprint ? 4.8 : 3.0) * (sneakKey && !sprint ? 0.45 : 1) * (sticky ? 0.45 : 1) * (isW3() ? speedMult3() : 1) * (w4 ? speedMult4() : 1) * (isW2() ? speedMult2() : 1) * (mnt ? mnt.sp : 1);
   if (p.stunT > 0) { p.stunT -= dt; fwd = 0; str = 0; }   // 被震倒、被打飛：動不了
   if (ride) { if (ride.r6) updateRide6(dt); else if (ride.climb) updateClimb4(dt, fwd); else updateSlide(dt); fwd = 0; str = 0; }   // 正在玩溜滑梯（照固定路線走）、抓著梯子（第四世界：往前推往上爬、往後拉往下爬）
   if (p.pose) { if (moving || p.stunT > 0) standUp(); fwd = 0; str = 0; }   // 坐著、躺著：一走動（或被打飛）就起來
   const wantX = Math.cos(p.face) * fwd - Math.sin(p.face) * str, wantY = Math.sin(p.face) * fwd + Math.cos(p.face) * str;   // 想往哪邊走（攀上板子用）
   if (p.mantle) { fwd = 0; str = 0; }   // 正在攀上板子
-  if (sprint) p.stam -= 28 * dt; else p.stam = Math.min(100, p.stam + 16 * dt);
+  if (sprint && !mnt) p.stam -= 28 * dt; else p.stam = Math.min(100, p.stam + 16 * dt);
   const c = Math.cos(p.face), s = Math.sin(p.face);
   const mx = c * fwd - s * str, my = s * fwd + c * str;
   const ox = p.x, oy = p.y;
@@ -3330,7 +3348,8 @@ function updatePlayer(dt) {
   }
   const held = ride || p.mantle;
   const gnd = held ? p.z : groundUnder(p.x, p.y);
-  if (!held && (p.z > gnd + 0.001 || p.vz > 0)) {
+  if (mnt && mnt.fly && !held) mountFly(dt, gnd);   // 騎著會飛的寵物：上上下下都在 mount.js
+  else if (!held && (p.z > gnd + 0.001 || p.vz > 0)) {
     p.vz -= JUMP_G * dt;
     p.z += p.vz * dt;
     if (w4) {
@@ -3350,7 +3369,7 @@ function updatePlayer(dt) {
     }
   } else if (!held && p.z < gnd) p.z = gnd;   // 被放到家具上（坐下、讀檔）
   p.air = p.z > gnd + 0.01;
-  p.fallTop = p.air && !held ? Math.max(p.fallTop || 0, p.z) : p.z;   // 這一次是從多高掉下來的（落地時算掉落傷害）
+  p.fallTop = p.air && !held && !mountFlying() ? Math.max(p.fallTop || 0, p.z) : p.z;   // 這一次是從多高掉下來的（落地時算掉落傷害）
   p.noise = p.air || (w4 && p.crouch) ? 0 : spd > 4 ? 12 : spd > 2.2 ? 5 : spd > 0.3 ? 1.5 : 0;
   p.noiseBurst = Math.max(0, (p.noiseBurst || 0) - dt * 12);
   G.dizzy = Math.max(0, (G.dizzy || 0) - dt * 0.45);
@@ -3574,7 +3593,7 @@ function getTarget() {
   if (isW3()) addTargets3(cands);   // 火爐、寶箱、可以關的機車室門
   if (isW4()) addTargets4(cands);   // 自己蓋的牆和門、板材堆、地上的板子、可以搬的家具
   addTargetsHoliday(cands);   // 節日限定：節日的 NPC、禮物盒、南瓜（holiday.js）
-  if (isW2()) addTargetsFarm2(cands);   // 第二世界種水果：花園商人、溫室的土地、水井接水（farm2.js）
+  if (isW2()) { addTargetsFarm2(cands); addTargetsGarden2(cands); }   // 第二世界種水果：花園商人、溫室的土地、水井接水（farm2.js）
   cands.sort((a, b) => a.d - b.d);
   return cands[0] || null;
 }
@@ -3674,6 +3693,7 @@ function useSelected() {
       if (it.san) p.san = Math.min(100, p.san + it.san);
       if (it.warm && (isW3() || isW4())) p.temp = Math.min(100, p.temp + it.warm);
       if (it.hp) p.hp = Math.min(100, p.hp + it.hp);
+      if (it.cool && isW2()) coolDown2(it.cool);   // 挫冰（garden2.js）
       G.eat = { id, t: 0.7 };   // 3D 畫面：左手把它拿到嘴邊（render3d.js 的 syncHandItem）
       removeItem(id); Sound.play('eat'); toast(`使用了${it.name}（${it.desc}）`);
       break;
@@ -3811,8 +3831,9 @@ function tryJump() {
   if (ride && ride.climb) { letGoLadder4(); return; }   // 抓著梯子：放手
   if (ride && ride.r6) { leaveRide6(); return; }        // 第六關：坐在摩天輪、旋轉木馬上，按跳下來（摩天輪要轉到最低點）
   if (p.pose) { standUp(); return; }               // 坐著、躺著：先起來
+  if (mountDef() && mountDef().fly) return;   // 騎著會飛的寵物：按住往上飛（mount.js 的 mountFly）
   if (airborne(p)) { petAirJump5(); return; }   // 第五關的寵物「浮空水母豚」：空中多跳一次（pets5.js）
-  p.vz = JUMP_V_WORLD[curWorld] || JUMP_V;
+  p.vz = (JUMP_V_WORLD[curWorld] || JUMP_V) * (mountOn() ? 1.25 : 1);
   p.stam = Math.max(0, p.stam - 6);
   Sound.play('jump');
 }
@@ -3996,7 +4017,8 @@ function update(dt) {
   updateEnemies(dt);
   solidBodies();
   updateCandle(dt);
-  if (isW2()) updateFarm2(dt);   // 第二世界種水果：長大、每天補種子（farm2.js）
+  if (isW2()) { updateFarm2(dt); updateGarden2(dt); if (mode !== 'play') return; }   // 第二世界種水果：長大、補種子（farm2.js）；乾旱、古雪、變異（garden2.js）
+  updateFrost(dt);
   G.stats.secs = (G.stats.secs || 0) + dt;   // 這一局玩了幾秒（存檔清單上寫的）
   for (const c of G.candles) c.life -= dt;
   G.candles = G.candles.filter(c => c.life > 0);
@@ -4050,7 +4072,7 @@ function bulbPos(o) {
 const WORLD_PREFIX = () => (isW6() ? '第六關・' : isW5() ? '第五世界・' : isW4() ? '第四世界・' : isW3() ? '第三世界・' : isW2() ? '第二世界・' : '');
 // 設計師第八次紙條：死掉時的畫面——灰色的背景，寫「生存 ? 天 ? 秒、第 ? 關」「死掉第 ? 次（一起玩的晚上：+5 秒）」，下面放打倒你的怪物的照片。
 // 自己玩的結束畫面（#goInfo）和一起玩時倒下的畫面（#netDownInfo）共用
-const CAUSE_PHOTO = { train: ['🚂', '列車停了'], cold: ['❄️', '寒寂之境'], acid: ['🌧️', '酸雨'], bolt: ['⚡', '閃電'] };
+const CAUSE_PHOTO = { train: ['🚂', '列車停了'], cold: ['❄️', '寒寂之境'], acid: ['🌧️', '酸雨'], bolt: ['⚡', '閃電'], heat2: ['☀️', '乾旱中暑'], snow2: ['🖤', '古雪'], bee5: ['🐝', '被蜜蜂叮'] };
 function deathInfo(box, cause, coop) {
   if (!box) return;
   const s = !coop && !isGuest() ? readSave() : null;
@@ -4058,6 +4080,7 @@ function deathInfo(box, cause, coop) {
   if (s && !noSave()) { s.deaths = G.deathN; try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 存不了就算了 */ } }   // 重來是讀早上的存檔：次數要先記進去
   const secs = Math.floor(G.phase === 'night' ? DAY_LEN + G.t : G.t);
   const k = G.killer && G.time - G.killer.at < 12 ? G.killer.kind : '', b = !CAUSE_PHOTO[cause] && k ? BESTIARY.find(o => o.kind === k) : null;
+  if (!cause && k === 'bee5') cause = 'bee5';   // 被蜜蜂叮到倒下（bees5.js）
   const fell = !CAUSE_PHOTO[cause] && k === 'fall';   // 從很高的地方掉下來摔倒的
   const who = CAUSE_PHOTO[cause] ? CAUSE_PHOTO[cause][1] : fell ? `從 ${G.killer.m} 公尺高掉下來` : b ? b.name : '';
   box.innerHTML = `<div class="go-line">生存 <b>${G.day}</b> 天 <b>${secs}</b> 秒　第 <b>${curWorld}</b> 關</div>` +
@@ -4080,6 +4103,7 @@ function showGameover(dead, cause) {
 const SOLO_DOWN_SECS = 5;
 let soloDownT = 0, soloCause = '', soloDowned = false;
 function gameOver(cause = '') {
+  mountDown(true);   // 從寵物身上摔下來（mount.js）
   if (mode === 'play' && !(NET_OK && Net.shared && Net.downed)) addXp(XP_GAIN.down, '倒下了');   // 人的 LV：死掉（倒下）也有一點經驗
   if (NET_OK && Net.shared) { deathInfo($('netDownInfo'), cause, true); Net.down(cause); return; }   // 跟朋友一起玩（房主也一樣）：倒下不用重來，天亮時醒過來、朋友也可以扶（net.js）
   if (mode !== 'play') return;
@@ -4091,7 +4115,7 @@ function gameOver(cause = '') {
   releaseInputs();
   if (document.pointerLockElement) document.exitPointerLock();
   p.hp = 0; p.flash = false; p.grabbed = null; p.camDrop = 1.35; p.pitch = 0.55; p.pose = null;
-  $('netDownWhy').textContent = { train: '火熄了，列車停在荒野裡，車外的東西擠了進來。', cold: '體溫歸零了。火爐和大白燈都能取暖。', acid: '酸雨的時候要躲到屋頂（躺平的板子）底下，或洗手間、員工專用區。', bolt: '雷暴雨的時候要躲到屋頂（躺平的板子）底下。' }[cause] || '';
+  $('netDownWhy').textContent = { train: '火熄了，列車停在荒野裡，車外的東西擠了進來。', cold: '體溫歸零了。火爐和大白燈都能取暖。', acid: '酸雨的時候要躲到屋頂（躺平的板子）底下，或洗手間、員工專用區。', bolt: '雷暴雨的時候要躲到屋頂（躺平的板子）底下。', heat2: '乾旱天太陽底下會中暑：吃挫冰或水果，或躲到有遮蔭的地方。', snow2: '古雪比一般的雪更冰：躲進溫室，或把蠟燭拿在手上。' }[cause] || '';
   $('netDownQuit').textContent = '回主選單';
   $('netDown').classList.remove('hidden');
   $('bigText').classList.remove('show');
@@ -4103,7 +4127,7 @@ function soloDownTick(dt) {
   if (soloDownT > 0) return;
   const p = G.p;
   $('netDown').classList.add('hidden');
-  Object.assign(p, { hp: 60, san: Math.max(p.san, 60), hunger: Math.max(p.hunger, 50), temp: Math.max(p.temp || 0, 80), camDrop: 0, pitch: 0, pose: null, grabbed: null, stunT: 0, slowT: 0, vz: 0, inv: 4, hurt: 0 });
+  Object.assign(p, { hp: 60, san: Math.max(p.san, 60), hunger: Math.max(p.hunger, 50), temp: Math.max(p.temp || 0, 80), heat2: 0, camDrop: 0, pitch: 0, pose: null, grabbed: null, stunT: 0, slowT: 0, vz: 0, inv: 4, hurt: 0 });
   if (soloCause === 'train' && G.train && G.train.state === 'stopped') { G.train.state = 'starting'; G.train.t = 0; }   // 列車停下來倒下的：列車先重新開動，趕快去添燃料
   for (const e of G.enemies) if (Math.hypot(e.x - p.x, e.y - p.y) < 2.5) e.stunT = Math.max(e.stunT || 0, 2.5);   // 身邊的怪物先愣一下，不然一站起來又倒下
   mode = 'play'; soloDowned = false; invDirty = true;
@@ -4112,7 +4136,7 @@ function soloDownTick(dt) {
 }
 function victory() {
   // 第一世界破關：播開門動畫，走進第二世界；第二世界破關：坐上末班列車；第三世界：列車到站
-  addLevel(`${WORLD_NAMES[curWorld] || '這一關'}破關`);   // 人的 LV：破一個小世界直接 +1 等
+  dexClear(curWorld);   // 人的 LV：破一個小世界直接 +2 級，第一大世界全部破完再 +5 級（dex.js）
   if (isW4()) { victory4(); return; }   // 第四世界：天亮了，賣場的燈亮起來……
   if (isW3()) { victory3(); return; }
   if (isW2()) { startCutscene2(); return; }
@@ -4476,6 +4500,8 @@ function updateHUD() {
   const alerts = [];
   if (!G.power) alerts.push(isW3() ? `⚡ 發電機跳掉了！→ ${RN('engine')}` : `⚡ 停電中！→ ${RN('laundry')}電箱`);
   if (isW3()) alerts.push(...alerts3());
+  if (isW2()) alerts.push(...alertsGarden2());
+  if (p.frostT > 0) alerts.push(`❄️ 寒氣護身（${Math.ceil(p.frostT)} 秒）：碰到你的怪物會結冰`);
   if (isW4()) alerts.push(...alerts4());
   if (isW6() && G.w6) { if (G.w6.hug) alerts.push('🧸 黑化布偶抱住你了！打牠（Q）或拍照'); if (G.w6.infect > 0) alerts.push(`🙂 被傳染了（${Math.ceil(G.w6.infect)} 秒，吃藥就好）`); if (G.w6.bigT > 0) alerts.push('🌀 場景變大了'); if (G.p.over) alerts.push(`🌿 神仙藥草：多 ${Math.ceil(G.p.over.hp)} 血、${Math.ceil(G.p.over.san)} 理智`); }
   if (G.p.grabbed) alerts.push('🌿 草叢人抓住你的腳了！連按「跳」');
@@ -4514,7 +4540,7 @@ function updateHUD() {
   setBar('batFill', p.bat); setBar('stamFill', p.stam);
   const ft = flTier(), fe = $('flashTier');
   if (fe.textContent !== ft.short) { fe.textContent = ft.short; fe.style.color = ft.color; fe.style.borderColor = ft.color; fe.title = ft.name; }
-  hud3(); hud4();
+  hud3(); hud4(); hudGarden2();
   if (invDirty) renderHotbar();
   drawMinimap();
   updateOverlays();
@@ -4688,7 +4714,7 @@ addEventListener('keydown', e => {
   else if (isW4() && code === 'KeyN') toggleThick4();
   else if (isW4() && code === 'KeyL') setRoofLevel4(((bld().lvl || 0) + 1) % (ROOF_LEVELS + 1));   // 天花板放在第幾層：自動 → 1 → …… → 5
   else if (isW6() && code === 'KeyO') openAlbum6();   // 相簿
-  else if (isW4() && code === 'KeyC') toggleCrouch4();
+  else if (isW4() && code === 'KeyC') { if (!mountOn()) toggleCrouch4(); }
   else if (isW4() && code === 'KeyI') openBag4();
   else if (isW4() && code === 'KeyK') stowHand4();   // 手上的板子收進書包
   else if (isW4() && code === 'KeyP') setHome4(false);
@@ -4786,9 +4812,9 @@ for (const b of document.querySelectorAll('#tbtns .tb')) {
     if (k === 'e') { keys.e = true; interactPress(); }
     else if (k === 'q') useSelected();
     else if (k === 'f') toggleFlash();
-    else if (k === 'j') tryJump();
+    else if (k === 'j') { keys[' '] = true; tryJump(); }
   });
-  const up = () => { b.classList.remove('down'); if (k === 'e') releaseE(); };
+  const up = () => { b.classList.remove('down'); if (k === 'e') releaseE(); else if (k === 'j') keys[' '] = false; };
   b.addEventListener('pointerup', up);
   b.addEventListener('pointercancel', up);
 }
@@ -4823,7 +4849,8 @@ const diffName = d => (DIFFS[d] || DIFFS.normal).name;
 function refreshTitle() {
   showBuild();
   const s = readSave();
-  $('btnContinue').disabled = !s;
+  $('btnContinue').disabled = !s && !readSaves().length;
+  tixTitle();   // 解鎖票還有多久（dex.js）
   $('saveInfo').textContent = TEST_MODE ? (s ? `測試用的存檔：第 ${worldOf(s.world)} 關第 ${Math.min(s.day, LAST_NIGHT)} 天（按「繼續遊戲」，不會存起來）` : '測試版不會存檔，也不會影響正式版的進度') : s ? `存檔：${['', '', '第二世界・', '第三世界・', '第四世界・', '第五世界・'][worldOf(s.world)]}第 ${Math.min(s.day, LAST_NIGHT)} 天早上（${diffName(s.diff)}）` : '還沒有存檔';
   $('w2Badge').classList.toggle('hidden', TEST_MODE || !w2Unlocked() || w3Unlocked());
   $('w3Badge').classList.toggle('hidden', TEST_MODE || !w3Unlocked() || w4Unlocked());
@@ -4858,7 +4885,7 @@ function enterBig2() {
 const curRun = () => { const s = readSave(); return s ? s.run || 'legacy' : ''; };   // 「繼續遊戲」那一局在清單裡的編號
 function renderSaves() {
   const list = readSaves(), cur = curRun();
-  $('savesNote').textContent = TEST_MODE ? '測試版不會存檔，所以這裡是空的。' : list.length ? `之前玩的紀錄（每天早上自動存檔，最多留 ${SAVES_MAX} 筆）。按「繼續」接著玩。` : '還沒有紀錄。回第一大世界開新遊戲，玩到隔天早上就會出現在這裡。';
+  $('savesNote').textContent = TEST_MODE ? '測試版不會存檔，所以這裡是空的。' : list.length ? `之前玩的紀錄（每天早上自動存檔，最多留 ${SAVES_MAX} 筆）。按「繼續」接著玩。` : '還沒有紀錄。開始新遊戲，每天早上會自動存一筆。';
   $('savesList').innerHTML = list.map(r => {
     const d = new Date(r.at), when = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     return `<div class="save-row${r.id === cur ? ' cur' : ''}" data-id="${r.id}">` +
@@ -4870,7 +4897,8 @@ function renderSaves() {
 $('btnBig2').onclick = enterBig2;
 $('btnBig1').onclick = () => { Sound.init(); Sound.play('click'); setBig(1); };
 $('big2Anim').addEventListener('pointerdown', endBig2Anim);
-$('btnSaves').onclick = () => { $('title').classList.add('hidden'); $('saves').classList.remove('hidden'); renderSaves(); };
+const openSaves = () => { $('title').classList.add('hidden'); $('saves').classList.remove('hidden'); renderSaves(); };
+$('btnSaves').onclick = openSaves;
 $('btnSavesBack').onclick = () => { $('saves').classList.add('hidden'); $('title').classList.remove('hidden'); refreshTitle(); };
 $('savesList').addEventListener('click', e => {
   const b = e.target.closest('button'), row = e.target.closest('.save-row');
@@ -4886,7 +4914,7 @@ $('savesList').addEventListener('click', e => {
   }
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(rec.save)); } catch (err) { return; }
   $('saves').classList.add('hidden');
-  $('btnContinue').onclick();
+  continueRun();
 });
 // 圖鑑：兩個大世界的主選單都是同一個「圖鑑」（四種：怪物、燈泡、手電筒、牆壁；設計師第十一次紙條 33）
 // 生存12夜2 的「開始」：新遊戲，第六關「褪色遊園」（設計師第九次紙條）
@@ -4895,7 +4923,7 @@ $('btnSoonBack').onclick = () => { $('soon2').classList.add('hidden'); $('title'
 $('btnDex').onclick = () => { $('title').classList.add('hidden'); $('dex2').classList.remove('hidden'); };
 $('btnDexBack').onclick = () => { $('dex2').classList.add('hidden'); $('title').classList.remove('hidden'); };
 for (const b of document.querySelectorAll('#dex2 [data-dex]')) b.onclick = () => {
-  if (b.dataset.dex === 'book') openBook('dex2'); else { openBulbBook('dex2'); showBulbPage(b.dataset.dex); }
+  if (b.dataset.dex === 'book') openBook('dex2'); else if (b.dataset.dex === 'pet') openPetDex('dex2'); else { openBulbBook('dex2'); showBulbPage(b.dataset.dex); }
 };
 // 舊玩家：原本那一份存檔也放進存檔清單（沒有照片）
 // （不改原本那一份存檔：沒有編號的舊存檔在清單裡叫 'legacy'，接著玩、再存檔的時候才會寫進編號）
@@ -4919,7 +4947,8 @@ function toTitle() {
 let helpFrom = 'title', pickWorld = 1;
 $('btnNew').onclick = () => {
   Sound.init();
-  if (!TEST_MODE && readSave() && !confirm('開始新遊戲會覆蓋目前的存檔，確定嗎？')) return;
+  // 每一局都留在存檔清單裡，滿了才會丟掉最舊的那一筆
+  if (!TEST_MODE && readSaves().length >= SAVES_MAX && !confirm(`存檔清單已經有 ${SAVES_MAX} 筆，開始新遊戲會丟掉最舊的那一筆，確定嗎？`)) return;
   $('title').classList.add('hidden');
   // 先選世界（第二世界要打贏第一世界才會解鎖），再選難度
   const open = w2Unlocked(), b2 = document.querySelector('#worldPick .worldbtn.w2');
@@ -4971,14 +5000,17 @@ $('buildInfo').addEventListener('click', () => {
   refreshTitle();
   $('saveInfo').textContent = '🏬 第二、第三、第四世界解鎖了！按「新遊戲」就能選。';
 });
-for (const b of document.querySelectorAll('#bookTabs button')) b.onclick = () => showBookPage(+b.dataset.w);
+for (const b of document.querySelectorAll('#bookTabs button')) b.onclick = () => (b.dataset.w === 'pet' ? showPetPage() : showBookPage(+b.dataset.w));
 $('cutscene').addEventListener('pointerdown', e => { e.preventDefault(); skipCutscene(); });
-$('btnContinue').onclick = () => {
+// 接著玩目前的存檔（存檔清單的「繼續」、跟朋友一起玩的「繼續」、測試版貼上的存檔）
+function continueRun() {
   Sound.init();
   if (!loadGame()) return;
   startPlay();
   showBig(`第 ${G.day} 天`, '繼續生存');
-};
+}
+// 繼續遊戲（設計師第十二次紙條 23）：兩個大世界都是先打開存檔清單，選一筆接著玩；清單是空的（測試版貼上的存檔、空間不夠）才直接繼續
+$('btnContinue').onclick = () => { Sound.init(); if (readSaves().length) { Sound.play('click'); openSaves(); } else continueRun(); };
 $('btnHelp').onclick = () => { helpFrom = 'title'; $('title').classList.add('hidden'); $('help').classList.remove('hidden'); };
 $('btnPauseHelp').onclick = () => { helpFrom = 'pause'; $('pause').classList.add('hidden'); $('help').classList.remove('hidden'); };
 $('btnHelpBack').onclick = () => { $('help').classList.add('hidden'); $(helpFrom).classList.remove('hidden'); };
@@ -5065,6 +5097,7 @@ function frame(ts) {
   else if (mode === 'cutscene') { updateCutscene(dt); if (mode === 'cutscene') buildLights(); }
   else buildLights();
   if (NET_OK) { Net.tick(dt); NetMon.tick(); }   // 朋友的位置平滑內插、客人跟著房主換世界和時間；怪物同步（netmon.js）
+  Sound.setDoll(G && isW2() && mode !== 'title' && blood2());
   Sound.music(musicState(), mode === 'play' ? musicIntensity() : 0, mode === 'title' ? 1 : curWorld);
   if (typeof ambient4 === 'function') ambient4(dt);   // 第四世界：爬高的效果、酸雨的雨聲、寒寂之境的風聲（world4.js）
   Sound.setStatic(mode === 'play' && G.ev.tvOn ? nearVol(Math.hypot(G.p.x - 15, G.p.y - 16)) : 0);
@@ -5137,6 +5170,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 buildMap();
 initSeen();   // 舊玩家：照存檔的進度把已經登場過的怪物標成見過
 initGot();    // 舊玩家：照存檔裡最好的燈泡補上燈泡圖鑑
+initDex();    // 舊玩家：存檔裡的水果、寵物算看過（dex.js）
 G = demoState();
 refreshTitle();
 // 測試用：開了新遊戲之後直接跳到第 night 夜（第 2 夜以後從天黑前 3 秒開始）、kit 帶齊武器和燈泡。
@@ -5162,6 +5196,7 @@ function testSetup(w, night, kit, q = new URLSearchParams('')) {
     if (w === 3) { addItem('charcoal', 6); addItem('wood', 4); addItem('key', 3); }
     G.p.flashLv = 3; G.coins = 60;
   }
+  if (w === 2) { G.forceDry = q.has('dry'); G.forceSnow = q.has('snow'); if (q.has('dry') || q.has('snow')) G.wx2 = null; }   // &dry：今天乾旱、&snow：馬上下古雪（garden2.js）
   if (w === 3) testStart3(q, night);   // &cold：強制寒寂之境；&fire=0：火爐一開始是空的
   if (w >= 4) testStart4(q, night, kit);   // &cold、&acid、&red；kit 另外帶各級板子、木柴和煤炭（第五世界另外 &rain、&storm、&fog）
   if (night > 1 || q.has('dusk')) G.t = DAY_LEN - 3;

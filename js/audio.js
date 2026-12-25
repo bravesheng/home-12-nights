@@ -82,6 +82,7 @@ const Sound = (() => {
     friendCall() { tone(330, 0.35, 'triangle', 0.08, 440); tone(440, 0.5, 'triangle', 0.07, 300, 0.35); noise(0.6, 0.03, 800, 0, 1); },
     hubertRaise() { tone(200, 0.9, 'sawtooth', 0.06, 600); noise(0.9, 0.12, 3500, 0, 6); },
     emberRain() { noise(1.2, 0.25, 600, 0, 0.7); for (let i = 0; i < 10; i++) noise(0.03, 0.15, 4000, rnd(0, 1.2), 5); },
+    buzz() { for (let i = 0; i < 3; i++) tone(210 + i * 17, 0.42, 'sawtooth', 0.022, 235 - i * 14, i * 0.05); noise(0.3, 0.03, 2600, 0, 2); },   // 蜜蜂
     xp() { tone(880, 0.1, 'sine', 0.06); tone(1320, 0.16, 'sine', 0.06, null, 0.08); },
     levelUp() { [523, 659, 784, 1046, 1568].forEach((f, i) => tone(f, 0.28, 'triangle', 0.09, null, i * 0.09)); noise(0.5, 0.06, 6000, 0.3, 1); },
     pickup() { tone(660, 0.08, 'square', 0.08); tone(990, 0.12, 'square', 0.07, null, 0.07); },
@@ -204,6 +205,7 @@ const Sound = (() => {
     trainStop() { tone(45, 1.8, 'sine', 0.5, 25); noise(1.2, 0.5, 300, 0, 1); for (let i = 0; i < 4; i++) noise(0.08, 0.4, 2200, 0.5 + i * 0.12, 2); },
     trainStart() { for (let i = 0; i < 6; i++) { noise(0.3, 0.35, 2000, i * 0.55 * (1 - i * 0.08), 0.6); tone(60, 0.2, 'sine', 0.3, 40, i * 0.55 * (1 - i * 0.08)); } },
     pound() { tone(55, 0.3, 'sine', 0.6, 35); noise(0.15, 0.5, 250, 0, 1.5); noise(0.4, 0.2, 90, 0.05, 1); },
+    freeze() { for (let i = 0; i < 6; i++) { tone(rnd(2400, 4200), 0.25, 'sine', 0.035, rnd(1800, 3000), i * 0.04); noise(0.06, 0.12, 6000, i * 0.05, 5); } noise(0.6, 0.16, 3200, 0, 0.8); },   // 結冰：細碎的喀啦聲
     wind() { noise(2.5, 0.14, 500, 0, 0.4); noise(2.0, 0.08, 1500, 0.6, 0.6); },
     // 時鐘倒轉（蕈裂刺中你）
     clockBack() { for (let i = 0; i < 8; i++) tone(1800 - i * 150, 0.05, 'square', 0.05, 2400 - i * 150, i * 0.07); tone(300, 0.6, 'sawtooth', 0.06, 900); noise(0.5, 0.15, 4000, 0, 1); },
@@ -364,6 +366,60 @@ const Sound = (() => {
     [11, 1], [9, 1], [7, 1], [9, 1], [11, 1], [11, 1], [11, 1], [9, 1], [7, 1], [9, 1], [11, 1], [11, 1],
     [14, 1], [11, 1], [9, 1], [11, 1], [14, 1], [14, 1], [16, 1], [14, 1], [11, 1], [9, 1], [7, 3], [null, 4],
   ];
+  // 第二世界萬物甦醒的紅月晚上：〈空房間的娃娃〉——自己寫的曲子（設計師第十二次紙條：空曠的鋼琴聲配上娃娃的詭異笑聲）。
+  // c 小調三拍子，左手只有根音和一個高八度的小三度，右手的旋律一直停在不該停的音上；中間一長段空白，讓回音和笑聲出來。[半音（從 A4 算起）, 幾拍]
+  const DOLL = [
+    [10, 1.5], [6, 0.5], [3, 1], [5, 1.5], [6, 0.5], [2, 1], [3, 3], [null, 2],
+    [10, 1.5], [6, 0.5], [3, 1], [11, 1.5], [10, 0.5], [8, 1], [6, 3], [null, 3],
+    [15, 1], [14, 1], [10, 1], [11, 2], [8, 1], [9, 1], [8, 1], [5, 1], [6, 3], [null, 2],
+    [3, 1], [2, 1], [3, 1], [-2, 2], [-1, 1], [-6, 3], [null, 6],
+  ];
+  const DOLL_BASS = [[-21, -6], [-25, -9], [-23, -13], [-22, -10]];   // 左手：每三拍一個，低音配上不安的音
+  let dollOn = false, dollBeat = 0, nextBass = 0, nextLaugh = 0;
+  // 空曠房間裡的鋼琴：琴槌敲下去的一聲、泛音一個一個慢慢消失、琴弦有一點不準；聲音送進回音的匯流排
+  function piano(freq, t0, vol, dur = 3.4) {
+    noise(0.02, vol * 0.5, 1800, t0 - ac.currentTime, 1.5, musicIn);
+    for (const [mult, v, d] of [[1, 1, 1], [2.003, 0.42, 0.72], [3.009, 0.2, 0.5], [4.02, 0.1, 0.36], [5.04, 0.05, 0.25]]) for (const det of mult < 2.5 ? [-3, 4] : [0]) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine'; o.frequency.value = freq * mult; o.detune.value = det;
+      const a = vol * v * (mult < 2.5 ? 0.55 : 1);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(a, t0 + 0.004);
+      g.gain.exponentialRampToValueAtTime(a * 0.3, t0 + dur * d * 0.25);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * d);
+      o.connect(g); g.connect(musicIn);
+      o.start(t0); o.stop(t0 + dur * d + 0.05);
+    }
+  }
+  // 娃娃的笑聲：很高的「嘻嘻嘻……」，像發條娃娃肚子裡的喇叭：兩個共振峰的方波，一聲比一聲低，最後走音慢下來
+  function dollLaugh(t0, vol) {
+    const n = 5 + Math.floor(Math.random() * 5), base = rnd(560, 760);
+    let t = t0;
+    for (let i = 0; i < n; i++) {
+      const k = i / n, f0 = base * (1.12 - k * 0.4) * rnd(0.97, 1.03), len = 0.075 + k * 0.05;
+      const o = ac.createOscillator(), env = ac.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(f0 * 1.25, t); o.frequency.exponentialRampToValueAtTime(f0 * 0.82, t + len);
+      env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(vol * (1 - k * 0.45), t + 0.012); env.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      for (const [fr, q, v] of [[2300, 9, 1], [3300, 11, 0.6], [620, 5, 0.35]]) {
+        const bp = ac.createBiquadFilter(), g = ac.createGain(); bp.type = 'bandpass'; bp.frequency.value = fr * rnd(0.97, 1.03); bp.Q.value = q; g.gain.value = v;
+        o.connect(bp); bp.connect(g); g.connect(env);
+      }
+      env.connect(musicIn);
+      o.start(t); o.stop(t + len + 0.02);
+      noise(0.05, vol * 0.25, 4200, t - ac.currentTime, 2, musicIn);   // 氣音
+      t += len + 0.055 + k * 0.05;
+    }
+  }
+  function scheduleDoll(inten) {
+    const [semi, beats] = DOLL[seq % DOLL.length], beat = 0.74 + inten * 0.12;
+    seq++;
+    if (semi !== null) {
+      const cents = rnd(-6, 6) - (Math.random() < 0.08 + inten * 0.1 ? 38 : 0);   // 這台鋼琴很久沒調音了
+      piano(440 * Math.pow(2, (semi + cents / 100) / 12), nextNote + rnd(0, 0.02), 0.085, 2.6 + beats * 0.6);
+      if (Math.random() < 0.12 + inten * 0.2) piano(440 * Math.pow(2, (semi + 13) / 12), nextNote + beat * 0.5, 0.018, 2.2);   // 遠遠跟著的一個錯的高音
+    }
+    nextNote += beats * beat;
+  }
   const NIGHT_CHORDS = [[38, 39, 45], [36, 42, 43], [41, 42, 48], [33, 39, 40]];
   // 白天的和弦（跟著各世界的曲子的調）：第一世界 A 小調、第二世界 D 大調、第三世界 E 大調
   const DAY_CHORDS = { 1: [57, 60, 64], 2: [50, 54, 57], 3: [52, 56, 59], 6: [45, 48, 52] };
@@ -516,14 +572,28 @@ const Sound = (() => {
       musicOut.gain.setTargetAtTime(on * MUSIC_VOL, now, on ? 1.2 : 0.4);
     }
     if (!on) { curState = ''; return; }
-    const key = state + ':' + world + ':' + (world === 4 ? altZone : 0);
+    const doll = dollOn && world === 2 && state === 'night';
+    const key = state + ':' + world + ':' + (world === 4 ? altZone : doll ? 'doll' : 0);
     if (key !== curState) {
       curState = key; seq = 0;
       nextNote = now + 1; nextPad = now + 0.5; nextFx = now + rnd(3, 6);
+      nextBass = now + 1; nextLaugh = now + 5; dollBeat = 0;
     }
     if (nextNote < now - 1) nextNote = now + 0.1; // 分頁被暫停後重新接上
     if (nextPad < now - 1) nextPad = now + 0.1;
     if (nextFx < now - 1) nextFx = now + 0.5;
+    if (doll) {   // 紅月的晚上換歌：〈空房間的娃娃〉，沒有墊底的和弦，只有鋼琴、回音和笑聲
+      while (nextNote < now + 0.25) scheduleDoll(inten);
+      if (nextBass < now - 1) nextBass = now + 0.1;
+      while (nextBass < now + 0.25) {
+        const [a, b] = DOLL_BASS[Math.floor(dollBeat / 2) % DOLL_BASS.length], beat = 0.74 + inten * 0.12;
+        piano(440 * Math.pow(2, a / 12), nextBass, 0.07, 5); if (dollBeat % 2) piano(440 * Math.pow(2, b / 12), nextBass + beat, 0.03, 3);
+        dollBeat++; nextBass += beat * 3;
+      }
+      if (nextLaugh < now - 1) nextLaugh = now + 1;
+      if (nextLaugh < now + 0.25) { dollLaugh(nextLaugh, 0.05 + inten * 0.05); nextLaugh += rnd(9, 20) * (1 - inten * 0.45); }
+      return;
+    }
     while (nextNote < now + 0.25) scheduleNote(state, inten, world);
 
     if (nextPad < now + 0.25) {
@@ -624,6 +694,8 @@ const Sound = (() => {
     init,
     setWind,
     setAlt(z) { altZone = z | 0; },
+    setDoll(on) { dollOn = !!on; },   // 第二世界紅月的晚上換成〈空房間的娃娃〉
+    get tune() { return curState; },   // 給自動試玩看的：現在放哪一首
     setStatic,
     setFire,
     setRain,

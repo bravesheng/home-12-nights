@@ -215,7 +215,7 @@ const Lobby = (() => {
 #lobbyHud .lh-frame.lock{border-color:#ff7a7a}
 #lobbyHud .lh-frame small{display:block;font-size:14px;font-weight:400;opacity:.9}
 #lobbyHud .lh-go{margin-top:8px;font-size:22px;background:rgba(30,60,30,.85);border:2px solid #8f8;border-radius:14px;padding:10px 18px;display:inline-block}
-#lobbyQuit{pointer-events:auto;margin-left:10px;font-size:13px;padding:3px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.35);color:#fff}
+#lobbyQuit,#lobbyBrag,#lobbyCode{pointer-events:auto;margin-left:10px;font-size:13px;padding:3px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.35);color:#fff}
 body.lobby #clock,body.lobby #bars .bar:not(#lvBar),body.lobby #bars .coins,body.lobby #bottom,body.lobby #minimap,body.lobby #twhistle,body.lobby #tbtns .tb[data-k="q"],body.lobby #tbtns .tb[data-k="e"],body.lobby #tbtns .tb[data-k="f"]{display:none!important}
 #fLobbyBox{margin:6px 0 10px}
 #fLobbyBox button{font-size:20px;padding:12px 18px;width:100%}
@@ -229,11 +229,11 @@ body.lobby #clock,body.lobby #bars .bar:not(#lvBar),body.lobby #bars .coins,body
       if (!show) return;
       hud = document.createElement('div'); hud.id = 'lobbyHud';
       document.body.appendChild(hud);
-      hud.addEventListener('click', e => { if (e.target && e.target.id === 'lobbyQuit') toTitle(); });
+      hud.addEventListener('click', e => { const id = e.target && e.target.id; if (id === 'lobbyQuit') toTitle(); else if (id === 'lobbyBrag') openBrag(); else if (id === 'lobbyCode') openCode(); });   // 炫耀寵物（mount.js）、輸入代碼（dex.js）
     }
     let html = '';
     if (show) {
-      html = `<div class="lh-top">🎉 派對大廳${Net.lobby > 1 ? ' ' + Net.lobby : ''}・${count()} 個人${S.state === 'entering' ? '・正在重新整理大廳……' : '・走進地上的框選關卡'}<button id="lobbyQuit">離開</button></div>`;
+      html = `<div class="lh-top">🎉 派對大廳${Net.lobby > 1 ? ' ' + Net.lobby : ''}・${count()} 個人${S.state === 'entering' ? '・正在重新整理大廳……' : '・走進地上的框選關卡'}<button id="lobbyBrag">🐾 炫耀寵物</button><button id="lobbyCode">🎟️ 輸入代碼</button><button id="lobbyQuit">離開</button></div>`;
       if (S.state === 'going') html += `<br><div class="lh-go">${S.going}</div>`;
       else if (S.state === 'in' && S.myF >= 0) {
         const F = frames()[S.myF], v = S.view[S.myF] || [0, 0], lock = !unlocked(F.w), n = Math.max(1, v[0]);

@@ -736,10 +736,10 @@ function addLight(x, y, r, room, col, k) {
 function updateLightmap(dark) {
   const day = 1 - dark / NIGHT_DARK;
   // 第五世界：下雨、起霧暗一點；閃電的一瞬間整片草原亮起來；晚上有一點點月光（草原沒有屋頂）
-  const amb = isW5() ? 0.95 * day * (rain5() >= 1 ? 0.62 : rain5() > 0 ? 0.8 : fog5() ? 0.88 : 1) + (G.flash5 || 0) * 0.9 + (1 - day) * 0.035 : 0.95 * day;
+  const amb = isW5() ? 0.95 * day * (rain5() >= 1 ? 0.62 : rain5() > 0 ? 0.8 : fog5() ? 0.88 : 1) + (G.flash5 || 0) * 0.9 + (1 - day) * 0.035 : 0.95 * day * (isW2() ? 1 + wx2K.dry * 0.12 - wx2K.snow * 0.3 : 1);
   const cold = isW3() && G.cold;   // 寒寂之境：偏白偏藍
   const cold4 = isW4() && G.cold;   // 第四世界：日光燈偏白偏冷，寒寂之境更藍
-  const w5 = isW5(), tg = isW2() ? 0.95 : cold ? 1.0 : isW3() ? 0.9 : cold4 ? 1.02 : w5 ? 0.98 : isW4() ? 0.99 : 0.97, tb = isW2() ? 1.02 : cold ? 1.08 : isW3() ? 0.74 : cold4 ? 1.12 : w5 ? 0.98 : isW4() ? 1.0 : 0.92; // 第二世界的白天帶一點粉紫色，第三世界偏褐色（像老照片）
+  const w5 = isW5(), tg = isW2() ? 0.95 - wx2K.dry * 0.03 : cold ? 1.0 : isW3() ? 0.9 : cold4 ? 1.02 : w5 ? 0.98 : isW4() ? 0.99 : 0.97, tb = isW2() ? 1.02 - wx2K.dry * 0.28 + wx2K.snow * 0.12 : cold ? 1.08 : isW3() ? 0.74 : cold4 ? 1.12 : w5 ? 0.98 : isW4() ? 1.0 : 0.92; // 第二世界的白天帶一點粉紫色，第三世界偏褐色（像老照片）
   const blood = !!(G.ev && G.ev.blood && G.phase === 'night'), moon = (1 - day) * 0.05, w2 = isW2();   // 車頂晚上有一點月光（紅月偏紅）
   for (let i = 0, n = LMW * LMH; i < n; i++) {
     const r = texRoom[i];
@@ -825,7 +825,7 @@ function setWorld() {
     });
   }
   windows.length = 0; decoFlowers.length = 0;
-  frontDoorPanel = null; doorGlow = null; wallEyes = null; flowerEyes = null; ceilMat = null; sky2 = null;
+  frontDoorPanel = null; doorGlow = null; wallEyes = null; flowerEyes = null; ceilMat = null; sky2 = null; sun2 = null;
   if (backdrop) { disposeGroup(backdrop.g); backdrop = null; }
   doorPanels.clear(); panes3 = []; walnutMat = stationMat = ironMat = wallMat3 = null; stopEyes = null; curtains = []; locoSmoke = null;
   for (const [c, r] of chestMap) { disposeGroup(r.g); chestMap.delete(c); }
@@ -1086,6 +1086,7 @@ function addInstancedFlowers(points, r, cols) {
   const mtx = new THREE.Matrix4(), col = new THREE.Color();
   points.forEach((p, i) => { mtx.makeTranslation(p.x, p.y, p.z); im.setMatrixAt(i, mtx); im.setColorAt(i, col.set(cols[i % cols.length])); });
   im.computeBoundingSphere();
+  im.userData.petals2 = true;
   houseGroup.add(im);
   return im;
 }
@@ -1131,43 +1132,34 @@ function buildGardenDeco(wallList) {
   addInstancedFlowers(heads, 0.045, ['#ff9ec8', '#fff3a8', '#ffffff', '#b8d8ff', '#ffb070', '#d8a8ff']);
   decoFlowers.push(...heads);
   // 萬物甦醒：花上長出眼睛（會轉過來看著你）
-  const em = ownLM('#ffffff', { map: flowerEyeTex, emissive: 0x3a2a2a });
-  flowerEyes = new THREE.InstancedMesh(geo('feye', () => new THREE.SphereGeometry(0.055, 10, 8)), em, heads.length);
+  makeBloodEye();
+  const em = wetEyeMat(bloodEyeTex, 0x5a3830, 0x887777, { emissiveMap: bloodEyeTex });
+  flowerEyes = new THREE.InstancedMesh(geo('feye', () => new THREE.SphereGeometry(0.055, 14, 10)), em, heads.length);
+  flowerEyes.userData.noWither = true; flowerEyes.userData.gaze = heads.map(() => ({ yaw: 0, pitch: 0, oy: 0, op: 0, sac: r() * 2 }));
   flowerEyes.visible = false; flowerEyes.frustumCulled = false;
   houseGroup.add(flowerEyes);
-  // 萬物甦醒：樹牆上冒出眼睛
-  const eyes = [];
-  for (const [x, y] of wallList) {
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = x + dx, ny = y + dy;
-      if (!inMap(nx, ny) || tiles[ny][nx] === 0 || r() > 0.35) continue;
-      const along = r() - 0.5;
-      eyes.push(x + 0.5 + dx * 0.53 + (dy ? along * 0.8 : 0), 0.5 + r() * 1.9, y + 0.5 + dy * 0.53 + (dx ? along * 0.8 : 0));
-    }
-  }
-  const eg = new THREE.BufferGeometry();
-  eg.setAttribute('position', new THREE.Float32BufferAttribute(eyes, 3));
-  wallEyes = new THREE.Points(eg, new THREE.PointsMaterial({ map: wallEyeTex, size: 0.32, transparent: true, depthWrite: false, fog: false }));
-  wallEyes.material.userData.own = true; wallEyes.userData.ownGeo = true;
-  wallEyes.visible = false;
-  houseGroup.add(wallEyes);
+  buildEyes2(wallList);   // 萬物甦醒：樹籬上睜開一顆一顆真的眼球（最後面「第二世界的天氣」那一段）
   buildPond2();
 }
 // ====================================================================
 // 第二世界「不是房子，是花園」（設計師第十一次紙條 6～7）：沒有天花板，天空跟戶外關卡一樣（makeSky5 的天空球）、晚上有月亮；
-// 外圍是高樹籬加鐵欄杆、隔間是矮樹籬；臥室變成玻璃溫室（裡面 6 塊菜圃）；噴水池南邊有池塘。位置都在 data.js 的 GARDEN_W2
+// 外圍是高樹籬加鐵欄杆、隔間是矮樹籬；臥室變成玻璃溫室（裡面 8 塊菜圃）；噴水池南邊有池塘。位置都在 data.js 的 GARDEN_W2
 // 「萬物甦醒會變紅」（設計師還沒回覆確切意思）：萬物甦醒的晚上（G.ev.blood），天空、月亮和花園的燈光都偏紅
 // ====================================================================
 let sky2 = null, moon2Tex = null;
 const cSky2 = {
   top: new THREE.Color('#7fb0e6'), hor: new THREE.Color('#e6ddef'), duskT: new THREE.Color('#5d5f9e'), duskH: new THREE.Color('#f0ae86'),
   nightT: new THREE.Color('#03051a'), nightH: new THREE.Color('#10132e'), redT: new THREE.Color('#1e0204'), redH: new THREE.Color('#3e070b'),
+  dryT: new THREE.Color('#c9ab6a'), dryH: new THREE.Color('#f3dda4'), snowT: new THREE.Color('#3d4049'), snowH: new THREE.Color('#8d909b'),
 };
 const awake2 = () => !!(G && G.ev && G.ev.blood && G.phase === 'night' && mode !== 'title');
 function sky2Colors(k, top, hor) {
   top.copy(cSky2.top); hor.copy(cSky2.hor);
   const dusk = G.phase === 'day' ? clamp((G.t - (DAY_LEN - DUSK * 2)) / (DUSK * 2), 0, 1) * (1 - k) : 0;
   if (dusk > 0) { top.lerp(cSky2.duskT, dusk * 0.7); hor.lerp(cSky2.duskH, dusk * 0.7); }
+  // 乾旱天：刺眼的土黃色天空；下古雪：灰黑色的天空（wx2K，garden2.js 的天氣）
+  if (wx2K.dry > 0) { top.lerp(cSky2.dryT, wx2K.dry * 0.85); hor.lerp(cSky2.dryH, wx2K.dry * 0.8); }
+  if (wx2K.snow > 0) { top.lerp(cSky2.snowT, wx2K.snow * 0.9); hor.lerp(cSky2.snowH, wx2K.snow * 0.85); }
   const red = awake2();
   top.lerp(red ? cSky2.redT : cSky2.nightT, k); hor.lerp(red ? cSky2.redH : cSky2.nightH, k);
 }
@@ -1223,7 +1215,11 @@ function updateSky2(t, dark) {
   sky2.moon.material.color.set(red ? 0xff3a2a : 0xfff4d0); sky2.moon.material.opacity = mk;
   sky2.halo.material.color.set(red ? 0xff2a1a : 0x9fb6ff); sky2.halo.material.opacity = mk * (red ? 0.6 : 0.3);
   const L = 1 - k * 0.92;
-  for (const [m, c] of sky2.far) { m.color.copy(c).multiplyScalar(L); if (red) m.color.lerp(_red2, k * 0.6); }
+  if (sun2) {   // 乾旱天的大太陽
+    _v.set(0.35, 0.62, -0.7).normalize().multiplyScalar(110).add(camera.position); sun2.position.copy(_v);
+    sun2.material.opacity = wx2K.dry * (1 - k); sun2.visible = sun2.material.opacity > 0.01;
+  }
+  for (const [m, c, w] of sky2.far) { m.color.copy(c); if (w) m.color.lerp(w[0], wx2K.dry).lerp(w[1], wx2K.cover * 0.8); m.color.multiplyScalar(L * (1 - wx2K.snow * 0.45)); if (red) m.color.lerp(_red2, k * 0.6); }
 }
 // 牆：外圍（地圖的邊）高樹籬，前面一排鑄鐵欄杆；隔間矮樹籬；溫室的牆格是玻璃牆（矮石牆、白色鐵框）
 function buildGardenWalls(list, mat) {
@@ -1284,7 +1280,8 @@ function buildGardenWalls(list, mat) {
 // 給自動試玩看的：第二世界有沒有天空、天花板、月亮（顏色）、溫室和池塘
 window.garden2Info = () => {
   const has = name => !!(houseGroup && houseGroup.getObjectByName(name));
-  return { sky: !!sky2, ceiling: has('ceil'), moon: !!(sky2 && sky2.moon.visible), moonCol: sky2 ? '#' + sky2.moon.material.color.getHexString() : null,
+  return { eyes: wallEyes && wallEyes.list ? wallEyes.list.length : 0, eyesOn: !!(wallEyes && wallEyes.ball && wallEyes.ball.visible), gaze: wallEyes && wallEyes.list ? wallEyes.list.slice(0, 40).map(e => [e.yaw, e.pitch, e.lid]) : [], wx: { ...wx2K }, snow: !!(snow2Pts && snow2Pts.m.visible), ice: iceMap2.size, fountain: !!(furn3d.bathtub && furn3d.bathtub.jets), hedge: wither2 ? wither2.length : 0,
+    sky: !!sky2, ceiling: has('ceil'), moon: !!(sky2 && sky2.moon.visible), moonCol: sky2 ? '#' + sky2.moon.material.color.getHexString() : null,
     fog: '#' + scene.fog.color.getHexString(), greenhouse: has('greenhouse2'), pond: has('pond2'), lamps: [...fixMap.values()].filter(f => f.g.name === 'streetlamp2').length, ghLamp: [...fixMap.values()].some(f => f.g.name === 'ghlamp2') };
 };
 // 噴水池南邊的池塘：圍一圈石頭，水面、睡蓮葉、幾朵睡蓮、池邊的蘆葦
@@ -1314,13 +1311,16 @@ function updateAwaken(t, dark) {
   if (!isW2() || !sky2) return;
   const on = awake2();
   updateSky2(t, dark);
-  if (wallEyes) { wallEyes.visible = on; if (on) wallEyes.material.opacity = 0.55 + 0.45 * Math.abs(Math.sin(t * 0.7)); }
+  const dt = clamp(t - (updateAwaken.t ?? t), 0, 0.1); updateAwaken.t = t;
+  syncEyes2(t, dt, on);
   if (flowerEyes) {
     flowerEyes.visible = on;
     if (on) {
       const p = G.p;
       decoFlowers.forEach((h, i) => {
-        _e.set(-Math.atan2(EYE - h.y, Math.max(0.3, Math.hypot(p.x - h.x, p.y - h.z))) * 0.6, Math.atan2(p.x - h.x, p.y - h.z), 0, 'YXZ');
+        const ez = flowerEyes.userData.gaze[i];   // 花上的眼睛也會飄、會抖（gaze2）
+        gaze2(ez, dt, 0, -Math.atan2(EYE - h.y, Math.max(0.3, Math.hypot(p.x - h.x, p.y - h.z))) * 0.8, 1.2, 1.2);
+        _e.set(ez.pitch, Math.atan2(p.x - h.x, p.y - h.z) + ez.yaw, 0, 'YXZ');
         _q.setFromEuler(_e);
         _m4.compose(_v.set(h.x, h.y + 0.02, h.z), _q, _one);
         flowerEyes.setMatrixAt(i, _m4);
@@ -1901,15 +1901,7 @@ function gardenFurniture(f, g, r, W, D, side, len, cabinet) {
       fb(g, f, side, len / 2 - 0.18, len / 2 + 0.18, 1.25, 1.35, 0.27, 0.3, lm('#d7263d'), false);
       r.top = 1.6;
       return true;
-    case 'fountain': // 噴水池
-      box(g, 0.05, W - 0.05, 0, 0.45, 0.05, 0.25, stone); box(g, 0.05, W - 0.05, 0, 0.45, D - 0.25, D - 0.05, stone);
-      box(g, 0.05, 0.25, 0, 0.45, 0.25, D - 0.25, stone); box(g, W - 0.25, W - 0.05, 0, 0.45, 0.25, D - 0.25, stone);
-      box(g, 0.25, W - 0.25, 0.3, 0.36, 0.25, D - 0.25, ownLM('#8fd0f0', { emissive: 0x0a2a3a }), false);
-      cyl(g, 0.12, 0.16, 0.9, W / 2, 0.3, D / 2, stone2, 12);
-      cyl(g, 0.4, 0.15, 0.14, W / 2, 1.2, D / 2, stone2, 16);
-      cyl(g, 0.34, 0.34, 0.01, W / 2, 1.33, D / 2, lm('#8fd0f0'), 16);
-      r.top = 1.35;
-      return true;
+    case 'fountain': buildFountain2(f, g, r, W, D); return true;   // 三層的圓形石頭噴水池（最後面「第二世界的天氣」那一段）
     case 'hollow': // 三棵靠在一起的大樹，中間那棵有樹洞
       for (let i = 0; i < 3; i++) cyl(g, 0.4, 0.46, ceilH(), (i + 0.5) * W / 3, 0, D / 2, bark, 12);
       for (let i = 0; i < 3; i++) sph(g, 1.25, (i + 0.5) * W / 3, ceilH() + 0.3, D / 2 + (i - 1) * 0.3, leaf, 1, 0.75, 1, 10);   // 沒有天花板了：樹冠
@@ -6243,6 +6235,13 @@ function buildItem3D(id) {
       sph(g, 0.03, 0, 0.035, -0.012, lm('#d8a058'), 3.2, 0.95, 0.9); sph(g, 0.03, 0, 0.035, 0.012, lm('#d8a058'), 3.2, 0.95, 0.9);
       sph(g, 0.017, 0, 0.055, 0, lm('#a8442a'), 6.2, 1, 1); box(g, -0.07, 0.07, 0.07, 0.074, -0.004, 0.004, lm('#e8c23a'), false);
       break;
+    case 'ice2': {   // 挫冰：藍白條紋的紙碗、尖尖一堆碎冰、淋上去的草莓醬、一支湯匙
+      cup(0.075, 0.05, 0.075, lm('#3f8fd0')); cup(0.0765, 0.071, 0.014, lm('#f4f8fb'), 0.05);
+      const ice = new THREE.Mesh(geo('ice2top', () => { const q = new THREE.SphereGeometry(0.072, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2).toNonIndexed(), P = q.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), w = 1 + 0.06 * Math.sin(x * 190 + y * 130) * Math.sin(z * 170); P.setXYZ(i, x * w * (1 - y * 4), y * 1.25 * w, z * w * (1 - y * 4)); } q.computeVertexNormals(); return q; }), lm('#eef8ff'));
+      ice.position.y = 0.072; g.add(ice);
+      const syrup = new THREE.Mesh(geo('ice2syr', () => { const q = new THREE.SphereGeometry(0.075, 20, 8, 0, Math.PI * 2, 0, 0.95), P = q.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), a = Math.atan2(z, x), drip = y < 0.055 ? 0.012 * Math.sin(a * 5) : 0; P.setXYZ(i, x * (1 - y * 3.9), y * 1.25 - drip, z * (1 - y * 3.9)); } q.computeVertexNormals(); return q; }), ownPhong('#c8182c', { specular: 0xff9a9a, shininess: 80 }));
+      syrup.position.y = 0.073; g.add(syrup); const sp = cyl(g, 0.004, 0.004, 0.13, 0.04, 0.09, 0, lm('#d8dde2'), 6); sp.rotation.z = -0.5; break;
+    }
     case 'pizza': pack(0.3, 0.045, 0.3, lm('#d8c8a8')); box(g, -0.12, 0.12, 0.045, 0.047, -0.12, 0.12, labelMat('pizza', '#c8382a', '🍕', '披薩'), false); break;
     case 'fries':
       cup(0.05, 0.035, 0.09, lm('#c8262a'));
@@ -6319,7 +6318,7 @@ function buildItem3D(id) {
       const st = cyl(g, 0.004, 0.007, 0.03, 0, 0, 0, lm('#3a7a2a'), 5); st.rotation.z = 1.1; st.position.set(-0.078, 0.028, 0); sph(g, 0.013, -0.062, 0.022, 0, lm('#3a7a2a'), 1, 0.7, 1, 6);
       break;
     }
-    case 'honey6': cup(0.04, 0.036, 0.085, lm('#d8922a', { transparent: true, opacity: 0.86 })); cup(0.03, 0.03, 0.06, lm('#b86a12'), 0.01); cup(0.041, 0.041, 0.018, lm('#c8a24a'), 0.085); box(g, -0.022, 0.022, 0.025, 0.06, 0.037, 0.039, lm('#f2ead0'), false); break;
+    case 'honey5': case 'honey6': cup(0.04, 0.036, 0.085, lm('#d8922a', { transparent: true, opacity: 0.86 })); cup(0.03, 0.03, 0.06, lm('#b86a12'), 0.01); cup(0.041, 0.041, 0.018, lm('#c8a24a'), 0.085); box(g, -0.022, 0.022, 0.025, 0.06, 0.037, 0.039, lm('#f2ead0'), false); break;
     case 'shroom6': {
       cup(0.016, 0.022, 0.06, lm('#ece4d0'));
       const cap = new THREE.Mesh(geo('shroom6', () => new THREE.SphereGeometry(0.055, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.75, 1)), lm('#c83a6a')); cap.position.y = 0.055; g.add(cap);
@@ -11943,7 +11942,7 @@ function mimSync(e, r, t, p, dt) {
     d.m.visible = y > 0.02 && a > 0.05;
     d.m.position.set(d.at.x, y, d.at.z); d.m.scale.set(d.w * 0.4, d.w * (0.55 + fall * 0.8), d.w * 0.4);
   }
-  r.g.position.y = floorH(e.x, e.y);
+  r.g.position.y = floorH(e.x, e.y) + (e.z || 0) - (e.hop && e.hop.wind > 0 ? 0.2 : 0);   // e.z：爬到板子上面（world4.js 的 climbTo4）
 }
 UPG.mimic = { build: mimBuild, sync: mimSync, view: { h: 2.15, d: 4.0, cy: 1.05 } };
 
@@ -12189,9 +12188,9 @@ function stfSync(e, r, t, p, dt) {
   const hy = e.look != null ? clamp(wrapA(faceRot(e.look) - r.g.rotation.y), -2.3, 2.3) : 0;
   r.head.rotation.y += (hy - r.head.rotation.y) * Math.min(1, dt * 1.1);
   r.head.rotation.z = Math.sin(t * 0.7 + (e.x || 0)) * 0.05 + (e.look != null ? 0.2 : 0);
-  const wind = e.leap && e.leap.wind > 0 ? 1 : 0;
+  const wind = (e.leap && e.leap.wind > 0) || (e.hop && e.hop.wind > 0) ? 1 : 0;
   r.g.position.y = floorH(e.x, e.y) + (e.z || 0) - wind * 0.3;   // 要跳之前先蹲低；e.z：跳到半空中（world4.js 的 leap4）
-  if (e.leap) { r.arms[0].rotation.x = r.arms[1].rotation.x = -2.6; r.legs[0].rotation.x = -0.5; r.legs[1].rotation.x = 0.4; }
+  if (e.leap || e.hop) { r.arms[0].rotation.x = r.arms[1].rotation.x = -2.6; r.legs[0].rotation.x = -0.5; r.legs[1].rotation.x = 0.4; }
 }
 UPG.staff = { build: stfBuild, sync: stfSync, view: { h: 2.2, d: 4.3, cy: 1.1 } };
 
@@ -12320,7 +12319,7 @@ function hubSync(e, r, t, p, dt) {
   const mv = moveSpeed4(e, r, dt);
   r.wph = (r.wph || 0) + dt * (1.5 + mv * 5);
   r.body.position.y = 0.02 + Math.sin(r.wph * 2) * 0.03 + Math.sin(t * 1.6 + (e.x || 0)) * 0.015;
-  const wind = e.leap && e.leap.wind > 0 ? 1 : 0;
+  const wind = (e.leap && e.leap.wind > 0) || (e.hop && e.hop.wind > 0) ? 1 : 0;
   r.g.position.y = floorH(e.x, e.y) + (e.z || 0) - wind * 0.28;   // 要跳之前先蹲低；e.z：跳到半空中（world4.js 的 leap4）
   r.legs.forEach((lg, i) => { const ph = r.wph + (i % 2 ? Math.PI : 0) + (i < 4 ? 0 : Math.PI / 2); lg.rotation.x = Math.sin(ph) * 0.12 * Math.min(1, 0.2 + mv); lg.position.y = 0.95 + Math.max(0, Math.sin(ph)) * 0.05 * Math.min(1, mv); });
   const raise = e.raise > 0 ? clamp((1 - e.raise) * 2, 0, 1) : 0, slam = e.cd > 4.1 ? 1 : 0, swing = e.swing > 0 ? e.swing / 0.35 : 0;
@@ -13500,6 +13499,7 @@ function syncHandItem(t, dt) {
   handItem.scale.setScalar(e > 0.75 ? Math.max(0.01, 1 - (e - 0.75) * 4) : 1);
 }
 const yawOf = f => Math.atan2(-Math.cos(f), -Math.sin(f));
+let mountK = 0;
 function updateCamera(dt, t) {
   let x, y, z, face, pitch, roll = 0;
   const cut = mode === 'cutscene' && CUT && CUT.cam;
@@ -13517,7 +13517,7 @@ function updateCamera(dt, t) {
     bobAmt += ((moving ? 1 : 0) - bobAmt) * Math.min(1, dt * 8);
     crouchK += ((isW4() && p.crouch ? 1 : 0) - crouchK) * Math.min(1, dt * 10);   // 第四世界可以蹲下
     poseDrop += ((p.camDrop || 0) - poseDrop) * Math.min(1, dt * 8);             // 坐下、躺下：鏡頭慢慢降下去
-    x = p.x; z = p.y; y = EYE + (p.z || 0) + floorH(p.x, p.y) + Math.sin(bobPh) * 0.035 * bobAmt - crouchK * 0.6 - poseDrop;   // 車頂比較高；站在家具上 p.z 就是家具的高度
+    x = p.x; z = p.y; y = EYE + (p.z || 0) + floorH(p.x, p.y) + Math.sin(bobPh) * 0.035 * bobAmt - crouchK * 0.6 - poseDrop + (mountK += (mountEye() - mountK) * Math.min(1, dt * 7));   // mountEye：騎著寵物（mount.js）坐在牠背上；車頂比較高；站在家具上 p.z 就是家具的高度
     if (isW4() && !isW5()) y = Math.min(y, ceil4(p.x, p.y, p.z || 0) - 0.12);   // 在兩層天花板中間跳：鏡頭不穿過上面那一層
     face = p.face; pitch = p.pitch;
     // 被草叢人抓住：鏡頭往下看、抖動
@@ -14286,7 +14286,8 @@ function disposeFriend(r) {
   scene.remove(r.beam); r.beam.material.dispose();
 }
 function poseFriend(f, r, t, dt, darkK) {
-  const p = r.p, fh = floorH(f.x, f.y), lying = f.down || f.pose === 'lie', sit = !f.down && f.pose === 'sit';
+  const rm = !f.down && f.ck ? holidayLook(f.ck).m : null, rideR = rm && rm.ride ? rideOf(rm.src, rm.k) : null;   // 朋友騎著寵物（mount.js）
+  const p = r.p, fh = floorH(f.x, f.y), lying = f.down || f.pose === 'lie', sit = !f.down && (f.pose === 'sit' || !!rideR);
   const dx = r.init ? f.x - r.lx : 0, dy = r.init ? f.y - r.ly : 0, dist = Math.hypot(dx, dy);
   r.lx = f.x; r.ly = f.y; r.init = true;
   const sp = dist > 1 ? 0 : dist / Math.max(dt, 1e-3);   // 瞬間移動（爬梯子、醒過來）不算走路
@@ -14312,8 +14313,8 @@ function poseFriend(f, r, t, dt, darkK) {
     if (f.down) y = fh;
   } else if (sit) {
     // 坐著：大腿往前平放、小腿垂下來，手放在腿上
-    y += 0.07 - FRIEND_HIP * p.sc;
-    for (const L of r.legs) { L.hp.rotation.x = -Math.PI / 2 + 0.05; L.kn.rotation.x = Math.PI / 2 - 0.05; L.an.rotation.x = 0; }
+    y += 0.07 - FRIEND_HIP * p.sc + (rideR ? rideR.seat : 0);
+    r.legs.forEach((L, i) => { L.hp.rotation.x = -Math.PI / 2 + (rideR ? 0.55 : 0.05); L.hp.rotation.z = rideR ? (i ? 1 : -1) * 0.5 : 0; L.kn.rotation.x = Math.PI / 2 - (rideR ? 0.35 : 0.05); L.an.rotation.x = 0; });
     r.arms.forEach((a, i) => { a.sh.rotation.set(-0.35, 0, (i ? 1 : -1) * 0.1); a.el.rotation.x = -0.95; });
     lean = -0.05;
   } else {
@@ -14321,7 +14322,7 @@ function poseFriend(f, r, t, dt, darkK) {
     y += Math.abs(Math.cos(r.ph)) * 0.025 * r.walkK - cr * 0.31 * p.sc;
     r.legs.forEach((L, i) => {
       const ph = r.ph + (i ? Math.PI : 0), s = Math.sin(ph);
-      L.hp.rotation.x = -s * A * (1 + run) - cr * 1.05;
+      L.hp.rotation.x = -s * A * (1 + run) - cr * 1.05; L.hp.rotation.z = 0;
       L.kn.rotation.x = Math.max(0, Math.sin(ph + 1.9)) * (0.7 + run * 0.6) * Math.min(1, r.walkK) + cr * 1.75 + 0.04;
       L.an.rotation.x = -(L.hp.rotation.x + L.kn.rotation.x) * (0.75 + 0.25 * cr);
     });
@@ -20706,6 +20707,15 @@ function bookModel(spec) {
     o.g.visible = false; book.models.set(key, m);
     return m;
   }
+  if (spec.kind && spec.kind.startsWith('hpet_') && HA_BUILD['pet_' + spec.kind.slice(5)]) {   // 節日限定的寵物（寵物圖鑑，dex.js）
+    const w = { k: 'pet_' + spec.kind.slice(5), x: BOOK_X, y: BOOK_Y, e: null }, o = haBuild(w);
+    book.scene.add(o.g); o.g.position.set(BOOK_X, 0, BOOK_Y);
+    haAnimate(o, w, 1, 0.05);
+    const bb = new THREE.Box3().setFromObject(o.body), sz = bb.getSize(new THREE.Vector3());
+    m = { key, hpet: o, w, r: { g: o.g }, h: bb.max.y, d: Math.max(sz.x, bb.max.y, sz.z, 0.9) * 2.0 + 0.45, cy: bb.max.y / 2, ds: 1, pet: null, bright: 1 };
+    o.g.visible = false; book.models.set(key, m);
+    return m;
+  }
   if (spec.flower) {
     const f = { x: BOOK_X, y: BOOK_Y, ptype: spec.flower, grow: 1, face: Math.PI / 2, lock: 0, burn: 0, alarm: 0, shut: 0, spore: false, sees: false, watch: 0 };
     m = { key, f, r: buildFlower(f, book.scene) };
@@ -20725,6 +20735,7 @@ function bookModel(spec) {
 // 劇本：每隻怪物輪流做自己的動作（c 是這隻的週期時間）
 function bookAnimate(m, t, dt, ph) {
   const e = m.e, f = m.f;
+  if (m.hpet) { m.hpet.lx = m.w.x; m.hpet.ly = m.w.y; haAnimate(m.hpet, m.w, t, dt); return; }   // 節日寵物：站著動
   if (m.pet) {   // 寵物：走一下、停一下（book.aim 的 walk 可以固定在走或不走、t 固定時間）
     const v = book.aim || {}, tt = v.t ?? t;
     m.pet.sp = 0.8;
@@ -20806,7 +20817,7 @@ function renderBook(dt) {
     bookAnimate(m, book.t, dt, it.ph);
     for (const o of book.models.values()) o.r.g.visible = o === m;
     book.dome.scale.setScalar(m.ds); book.floor.scale.setScalar(m.ds); book.cam.far = 40 * m.ds;
-    book.dome.material.color.setScalar(m.pet ? 2.3 : 1); book.floor.material.color.set(m.pet ? 0x5c5a68 : 0x231c2e);   // 寵物：背景亮一點（黑貓才看得到）
+    book.dome.material.color.setScalar(m.pet || m.hpet ? 2.3 : 1); book.floor.material.color.set(m.pet || m.hpet ? 0x5c5a68 : 0x231c2e);   // 寵物：背景亮一點（黑貓才看得到）
     // 鏡頭：看著怪物的中間，慢慢左右繞
     // book.aim（看模型用，Renderer.book.aim 設定）：固定鏡頭的角度 a、仰角 el、距離 d（或照原本的距離乘 k）、看著的高度 cy、往旁邊移 x
     const v = book.aim || {}, a = v.a ?? Math.sin(book.t * 0.4 + it.ph) * 0.5, el = v.el ?? 0.16, md = (v.d ?? m.d) * (v.k ?? 1), cy = v.cy ?? m.cy, cam = book.cam;
@@ -20837,8 +20848,11 @@ function render(dt) {
   syncFlowers(t);
   syncAngels(t);
   syncExtras(t);
+  syncGarden2(t, Math.min(dt, 0.1));   // 第二世界的天氣（枯萎、黑雪、噴水池）、被凍住的怪物（最後面那一段）
   syncFarm2(t);   // 第二世界種水果：土地、長大的樣子、花園商人（最後面那一段）
   syncPets5(t, Math.min(dt, 0.1));   // 第五關的寵物：草原上的動物、跟著你的寵物、賣場大樓（最後面那一段）
+  syncBugs5(t);   // 第五關的蜂窩、蜜蜂、蝴蝶
+  syncMounts(t, Math.min(dt, 0.1));   // 騎著的寵物、大廳裡帶在身邊的寵物
   syncHoliday(t, Math.min(dt, 0.1));   // 節日限定：擺設、收集物、NPC、年獸、節日寵物、朋友的外觀（最後面那一段）
   syncFriends(t, dt, dark);   // 跟朋友一起玩：朋友的人物（要在光照貼圖前面：手電筒照到的地方）
   syncFireballs(t);
@@ -20927,15 +20941,15 @@ loadPhotos().then(init);   // 照片貼圖載入好才開始（最多等 5 秒�
 
 // ====================================================================
 // 第二世界的種水果（設計師第十一次紙條 8～13；邏輯在 farm2.js）：
-// 溫室（本來的臥室）裡的 6 塊土地（木框、翻過的土、澆過水的濕土）、土裡長大的樣子（樹苗、矮叢、貼地的瓜藤三種長法）、
+// 溫室（本來的臥室）裡的 8 塊土地（木框、翻過的土、澆過水的濕土）、土裡長大的樣子（樹苗、矮叢、貼地的瓜藤三種長法）、
 // 寫實的花園商人（戴草帽、穿格子襯衫和帆布圍裙的老園丁，旁邊一台裝著種子的獨輪車）、拿在手上的水果和種子包（buildItem3D 會呼叫 farmItem3D2）
 // ====================================================================
 let farm2G = null, farm2Built = -1, gardener2 = null, barrow2 = null;
 const farm2Plants = new Map();
 const FRUIT2_HABIT = { strawberry: 'bush', blueberry: 'bush', grape: 'bush', pineapple: 'ground', watermelon: 'ground', melon: 'ground' };   // 其他是小樹苗
 // 一顆水果（底部在 y=0，大小照真的）：over 是還沒熟的綠色
-function fruit3D2(g, k, over) {
-  const f = FRUIT2[k], M = c => over || lm(c), skin = M(f.c), stemM = lm('#5a3a1a'), leafM = lm('#3f7a2a');
+function fruit3D2(g, k, over, mut) {   // mut：變異（MUT2 的鍵），染上那種天氣的顏色、有一圈光
+  const f = FRUIT2[k], M = c => over || lm(mut ? mix2(c, MUT2[mut].col, mut === 's' ? 0.72 : 0.55) : c), skin = M(f.c), stemM = lm('#5a3a1a'), leafM = lm('#3f7a2a');
   const leaf = (x, y, z, ry = 0) => { const m = sph(g, 0.02, x, y, z, leafM, 1, 0.18, 0.5, 8); m.rotation.set(0.3, ry, 0.5); };
   switch (k) {
     case 'apple': sph(g, 0.04, 0, 0.037, 0, skin, 1, 0.9, 1); cyl(g, 0.003, 0.003, 0.022, 0, 0.065, 0, stemM, 5); leaf(0.012, 0.08, 0); break;
@@ -20954,19 +20968,20 @@ function fruit3D2(g, k, over) {
     case 'crystal': { const m = new THREE.Mesh(geo('pear2', () => new THREE.OctahedronGeometry(0.04, 1)), over || lm('#bfe6ff', { transparent: true, opacity: 0.78 })); m.scale.set(0.9, 1.35, 0.9); m.position.y = 0.054; m.castShadow = true; g.add(m); if (!over) { const s = ownSprite(glowTex, 0x9ad8ff); s.position.y = 0.05; s.scale.setScalar(0.2); g.add(s); } break; }
     case 'hourglass': sph(g, 0.032, 0, 0.03, 0, skin, 1, 0.9, 1); sph(g, 0.032, 0, 0.088, 0, skin, 1, 0.9, 1); cyl(g, 0.008, 0.008, 0.03, 0, 0.044, 0, M('#fff1c0')); cyl(g, 0.036, 0.036, 0.006, 0, 0.115, 0, M(f.c2)); if (!over) { const s = ownSprite(glowTex, 0xb08aff); s.position.y = 0.06; s.scale.setScalar(0.22); g.add(s); } break;
   }
+  if (mut && !over) { const s = ownSprite(glowTex, parseInt(MUT2[mut].col.slice(1), 16)); s.position.y = 0.05; s.scale.setScalar(mut === 'b' ? 0.24 : 0.18); s.material.opacity = 0.6; g.add(s); }
   return g;
 }
 // 拿在手上的水果和種子包
 function farmItem3D2(g, it) {
   const f = FRUIT2[it.fruit];
-  if (it.kind === 'fruit2') { fruit3D2(g, f.k); return; }
+  if (it.kind === 'fruit2') { fruit3D2(g, f.k, null, it.mut); if (it.wash) { const s = ownSprite(glowTex, 0xd8f4ff); s.position.set(0.02, 0.07, 0.03); s.scale.setScalar(0.07); g.add(s); } return; }
   box(g, -0.045, 0.045, 0, 0.12, -0.008, 0.008, lm('#e8dcc0'));
   box(g, -0.045, 0.045, 0.004, 0.018, 0.008, 0.01, lm(FARM2_TIERS[f.t].col), false);
   const s = new THREE.Group(); fruit3D2(s, f.k); const k = 0.035 / Math.max(0.04, { watermelon: 0.16, melon: 0.08, pineapple: 0.09, grape: 0.07, banana: 0.09 }[f.k] || 0.045);
   s.scale.setScalar(k * 1.2); s.position.set(0, 0.045, 0.012); g.add(s);
 }
 // 一株植物：樹苗、矮叢、瓜藤，上面掛著水果（ripe／green 兩組，成熟了才換顏色）
-function buildPlant2(k) {
+function buildPlant2(k, mut) {
   const g = new THREE.Group(), body = new THREE.Group(), habit = FRUIT2_HABIT[k] || 'tree', f = FRUIT2[k];
   g.add(body);
   const leafM = lm(f.t === 5 ? '#4a6a3a' : '#3d7a2c'), leafM2 = lm('#5a9a3a'), stemM = lm(habit === 'tree' ? '#6a4a2a' : '#4a7a2a');
@@ -20987,11 +21002,11 @@ function buildPlant2(k) {
     spots.push(k === 'pineapple' ? [0, 0.04, 0] : [0.08, 0, 0.04]);
   }
   for (const [x, y, z] of spots) {
-    for (const [grp, over] of [[ripe, null], [green, greenM]]) { const h = new THREE.Group(); fruit3D2(h, k, over); h.position.set(x, habit === 'tree' ? y - 0.05 : y, z); h.scale.setScalar(habit === 'ground' ? 1 : 1.5); grp.add(h); }
+    for (const [grp, over] of [[ripe, null], [green, greenM]]) { const h = new THREE.Group(); fruit3D2(h, k, over, mut); h.position.set(x, habit === 'tree' ? y - 0.05 : y, z); h.scale.setScalar(habit === 'ground' ? 1 : 1.5); grp.add(h); }
   }
   g.add(ripe, green);
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return { g, body, ripe, green, k };
+  return { g, body, ripe, green, k, m: mut || '' };
 }
 function plotSign2(i) {
   const tex = canvasTex(128, 64, (c, w, h) => {
@@ -21049,8 +21064,8 @@ function syncFarm2(t) {
       const key = pl.i + ',' + j;
       seen.add(key);
       let P = farm2Plants.get(key);
-      if (P && P.k !== c.s) { disposeGroup(P.g); P = null; }
-      if (!P) { P = buildPlant2(c.s); const sp = slotPos2(pl, j); P.g.position.set(sp.x, 0.2, sp.y); P.g.scale.setScalar(1.1); P.g.rotation.y = (pl.i * 7 + j * 3) % 6; farm2G.add(P.g); farm2Plants.set(key, P); }
+      if (P && (P.k !== c.s || P.m !== (c.m || ''))) { disposeGroup(P.g); P = null; }
+      if (!P) { P = buildPlant2(c.s, c.m); const sp = slotPos2(pl, j); P.g.position.set(sp.x, 0.2, sp.y); P.g.scale.setScalar(1.1); P.g.rotation.y = (pl.i * 7 + j * 3) % 6; farm2G.add(P.g); farm2Plants.set(key, P); }
       // 長大的樣子：沒澆水是一小撮土和種子（不長），澆了水從小苗慢慢長大，快熟的時候掛上綠色的果子，熟了換成真的顏色
       const k = clamp(c.g / growSecs2(c.s), 0, 1), ripe = k >= 1;
       const s = c.w ? 0.12 + 0.88 * Math.min(1, k * 1.25) : 0.06;
@@ -21062,9 +21077,10 @@ function syncFarm2(t) {
     });
   }
   for (const [key, P] of farm2Plants) if (!seen.has(key)) { disposeGroup(P.g); farm2Plants.delete(key); }
-  // 花園商人（白天才在），面向你；旁邊的獨輪車不動
+  // 花園商人（白天、晚上都在），面向你；旁邊的獨輪車不動
   if (!gardener2) { gardener2 = buildGardener2(); barrow2 = buildBarrow2(); scene.add(gardener2, barrow2); }
-  const here = merchantHere();
+  const here = gardenerHere2();
+  if (barrow2.userData.lamp) barrow2.userData.lamp.visible = G.phase === 'night';
   gardener2.visible = barrow2.visible = here;
   if (here) {
     gardener2.position.set(GARDEN2_POS.x, 0, GARDEN2_POS.y);
@@ -21185,6 +21201,11 @@ function buildBarrow2() {
     box(tray, -0.22 + i * 0.1, -0.14 + i * 0.1, 0.06, 0.12, -0.2, 0.0, lm('#8a6a44'));
     for (let j = 0; j < 3; j++) box(tray, -0.21 + i * 0.1, -0.15 + i * 0.1, 0.1, 0.2, -0.17 + j * 0.05, -0.16 + j * 0.05, lm(j ? '#e8dcc0' : col), false);
   });
+  // 掛在車把上的提燈（晚上才亮）
+  limb(g, [0.24, 0.32, -0.55], [0.24, 0.95, -0.6], 0.014, wood); limb(g, [0.24, 0.95, -0.6], [0.24, 0.93, -0.42], 0.01, wood);
+  cyl(g, 0.055, 0.06, 0.02, 0.24, 0.66, -0.42, steel, 10); cyl(g, 0.02, 0.055, 0.04, 0.24, 0.82, -0.42, steel, 10); cyl(g, 0.045, 0.045, 0.14, 0.24, 0.68, -0.42, lm('#ffd890', { transparent: true, opacity: 0.45 }), 10);
+  const lamp = new THREE.Group(); lamp.position.set(0.24, 0.75, -0.42); g.add(lamp); g.userData.lamp = lamp;
+  sph(lamp, 0.022, 0, 0, 0, ownBasic({ color: 0xffd070 }), 1, 1.6, 1, 8); { const s = ownSprite(glowTex, 0xffa040); s.scale.setScalar(0.7); lamp.add(s); }
   const wh = new THREE.Mesh(geo('bwh2', () => new THREE.TorusGeometry(0.17, 0.04, 8, 20)), lm('#1e1e1e'));
   wh.rotation.y = Math.PI / 2; wh.position.set(0, 0.2, 0.55); wh.castShadow = true; g.add(wh);
   for (const s of [-1, 1]) {
@@ -25244,11 +25265,26 @@ const HA_BUILD = {
   pet_lion: haLion, pet_robot: haRobot, pet_fish: haFish, pet_ghost: haGhost, pet_deer: g => { haDeer(g); g.scale.setScalar(0.72); },
   pet_moonrabbit: g => haRabbit(g, { moon: 1, s: 0.7 }),
 };
+// 限定寵物腳下的光圈（設計師第十二次紙條 22）：#E056FD、#00D2D3、#FFFFFF 三色流過去，一圈都是那個節日的小圖案（圖案是 dex.js 的 holMotif 畫的），外面一圈往上的三色光
+const HA_RING = { pet_lion: 0.62, pet_robot: 0.48, pet_fish: 0.62, pet_ghost: 0.52, pet_deer: 0.66, pet_moonrabbit: 0.5 };
+function haLimitRing(g, k) {
+  const R = HA_RING[k], hol = HOL_REWARDS[k.slice(4)].hol;
+  const ring = new THREE.Mesh(geo('limRing', () => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)), ownBasic({ map: haTex('limRing:' + hol, 768, 768, (c, w) => drawLimitRing(c, w, hol)), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  ring.scale.setScalar(R); ring.position.y = 0.04; ring.renderOrder = 3; g.add(ring);
+  const halo = new THREE.Mesh(geo('limHalo', () => new THREE.CylinderGeometry(1, 1, 0.34, 40, 1, true).translate(0, 0.17, 0)), ownBasic({ map: haTex('limHalo', 256, 32, (c, w, h) => {
+    const im = c.createImageData(w, h), cols = LIMIT_COLS.map(q => { const v = new THREE.Color().set(q).getHex(SRGB); return [v >> 16, v >> 8 & 255, v & 255]; });
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = x / w * 3, i0 = Math.floor(u) % 3, f = u - Math.floor(u), a = cols[i0], b = cols[(i0 + 1) % 3], p = (y * w + x) * 4; for (let q = 0; q < 3; q++) im.data[p + q] = a[q] + (b[q] - a[q]) * f; im.data[p + 3] = 190 * (y / h) ** 1.6; }
+    c.putImageData(im, 0, 0);
+  }), transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  halo.scale.set(R, 1, R); halo.renderOrder = 3; g.add(halo);
+  return { ring, halo, R };
+}
 function haBuild(w) {
   const g = new THREE.Group(), body = haGrp(g);
   HA_BUILD[w.k](body, w);
   haSeal(body);
-  return { g, body, u: body.userData, k: w.k, ph: Math.random() * 6, walk: 0, lx: w.x, ly: w.y, y: 0, blink: 2 + Math.random() * 3 };
+  const lim = HA_RING[w.k] ? haLimitRing(g, w.k) : null;
+  return { lim,  g, body, u: body.userData, k: w.k, ph: Math.random() * 6, walk: 0, lx: w.x, ly: w.y, y: 0, blink: 2 + Math.random() * 3 };
 }
 // 年獸頭上的血量條（打了幾下／要打幾下）
 function haBar(o, hits, need) {
@@ -25363,6 +25399,7 @@ function haAnimate(o, w, t, dt) {
       u.hd.rotation.set(Math.sin(t * 0.8 + o.ph) * 0.08, Math.sin(t * 0.5 + o.ph) * 0.35, 0);
       break;
   }
+  if (o.lim) { o.lim.ring.rotation.y = t * 0.35; o.lim.halo.rotation.y = -t * 0.9; o.lim.ring.scale.setScalar(o.lim.R * (1 + 0.04 * Math.sin(t * 2.6 + o.ph))); o.lim.halo.material.opacity = 0.55 + 0.25 * Math.sin(t * 2.1); }
   if (HA_TOP[o.k]) haPrank(o, !!w.prank, t, dt, HA_TOP[o.k]);
 }
 
@@ -25518,6 +25555,7 @@ function haFriend(f, r, v, t, dt, out) {
   if (look.fx === 'heart' || look.fx === 'snow') haFoot(A, f, look.fx, t); else if (A.trail.length) { for (const m of A.trail) disposeGroup(m); A.trail.length = 0; }
   out.push({ id: f.id, wear: look.wear, fx: look.fx, pet: look.pet, steps: A.trail.length });
   if (!look.pet || !HA_BUILD['pet_' + look.pet]) return null;
+  if (look.m && look.m.src === 'hol' && look.m.k === look.pet) return null;   // 正在騎、帶在身邊的那一隻由 syncMounts 畫
   // 寵物跟在朋友的右後方
   const P = A.pet || (A.pet = { x: f.x, y: f.y, face: f.face });
   const tx = f.x - Math.cos(f.face) * 0.9 + Math.sin(f.face) * 0.8, ty = f.y - Math.sin(f.face) * 0.9 - Math.cos(f.face) * 0.8, dx = tx - P.x, dy = ty - P.y, d = Math.hypot(dx, dy);
@@ -25695,3 +25733,457 @@ function syncLobby0(t) {
   });
 }
 window.lobby0Info = () => ({ built: !!(lobby0 && houseGroup && isLobby()), frames: lobby0 ? lobby0.frames.map(f => f.key) : [] });
+
+// ====================================================================
+// 第二世界的天氣和紅月的眼睛（設計師第十二次紙條；邏輯在 garden2.js）：
+// 乾旱天：樹籬、草地、樹葉、花照著 wx2K.dry 慢慢枯黃，地上裂開，天空變成刺眼的土黃色、一顆大太陽（溫室裡的不會）；
+// 古雪：黑色的雪片、地上積一層黑雪、天空變暗；萬物甦醒的紅月：樹籬上睜開一顆一顆真的眼球（血絲、眼皮、會眨、會跟著你轉、眼神會飄）；
+// 噴水池（三層的圓形石頭噴水池）、放進去洗的水果、被永凍水晶梨凍住的怪物外面的冰
+// ====================================================================
+const wx2K = { dry: 0, snow: 0, cover: 0 };   // 0～1：枯萎了多少、天空被黑雪遮了多少、地上積了多少黑雪
+let wither2 = null, wither2G = null, crack2 = null, cover2 = null, sun2 = null, snow2Pts = null, fount2 = null;
+const C2 = (r, g, b) => new THREE.Color(r, g, b);
+const lum2 = c => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
+// 有貼圖的（樹籬、草、草地、小路）：在著色器裡只把綠色的地方換成同樣深淺的枯黃色（石頭、泥土不變），溫室裡面不變；古雪蓋上一層黑
+const w2U = { uW2: { value: new THREE.Vector2() }, uGH2: { value: new THREE.Vector4() } };
+function witherShader2(m) {
+  if (m.userData.w2) return;
+  m.userData.w2 = true;
+  const old = m.onBeforeCompile;
+  m.onBeforeCompile = sh => {
+    old(sh); Object.assign(sh.uniforms, w2U);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 uW2;\nuniform vec4 uGH2;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        if (uW2.x + uW2.y > 0.0 && !(vLMPos.x > uGH2.x && vLMPos.x < uGH2.z && vLMPos.z > uGH2.y && vLMPos.z < uGH2.w)) {
+          vec3 w2c = diffuseColor.rgb; float w2L = dot(w2c, vec3(0.2126, 0.7152, 0.0722));
+          float w2G = smoothstep(0.02, 0.3, (w2c.g - max(w2c.r, w2c.b)) / max(0.004, w2c.g));
+          vec3 w2D = w2L * mix(vec3(1.55, 0.86, 0.3), vec3(2.3, 1.55, 0.7), smoothstep(0.02, 0.22, w2L));
+          w2c = mix(w2c, mix(w2c * vec3(1.06, 1.0, 0.84), w2D, w2G), uW2.x);
+          w2c = mix(w2c, vec3(0.012, 0.013, 0.02) + w2L * vec3(0.2, 0.22, 0.3), uW2.y * 0.8);
+          diffuseColor.rgb = w2c;
+        }`);
+  };
+  m.customProgramCacheKey = () => 'lightmap-w2'; m.needsUpdate = true;
+}
+// 找出花園裡綠油油的材質（溫室裡種的東西不算）：有貼圖的交給 witherShader2，單色的換成同樣深淺的枯黃色
+function collectWither2() {
+  const list = [], seen = new Set();
+  const add = (m, dry, cov) => { if (!m || seen.has(m)) return; seen.add(m); list.push({ m, base: m.color.clone(), dry, cov }); };
+  const tint = m => { const L = Math.max(0.02, lum2(m.color)); return [C2(L * 1.7, L * 1.05, L * 0.42), C2(0.018 + L * 0.12, 0.02 + L * 0.12, 0.03 + L * 0.16)]; };
+  const leafy = o => {
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!m || !m.color || m.isSpriteMaterial) continue;
+      const img = m.map && m.map.image;
+      if (img && (img === hedgeTex.image || img === bladeTex.image)) witherShader2(m);
+      else if (!m.map && m.color.g > m.color.r * 1.12 && m.color.g > m.color.b * 1.12) add(m, ...tint(m));
+    }
+  };
+  houseGroup.traverse(o => { if (o.isMesh && !o.userData.noWither) leafy(o); });
+  for (const f of FURN) {
+    const r = furn3d[f.id]; if (!r || !r.g || f.type === 'plots' || inGreenhouse2(f.x + f.w / 2, f.y + f.h / 2)) continue;
+    const petals = f.type === 'flowerbed' || f.type === 'bigflower';
+    r.g.traverse(o => { if (!o.isMesh) return; if (petals && !o.material.map) add(o.material, ...tint(o.material)); else if (petals) add(o.material, C2(0.62, 0.42, 0.25), C2(0.2, 0.2, 0.26)); else leafy(o); });
+  }
+  for (const im of houseGroup.children) if (im.userData.petals2) add(im.material, C2(0.42, 0.25, 0.12), C2(0.2, 0.2, 0.26));
+  for (const k of new Set([...ROOMS.map(r => r.floor), 'wood'])) if (floorMats[k]) witherShader2(floorMats[k]);
+  if (sky2) for (const f of sky2.far) f[2] = tint({ color: f[1] });   // 樹籬外面的樹和草地（updateSky2 每一幀自己算顏色）
+  return list;
+}
+const _w2a = new THREE.Color();
+function applyWither2() {
+  const GH = GARDEN_W2.greenhouse; w2U.uW2.value.set(wx2K.dry, wx2K.cover); w2U.uGH2.value.set(GH.x0, GH.y0, GH.x1 + 1, GH.y1 + 1);
+  for (const w of wither2) w.m.color.copy(w.base).lerp(_w2a.copy(w.base).multiply(w.m.map ? w.dry : ONE2).lerp(w.dry, w.m.map ? 0 : 1), wx2K.dry).lerp(w.m.map ? _w2a.copy(w.base).multiply(w.cov) : w.cov, wx2K.cover * 0.85);
+}
+const ONE2 = new THREE.Color(1, 1, 1);
+// 乾裂的地面：抖動格點的 Voronoi，離兩個點一樣遠的地方就是裂縫（可以無縫重複）
+function crackTex2() {
+  return canvasTex(256, 256, (c, w, h) => {
+    const N = 7, rr = seeded(8123), pts = Array.from({ length: N * N }, () => [rr() * 0.8 + 0.1, rr() * 0.8 + 0.1]), img = c.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const u = x / w * N, v = y / h * N, cx = Math.floor(u), cy = Math.floor(v);
+      let a = 9, b = 9;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const p = pts[((cy + j + N) % N) * N + ((cx + i + N) % N)], d = Math.hypot(cx + i + p[0] - u, cy + j + p[1] - v);
+        if (d < a) { b = a; a = d; } else if (d < b) b = d;
+      }
+      const k = clamp(1 - (b - a) / 0.075, 0, 1), i = (y * w + x) * 4;
+      img.data[i] = 46; img.data[i + 1] = 30; img.data[i + 2] = 16; img.data[i + 3] = 235 * k * k + 26 * clamp(1 - (b - a) / 0.3, 0, 1);
+    }
+    c.putImageData(img, 0, 0);
+  }, true);
+}
+// 積在地上的黑雪：一塊一塊蓬鬆的黑色，邊緣參差，裡面有一點一點冷冷的反光
+function coverTex2() {
+  return canvasTex(256, 256, (c, w, h) => {
+    const rr = seeded(5521);
+    for (let i = 0; i < 520; i++) {
+      const x = rr() * w, y = rr() * h, r = 6 + rr() * 22;
+      for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) {
+        if (x + ox < -r || x + ox > w + r || y + oy < -r || y + oy > h + r) continue;
+        const g = c.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r); g.addColorStop(0, 'rgba(18,20,30,.5)'); g.addColorStop(1, 'rgba(18,20,30,0)');
+        c.fillStyle = g; c.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+      }
+    }
+    for (let i = 0; i < 700; i++) { c.fillStyle = `rgba(${150 + rr() * 70 | 0},${165 + rr() * 60 | 0},${200 + rr() * 55 | 0},${(0.15 + rr() * 0.5).toFixed(2)})`; c.fillRect(rr() * w, rr() * h, 1, 1); }
+  });
+}
+function overlay2(tex, y, scale, soil) {   // soil：只鋪在泥土和草地上（石板不會裂）
+  const gs = [];
+  for (const r of ROOMS) { if (r.id === 'bedroom' || (soil && r.floor === 'stone')) continue; const g = new THREE.PlaneGeometry(r.w, r.h); scaleUV(g, r.w / scale, r.h / scale); g.rotateX(-Math.PI / 2); g.translate(r.x + r.w / 2, y, r.y + r.h / 2); gs.push(g); }
+  const m = new THREE.Mesh(mergeGeos(gs.map(g => g.toNonIndexed())), ownLM('#ffffff', { map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  m.userData.ownGeo = true; m.userData.noWither = true; m.visible = false; m.renderOrder = 1; houseGroup.add(m);
+  return m;
+}
+
+// ---------- 紅月的眼睛 ----------
+// 眼球貼圖（球面，正面 u = 0.25）：泛黃、充血的眼白，血絲從眼角彎彎曲曲往虹膜長、會分岔；虹膜一絲一絲的纖維、深色的外圈；濕濕的亮點
+let bloodEyeTex = null, lidTex2 = null;
+function makeBloodEye() {
+  if (bloodEyeTex) return;
+  bloodEyeTex = canvasTex(1024, 512, (c, W, H) => {
+    const cx = W / 4, cy = H / 2, rr = seeded(60613);
+    c.fillStyle = '#7a1f18'; c.fillRect(0, 0, W, H);
+    const g = c.createRadialGradient(cx, cy, 60, cx, cy, 300);
+    g.addColorStop(0, '#f1e6d2'); g.addColorStop(0.35, '#ead8c2'); g.addColorStop(0.62, '#dba990'); g.addColorStop(0.85, '#b5533f'); g.addColorStop(1, '#7a1f18');
+    c.fillStyle = g; c.fillRect(0, 0, W * 0.62, H);
+    for (let i = 0; i < 60; i++) { const a = rr() * 7, d = 100 + rr() * 170, r = 12 + rr() * 40, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d, q = c.createRadialGradient(x, y, 0, x, y, r), col = i % 4 ? '190,40,30' : '205,175,90'; q.addColorStop(0, `rgba(${col},${(0.08 + rr() * 0.16).toFixed(2)})`); q.addColorStop(1, `rgba(${col},0)`); c.fillStyle = q; c.fillRect(x - r, y - r, r * 2, r * 2); }
+    // 血絲：從外圍往中間長，越來越細，一路分岔
+    c.lineCap = 'round';
+    const vein = (x, y, a, w, n, dark) => {
+      for (let i = 0; i < n; i++) {
+        const d = Math.hypot(x - cx, y - cy); if (d < 92 + rr() * 26) return;
+        a += (rr() - 0.5) * 0.75; const to = Math.atan2(cy - y, cx - x); a += Math.atan2(Math.sin(to - a), Math.cos(to - a)) * 0.16;
+        const s = 5 + rr() * 7, nx = x + Math.cos(a) * s, ny = y + Math.sin(a) * s;
+        c.strokeStyle = `rgba(${dark ? '118,6,8' : '176,18,16'},${(0.35 + w * 0.17).toFixed(2)})`; c.lineWidth = w;
+        c.beginPath(); c.moveTo(x, y); c.lineTo(nx, ny); c.stroke();
+        x = nx; y = ny; w = Math.max(0.55, w * 0.955);
+        if (rr() < 0.13 && w > 0.7) vein(x, y, a + (rr() < 0.5 ? 1 : -1) * (0.4 + rr() * 0.6), w * 0.68, n - i, dark);
+      }
+    };
+    for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 2 + rr() * 0.14, d = 215 + rr() * 40; vein(cx + Math.cos(a) * d, cy + Math.sin(a) * d, a + Math.PI, 1.5 + rr() * 2.4, 34, rr() < 0.35); }
+    // 虹膜
+    const R = 80, sh = c.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.28); sh.addColorStop(0, 'rgba(60,20,14,.75)'); sh.addColorStop(1, 'rgba(60,20,14,0)'); c.fillStyle = sh; c.beginPath(); c.arc(cx, cy, R * 1.28, 0, 7); c.fill();
+    const ir = c.createRadialGradient(cx, cy, 20, cx, cy, R); ir.addColorStop(0, '#c98a2c'); ir.addColorStop(0.4, '#8d5a22'); ir.addColorStop(0.75, '#4f3a22'); ir.addColorStop(1, '#150c08');
+    c.fillStyle = ir; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fill();
+    for (let i = 0; i < 230; i++) { const a = rr() * 7, r0 = 28 + rr() * 16, r1 = 46 + rr() * 30; c.strokeStyle = rr() < 0.5 ? `rgba(240,200,110,${(0.1 + rr() * 0.35).toFixed(2)})` : `rgba(30,14,6,${(0.15 + rr() * 0.4).toFixed(2)})`; c.lineWidth = 0.7 + rr() * 1.3; c.beginPath(); c.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); c.quadraticCurveTo(cx + Math.cos(a + 0.05) * (r0 + r1) / 2, cy + Math.sin(a + 0.05) * (r0 + r1) / 2, cx + Math.cos(a + (rr() - 0.5) * 0.12) * r1, cy + Math.sin(a + (rr() - 0.5) * 0.12) * r1); c.stroke(); }
+    c.fillStyle = '#050203'; c.beginPath(); for (let i = 0; i <= 40; i++) { const a = i / 40 * Math.PI * 2, r = 31 + Math.sin(a * 5) * 0.9 + Math.sin(a * 9 + 1) * 0.7; c.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); } c.fill();
+    const hl = c.createRadialGradient(cx - 26, cy - 30, 1, cx - 26, cy - 30, 17); hl.addColorStop(0, 'rgba(255,255,255,.95)'); hl.addColorStop(0.45, 'rgba(255,245,240,.7)'); hl.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = hl; c.fillRect(cx - 46, cy - 50, 40, 40);
+    c.fillStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.ellipse(cx + 24, cy + 30, 8, 5, -0.6, 0, 7); c.fill();
+  }, true);
+  // 眼皮：暗紅發紫、皺皺的皮，邊緣（v = 0 那一頭是球的赤道）紅腫潮濕
+  lidTex2 = canvasTex(256, 128, (c, w, h) => {
+    const rr = seeded(778), g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#3a2a22'); g.addColorStop(0.6, '#5c3630'); g.addColorStop(0.9, '#8a3a34'); g.addColorStop(1, '#c2574c');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 26; i++) { const y = rr() * h; c.strokeStyle = `rgba(20,8,8,${(0.18 + rr() * 0.3).toFixed(2)})`; c.lineWidth = 0.8 + rr() * 1.8; c.beginPath(); for (let x = 0; x <= w; x += 16) c.lineTo(x, y + Math.sin(x / w * Math.PI * 4 + i) * 3 + (rr() - 0.5) * 2); c.stroke(); }
+    for (let i = 0; i < 40; i++) { c.strokeStyle = `rgba(150,20,24,${(0.15 + rr() * 0.25).toFixed(2)})`; c.lineWidth = 0.8; const x = rr() * w, y = rr() * h; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + 8, y + rr() * 14, x + rr() * 20 - 10, y + 18 + rr() * 14); c.stroke(); }
+  });
+}
+// 樹籬上的眼睛：一群一群（一顆大的旁邊擠著幾顆小的），眼球埋一半在葉子裡；每一顆自己會眨眼、眼神會飄，但一直轉回來看你
+function buildEyes2(wallList) {
+  makeBloodEye();
+  const list = [], r = seeded(20261), GW = GARDEN_W2, GH = GW.greenhouse;
+  for (const [x, y] of wallList) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nx = x + dx, ny = y + dy;
+    if (!inMap(nx, ny) || tiles[ny][nx] === 0 || (x >= GH.x0 && x <= GH.x1 && y >= GH.y0 && y <= GH.y1)) continue;
+    if (r() > 0.32 || list.length > 260) continue;
+    const outer = x === 0 || y === 0 || x === MAP_W - 1 || y === MAP_H - 1, H = (outer ? GW.hedgeOut * 0.75 : GW.hedge) - 0.3;
+    const u0 = (r() - 0.5) * 0.5, h0 = 0.55 + r() * (H - 0.6), n = 1 + Math.floor(r() * 3.4);
+    for (let i = 0; i < n; i++) {
+      const R = i ? 0.045 + r() * 0.05 : 0.09 + r() * 0.07, a = r() * 7, d = i ? 0.17 + r() * 0.14 : 0, u = clamp(u0 + Math.cos(a) * d, -0.45, 0.45), h = clamp(h0 + Math.sin(a) * d, 0.2, H + 0.15);
+      if (list.some(e => Math.hypot(e.x - (x + 0.5 + dx * 0.5 + (dy ? u : 0)), e.y - h, e.z - (y + 0.5 + dy * 0.5 + (dx ? u : 0))) < (e.r + R) * 1.05)) continue;
+      list.push({ x: x + 0.5 + dx * 0.5 + (dy ? u : 0), y: h, z: y + 0.5 + dy * 0.5 + (dx ? u : 0), r: R, base: Math.atan2(dx, dy), roll: (r() - 0.5) * 0.7, yaw: 0, pitch: 0, oy: 0, op: 0, sac: r() * 2, blink: r() * 6, lid: 1, open: 0.98 + r() * 0.35, wake: r() * 2.5 });
+    }
+  }
+  const eyeM = wetEyeMat(bloodEyeTex, 0x6a4038, 0x887777, { emissiveMap: bloodEyeTex, fog: true });
+  const eyeG = geo('eye2ball', () => new THREE.SphereGeometry(1, 18, 12)), lidG = geo('eye2lid', () => new THREE.SphereGeometry(1.1, 16, 5, 0, Math.PI * 2, 0, Math.PI / 2));
+  const lidM = ownLM('#ffffff', { map: lidTex2, side: THREE.DoubleSide, shade: 0.6, emissive: 0x1a0606 });
+  const mk = (g, m) => { const im = new THREE.InstancedMesh(g, m, Math.max(1, list.length)); im.frustumCulled = false; im.userData.noWither = true; im.visible = false; houseGroup.add(im); return im; };
+  wallEyes = { list, ball: mk(eyeG, eyeM), up: mk(lidG, lidM), low: mk(lidG, lidM), on: 0 };
+}
+const _qb = new THREE.Quaternion(), _ql = new THREE.Quaternion(), _sv = new THREE.Vector3();
+// 眼神：大部分時間盯著你的臉，偶爾突然飄開再猛然轉回來，中間一直有很小的抖動（真的眼睛就是這樣一跳一跳地動）
+function gaze2(e, dt, wantYaw, wantPitch, maxYaw, maxPitch) {
+  e.sac -= dt;
+  if (e.sac <= 0) { const away = Math.random() < 0.22; e.oy = (Math.random() - 0.5) * (away ? 1.7 : 0.1); e.op = (Math.random() - 0.5) * (away ? 0.9 : 0.08); e.sac = away ? 0.25 + Math.random() * 0.7 : 0.4 + Math.random() * 2.4; }
+  const k = 1 - Math.exp(-dt * 22);
+  e.yaw += (clamp(wantYaw + e.oy, -maxYaw, maxYaw) - e.yaw) * k; e.pitch += (clamp(wantPitch + e.op, -maxPitch, maxPitch) - e.pitch) * k;
+}
+function syncEyes2(t, dt, on) {
+  const W = wallEyes, p = G.p;
+  if (!W || !W.list) return;
+  W.on = clamp(W.on + (on ? dt : -dt * 2) / 3.2, 0, 1.6);   // 天一黑一顆一顆睜開、天亮慢慢閉上
+  const show = W.on > 0;
+  for (const m of [W.ball, W.up, W.low]) m.visible = show;
+  if (!show) return;
+  const eyeH = EYE + (p.z || 0);
+  W.list.forEach((e, i) => {
+    const dx = p.x - e.x, dz = p.y - e.z, d = Math.hypot(dx, dz);
+    let rel = Math.atan2(dx, dz) - e.base; rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+    gaze2(e, dt, rel, -Math.atan2(eyeH - e.y, Math.max(0.3, d)), 0.98, 0.6);
+    e.blink -= dt; if (e.blink < -0.24) e.blink = 1.2 + Math.random() * 6;
+    const awake = clamp((W.on * 3.2 - e.wake) / 0.6, 0, 1), shut = e.blink < 0 ? 1 - Math.abs(e.blink + 0.12) / 0.12 : 0, near = d < 2.2 ? 1.18 : 1;   // 靠近牠會睜得更大
+    e.lid = e.open * near * awake * (1 - clamp(shut, 0, 1));
+    _e.set(0, e.base, e.roll, 'YXZ'); _qb.setFromEuler(_e);
+    _e.set(e.pitch, e.yaw, 0, 'YXZ'); _ql.setFromEuler(_e);
+    _v.set(e.x, e.y, e.z); _sv.setScalar(e.r * (0.35 + 0.65 * Math.min(1, awake * 1.5)));
+    W.ball.setMatrixAt(i, _m4.compose(_v, _q.copy(_qb).multiply(_ql), _sv));
+    _e.set(-e.lid * 0.92, 0, 0, 'YXZ'); W.up.setMatrixAt(i, _m4.compose(_v, _q.copy(_qb).multiply(_ql.setFromEuler(_e)), _sv));
+    _e.set(Math.PI + e.lid * 0.62, 0, 0, 'YXZ'); W.low.setMatrixAt(i, _m4.compose(_v, _q.copy(_qb).multiply(_ql.setFromEuler(_e)), _sv));
+  });
+  for (const m of [W.ball, W.up, W.low]) m.instanceMatrix.needsUpdate = true;
+}
+
+// ---------- 噴水池：三層的圓形石頭噴水池（家具的範圍 3×3 格） ----------
+function buildFountain2(f, g, r, W, D) {
+  const cx = W / 2, cz = D / 2;
+  const stoneT = canvasTex(256, 256, (c, w, h) => {
+    const rr = seeded(4242); c.fillStyle = '#b4ac9c'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2600; i++) { const v = rr() < 0.5 ? '70,62,50' : '235,228,212'; c.fillStyle = `rgba(${v},${(rr() * 0.16).toFixed(2)})`; const s = 1 + rr() * 4; c.fillRect(rr() * w, rr() * h, s, s); }
+    for (let i = 0; i < 34; i++) { const x = rr() * w, l = 30 + rr() * 120, q = c.createLinearGradient(0, 0, 0, l); q.addColorStop(0, 'rgba(60,70,40,.38)'); q.addColorStop(1, 'rgba(60,70,40,0)'); c.save(); c.translate(x, rr() * 60); c.fillStyle = q; c.fillRect(0, 0, 3 + rr() * 9, l); c.restore(); }   // 水痕和青苔
+    for (let i = 0; i < 12; i++) { c.strokeStyle = 'rgba(50,44,36,.35)'; c.lineWidth = 0.8; c.beginPath(); let x = rr() * w, y = rr() * h; c.moveTo(x, y); for (let k = 0; k < 8; k++) c.lineTo(x += (rr() - 0.5) * 26, y += rr() * 16); c.stroke(); }
+  });
+  const st = ownLM('#ffffff', { map: stoneT }); st.userData.maps = [stoneT];
+  const lathe = (key, pts, seg = 36) => { const m = new THREE.Mesh(geo(key, () => new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg)), st); m.position.set(cx, 0, cz); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+  st.side = THREE.DoubleSide;
+  lathe('ft2basin', [[1.46, 0], [1.46, 0.07], [1.38, 0.1], [1.35, 0.34], [1.42, 0.4], [1.47, 0.46], [1.45, 0.52], [1.3, 0.52], [1.26, 0.46], [1.24, 0.12], [0.2, 0.1]], 40);   // 外面的大水池
+  lathe('ft2stem', [[0.42, 0.1], [0.4, 0.2], [0.24, 0.28], [0.18, 0.42], [0.26, 0.58], [0.28, 0.68], [0.17, 0.82], [0.2, 0.92], [0.5, 1.0], [0.76, 1.1], [0.8, 1.16], [0.74, 1.17], [0.46, 1.06], [0.1, 1.04]], 32);   // 柱子和中間那一層
+  lathe('ft2top', [[0.16, 1.04], [0.11, 1.16], [0.09, 1.3], [0.14, 1.4], [0.12, 1.48], [0.28, 1.56], [0.42, 1.64], [0.44, 1.69], [0.39, 1.69], [0.24, 1.61], [0.06, 1.6], [0.05, 1.7], [0.1, 1.78], [0.09, 1.88], [0, 1.96]], 28);   // 最上面一層和松果
+  // 水：每一層的水面，上面一層的水從邊緣流下來
+  const wt = canvasTex(128, 128, (c, w, h) => { const rr = seeded(99); c.fillStyle = 'rgba(120,180,205,.62)'; c.fillRect(0, 0, w, h); for (let i = 0; i < 60; i++) { c.strokeStyle = `rgba(235,250,255,${(0.1 + rr() * 0.4).toFixed(2)})`; c.lineWidth = 0.8 + rr() * 1.4; c.beginPath(); c.ellipse(rr() * w, rr() * h, 4 + rr() * 16, 2 + rr() * 7, rr() * 3, 0, 5); c.stroke(); } });
+  const ft = canvasTex(256, 64, (c, w, h) => { const rr = seeded(101); for (let i = 0; i < 150; i++) { const x = rr() * w, y = rr() * h, l = 14 + rr() * 44, q = c.createLinearGradient(0, y, 0, y + l); q.addColorStop(0, 'rgba(235,250,255,0)'); q.addColorStop(0.5, `rgba(235,250,255,${(0.2 + rr() * 0.55).toFixed(2)})`); q.addColorStop(1, 'rgba(235,250,255,0)'); c.fillStyle = q; for (const oy of [0, -h]) { c.save(); c.translate(0, oy); c.fillRect(x, y, 0.8 + rr() * 2.4, l); c.restore(); } } });
+  const wm = ownPhong('#ffffff', { map: wt, transparent: true, specular: 0x99bbcc, shininess: 90, depthWrite: false }), fm = ownLM('#e8f6ff', { map: ft, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  wm.userData.maps = [wt]; fm.userData.maps = [ft];
+  r.surf = [];
+  for (const [y, R] of [[0.43, 1.25], [1.135, 0.73], [1.665, 0.39]]) { const m = new THREE.Mesh(geo('ft2w' + R, () => new THREE.CircleGeometry(R, 32)), wm); m.rotation.x = -Math.PI / 2; m.position.set(cx, y, cz); m.userData.noWither = true; g.add(m); r.surf.push(m); }
+  for (const [y0, y1, r0, r1] of [[1.68, 1.14, 0.44, 0.53], [1.15, 0.43, 0.8, 0.93]]) { const h = y0 - y1, m = new THREE.Mesh(geo('ft2f' + r0, () => { const q = new THREE.CylinderGeometry(r0, r1, h, 36, 4, true), P = q.attributes.position; for (let i = 0; i < P.count; i++) { const k = Math.max(0, (h / 2 - P.getY(i)) / h), s = (r0 + (r1 - r0) * Math.sqrt(k)) / Math.hypot(P.getX(i), P.getZ(i)); P.setX(i, P.getX(i) * s); P.setZ(i, P.getZ(i) * s); } return q; }), fm); m.position.set(cx, (y0 + y1) / 2, cz); m.renderOrder = 2; g.add(m); }
+  // 噴起來的水珠
+  const N = 150, pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+  const pm = new THREE.PointsMaterial({ size: 0.045, map: glowTex, color: 0xd8f0ff, transparent: true, opacity: 0.75, depthWrite: false }); pm.userData.own = true;
+  r.jet = new THREE.Points(pg, pm); r.jet.userData.ownGeo = true; r.jet.position.set(cx, 0, cz); r.jet.frustumCulled = false; g.add(r.jet);
+  r.jets = Array.from({ length: N }, (_, i) => ({ a: rnd() * 7, k: i % 3, u: rnd(), s: 0.7 + rnd() * 0.6 }));
+  r.waterMat = wm; r.fallMat = fm; r.fruit = null; r.top = 1.9;
+  r.g.name = 'fountain2';
+}
+function syncFountain2(t) {
+  const r = furn3d.bathtub;
+  if (!r || !r.jets) return;
+  r.waterMat.map.offset.set(Math.sin(t * 0.3) * 0.08, t * 0.05); r.fallMat.map.offset.y = t * 0.9;
+  const P = r.jet.geometry.attributes.position;
+  r.jets.forEach((j, i) => {   // k 0：從最上面噴起來；1、2：從兩層的邊緣濺下去的水花
+    const u = (j.u + t * (j.k ? 1.1 : 0.75) * j.s) % 1;
+    if (j.k === 0) { const R = u * 0.42 * j.s, y = 1.95 + u * 1.5 - u * u * 1.95; P.setXYZ(i, Math.cos(j.a) * R, y, Math.sin(j.a) * R); }
+    else { const R = (j.k === 1 ? 0.53 : 0.93) + u * 0.12 * j.s, y0 = j.k === 1 ? 1.14 : 0.43; P.setXYZ(i, Math.cos(j.a) * R, y0 + u * 0.35 - u * u * 0.42, Math.sin(j.a) * R); }
+  });
+  P.needsUpdate = true;
+  // 洗水果：在水面上轉、上下浮，最後亮晶晶地跳起來
+  const w = G.wash2, key = w ? w.k + (w.m || '') : '';
+  if (r.fruitKey !== key) { if (r.fruit) disposeGroup(r.fruit); r.fruit = null; r.fruitKey = key; if (w) { r.fruit = new THREE.Group(); fruit3D2(r.fruit, w.k, null, w.m); const s = ownSprite(glowTex, 0xbfe8ff); s.scale.setScalar(0.3); s.position.y = 0.05; r.fruit.add(s); r.fruit.scale.setScalar(1.9); r.g.add(r.fruit); } }
+  if (r.fruit && w) { const u = 1 - w.t / 2.6, a = u * 9; r.fruit.position.set(1.5 + Math.cos(a) * 1.05, 0.4 + Math.sin(t * 5) * 0.03 + Math.max(0, u - 0.8) * 2.4, 1.5 + Math.sin(a) * 1.05); r.fruit.rotation.set(Math.sin(t * 4) * 0.5, t * 5, 0); }
+}
+
+// ---------- 黑色的雪 ----------
+function syncSnow2(dt, on) {
+  if (!on && (!snow2Pts || wx2K.snow < 0.02)) { if (snow2Pts) snow2Pts.m.visible = false; return; }
+  if (!snow2Pts) {
+    const N = 1100, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    const tx = canvasTex(64, 64, (c) => {   // 一片一片不規則的雪：中間黑、邊緣一點冷灰（晚上才看得到輪廓）
+      const rr = seeded(31); for (let i = 0; i < 16; i++) { const a = rr() * 7, d = rr() * 14, r = 7 + rr() * 9, x = 32 + Math.cos(a) * d, y = 32 + Math.sin(a) * d, q = c.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, 'rgba(5,6,10,.95)'); q.addColorStop(0.7, 'rgba(24,27,38,.6)'); q.addColorStop(0.9, 'rgba(120,132,165,.25)'); q.addColorStop(1, 'rgba(120,132,165,0)'); c.fillStyle = q; c.fillRect(0, 0, 64, 64); }
+    });
+    const m = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.2, map: tx, transparent: true, depthWrite: false })); m.frustumCulled = false; scene.add(m);
+    snow2Pts = { m, N, v: Array.from({ length: N }, () => ({ x: 0, y: -1, z: 0, s: Math.random() })), init: false };
+  }
+  const S = snow2Pts, P = S.m.geometry.attributes.position.array, p = G.p, R = 9, TOP = 7;
+  S.m.visible = true; S.m.material.opacity = clamp(wx2K.snow * 1.3, 0, 1);
+  for (let i = 0; i < S.N; i++) {
+    const q = S.v[i];
+    if (!S.init || q.y < 0 || Math.abs(q.x - p.x) > R || Math.abs(q.z - p.y) > R) { q.x = p.x + (Math.random() * 2 - 1) * R; q.z = p.y + (Math.random() * 2 - 1) * R; q.y = S.init && on ? TOP * (0.6 + Math.random() * 0.4) : Math.random() * TOP; }
+    q.y -= dt * (0.9 + q.s * 0.8); q.x += (0.55 + Math.sin(G.time * 0.8 + q.s * 9) * 0.4) * dt; q.z += Math.cos(G.time * 0.6 + q.s * 7) * 0.25 * dt;
+    const hide = inGreenhouse2(q.x, q.z) && q.y < GARDEN_W2.greenhouse.ridge;
+    P[i * 3] = q.x; P[i * 3 + 1] = hide ? -50 : q.y; P[i * 3 + 2] = q.z;
+  }
+  S.init = true; S.m.geometry.attributes.position.needsUpdate = true;
+}
+
+// ---------- 被永凍水晶梨凍住的怪物：外面一層冰（每個世界都有） ----------
+const iceMap2 = new Map();
+function syncIce2() {
+  for (const e of G.enemies) {
+    if (!(e.iceT > 0)) continue;
+    let m = iceMap2.get(e);
+    if (!m) {
+      const g = geo('ice2shell', () => { const q = new THREE.IcosahedronGeometry(1, 2).toNonIndexed(), P = q.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = 1 + 0.14 * Math.sin(x * 7.1 + y * 3.3) * Math.cos(z * 6.7 - y * 5.1); P.setXYZ(i, x * k, y * k, z * k); } q.computeVertexNormals(); return q; });
+      m = new THREE.Mesh(g, ownPhong('#a8dcff', { transparent: true, opacity: 0.5, specular: 0xffffff, shininess: 120, flatShading: true, emissive: 0x16384a, depthWrite: false })); m.renderOrder = 3;
+      const h = Math.min(9, REACH_H[e.kind] || Math.max(1.3, targetH(e))); m.scale.set(0.42 + h * 0.16, h * 0.56, 0.42 + h * 0.16); m.userData.h = h; scene.add(m); iceMap2.set(e, m);
+    }
+    m.position.set(e.x, floorH(e.x, e.y) + (e.z || 0) + m.userData.h * 0.5, e.y); m.material.opacity = 0.5 * Math.min(1, e.iceT * 2);
+  }
+  for (const [e, m] of iceMap2) if (!(e.iceT > 0) || !G.enemies.includes(e)) { scene.remove(m); m.material.dispose(); iceMap2.delete(e); }
+}
+
+// ---------- 每一幀 ----------
+function syncGarden2(t, dt) {
+  syncIce2();
+  const w2 = isW2() && !!sky2, live = w2 && mode !== 'title';
+  if (!w2) {
+    if (wither2) { for (const w of wither2) w.m.color.copy(w.base); wither2 = null; wither2G = null; w2U.uW2.value.set(0, 0); }   // 共用的材質（葉子、草地）還給別的世界
+    Object.assign(wx2K, { dry: 0, snow: 0, cover: 0 });
+    if (snow2Pts) snow2Pts.m.visible = false;
+    return;
+  }
+  if (wither2G !== houseGroup) {
+    if (wither2) for (const w of wither2) w.m.color.copy(w.base);
+    wither2 = collectWither2(); wither2G = houseGroup; wx2K.key = '';
+    crack2 = overlay2(crackTex2(), 0.011, 3, true); cover2 = overlay2(coverTex2(), 0.012, 3);
+    sun2 = ownSprite(glowTex, 0xfff0c0); sun2.scale.setScalar(46); sun2.renderOrder = -9; houseGroup.add(sun2);
+    if (live && dry2()) wx2K.dry = 1;
+  }
+  const dry = live && dry2(), snow = live && !!snowNow2(), to = (k, v, s) => { wx2K[k] += clamp(v - wx2K[k], -dt * s, dt * s); };
+  to('dry', dry ? 1 : 0, 0.5); to('snow', snow ? 1 : 0, 0.4); to('cover', snow ? 1 : 0, snow ? 0.14 : 0.02);
+  const key = wx2K.dry.toFixed(2) + wx2K.cover.toFixed(2);
+  if (key !== wx2K.key) { wx2K.key = key; applyWither2(); crack2.visible = wx2K.dry > 0.01; crack2.material.opacity = wx2K.dry * 0.85; cover2.visible = wx2K.cover > 0.01; cover2.material.opacity = Math.min(1, wx2K.cover * 1.1); }
+  syncSnow2(dt, snow);
+  syncFountain2(t);
+}
+
+// ====================================================================
+// 騎寵物、大廳裡帶在身邊的寵物（設計師第十二次紙條 16、27；邏輯在 mount.js，照 mountsView() 畫）
+// 第五關的寵物用 buildPet5／tickPet5，節日限定的用 haBuild／haAnimate，外面再包一層：騎的時候放大（RIDE_* 的 s）、往前移一點，鏡頭在牠背上（updateCamera 的 mountEye）
+// ====================================================================
+const mountMap3 = new Map();
+let mountG3 = null;
+function buildMount3(a) {
+  const R = rideOf(a.src, a.k) || { s: 1 }, g = new THREE.Group();
+  const o = a.src === 'p5' ? buildPet5(a.k) : haBuild({ k: 'pet_' + a.k, x: a.x, y: a.y, e: null });
+  g.add(o.g);
+  if (a.ride) { o.g.scale.setScalar(R.s); o.g.position.set(0, R.lift || 0, R.off || 0); }
+  return { g, o, R, src: a.src, k: a.k, ride: !!a.ride, px: a.x, py: a.y };
+}
+function syncMounts(t, dt) {
+  const L = typeof mountsView === 'function' && G ? mountsView(dt, haFake ? [haFake.f] : null) : [];
+  if (!L.length && !mountMap3.size) return;
+  if (!mountG3 || !mountG3.parent) { mountG3 = new THREE.Group(); scene.add(mountG3); }
+  const seen = new Set();
+  for (const a of L) {
+    seen.add(a.id);
+    let m = mountMap3.get(a.id);
+    if (m && (m.k !== a.k || m.src !== a.src || m.ride !== !!a.ride)) { disposeGroup(m.g); m = null; }
+    if (!m) { m = buildMount3(a); mountG3.add(m.g); mountMap3.set(a.id, m); }
+    const o = m.o, up = (a.z || 0) > 0.3;
+    m.g.position.set(a.x, floorH(a.x, a.y) + (a.z || 0), a.y);
+    m.g.rotation.y = Math.PI / 2 - a.face;
+    const sp = dt > 0 ? Math.min(9, Math.hypot(a.x - m.px, a.y - m.py) / dt) : 0;
+    m.px = a.x; m.py = a.y;
+    const moving = a.id[0] === 'f' ? sp > 0.4 || up : a.moving;
+    if (m.src === 'p5') { o.sp += (sp - o.sp) * Math.min(1, dt * 6); tickPet5(o, t, dt, { moving, mine: true, alt: a.ride ? (m.R.lift || 0) : undefined }); o.ring.visible = !up; }
+    else { haAnimate(o, { x: a.x, y: a.y, e: null }, t, dt); if (o.lim) o.lim.ring.visible = o.lim.halo.visible = !up; }
+  }
+  for (const [id, m] of mountMap3) if (!seen.has(id)) { disposeGroup(m.g); mountMap3.delete(id); }
+}
+window.mounts3dInfo = () => [...mountMap3].map(([id, m]) => ({ id, src: m.src, k: m.k, ride: m.ride, y: +m.g.position.y.toFixed(2) }));
+
+// ====================================================================
+// 第五關的蜂窩、蜜蜂、蝴蝶（設計師第十二次紙條 18；邏輯在 bees5.js，照 bugsView5() 畫）
+// 蜂窩：樹幹旁邊垂著的紙蜂巢（一層一層的紙皮、底下一個洞，有蜂蜜的時候洞口滴著蜜）；一窩 8 隻蜜蜂；60 隻蝴蝶在自己那幾朵花之間飛、停下來慢慢開合翅膀。全部是 InstancedMesh
+// ====================================================================
+const BG5_BEES = 8, BG5_FLY = 60;
+let bugs5 = null;
+const _bgM = new THREE.Matrix4(), _bgA = new THREE.Matrix4(), _bgP = new THREE.Vector3(), _bgQ = new THREE.Quaternion(), _bgS = new THREE.Vector3(), _bgE = new THREE.Euler(0, 0, 0, 'YXZ'), _bgZ = new THREE.Matrix4().makeScale(0, 0, 0);
+// 翅膀的貼圖：左邊是身體（x=0），上面是頭那一邊；三種：橘色黑脈、藍色黑邊、米白色黑角
+function bgWingTex(kind) {
+  return canvasTex(128, 128, (c, w) => {
+    c.clearRect(0, 0, w, w);
+    const fore = () => { c.beginPath(); c.moveTo(0, 66); c.bezierCurveTo(22, 26, 74, 0, 122, 8); c.bezierCurveTo(128, 34, 104, 62, 74, 72); c.bezierCurveTo(44, 78, 18, 74, 0, 70); c.closePath(); };
+    const hind = () => { c.beginPath(); c.moveTo(0, 66); c.bezierCurveTo(30, 62, 74, 66, 92, 84); c.bezierCurveTo(94, 108, 66, 126, 40, 120); c.bezierCurveTo(18, 112, 4, 90, 0, 72); c.closePath(); };
+    const [mid, edge, vein, dot] = [['#f08a24', '#a8380c', '#1a0e08', '#fff6e0'], ['#3f8ff0', '#143a9c', '#0a0e1c', '#cfe6ff'], ['#f6f0de', '#d8ceb0', '#4a4238', '#2a241e']][kind];
+    for (const path of [hind, fore]) {
+      const g = c.createRadialGradient(6, 66, 4, 30, 66, 100); g.addColorStop(0, edge); g.addColorStop(0.28, mid); g.addColorStop(1, edge);
+      path(); c.fillStyle = g; c.fill();
+      c.save(); path(); c.clip();
+      c.strokeStyle = vein; c.lineWidth = kind === 2 ? 1 : 2.2;
+      for (let i = 0; i < 11; i++) { const a = -1.15 + i * 0.235; c.beginPath(); c.moveTo(2, 67); c.quadraticCurveTo(50 * Math.cos(a) + 10, 67 + 50 * Math.sin(a) - 5, 130 * Math.cos(a), 67 + 130 * Math.sin(a)); c.stroke(); }
+      c.lineWidth = kind === 2 ? 5 : 15; path(); c.stroke();
+      if (kind === 2) { c.fillStyle = vein; c.beginPath(); c.arc(124, 8, 28, 0, 7); c.fill(); c.beginPath(); c.arc(74, 46, 5, 0, 7); c.fill(); }
+      c.fillStyle = dot; if (kind < 2) for (let i = 0; i < 13; i++) { const a = -1.08 + i * 0.2, r = a < 0.12 ? 112 - Math.abs(a + 0.5) * 12 : 82 - (a - 0.4) * 24; c.beginPath(); c.arc(Math.cos(a) * r, 67 + Math.sin(a) * r * 0.9, 2, 0, 7); c.fill(); }
+      c.restore();
+    }
+  });
+}
+function bgHiveTex() {
+  return canvasTex(256, 256, (c, w, h) => {
+    c.fillStyle = '#a58d68'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 46; i++) {   // 一層一層的紙皮：波浪狀的橫帶，深淺不一樣
+      const y0 = i / 46 * h, col = ['#8d7554', '#b8a07a', '#9b8462', '#c6b18c', '#7d6748'][Math.floor(Math.random() * 5)];
+      c.strokeStyle = col; c.lineWidth = 3 + Math.random() * 4; c.beginPath();
+      const p = Math.random() * 6, k = 2 + Math.floor(Math.random() * 3);
+      for (let x = 0; x <= w; x += 8) c.lineTo(x, y0 + Math.sin(x / w * Math.PI * 2 * k + p) * 5); c.stroke();
+    }
+    for (let i = 0; i < 1500; i++) { c.fillStyle = `rgba(${Math.random() < 0.5 ? '50,38,22' : '230,214,180'},${0.05 + Math.random() * 0.14})`; c.fillRect(Math.random() * w, Math.random() * h, 3 + Math.random() * 7, 1); }
+  });
+}
+function buildBugs5() {
+  const g = new THREE.Group(), IM = (geom, mat, n) => { const im = new THREE.InstancedMesh(geom, mat, n); im.frustumCulled = false; im.count = n; for (let i = 0; i < n; i++) im.setMatrixAt(i, _bgZ); g.add(im); return im; };
+  const own = m => { m.userData.own = true; return m; };
+  const hive = IM(geo('bg5hive', () => { const pr = []; for (let i = 0; i <= 26; i++) { const u = i / 26, r = 0.17 * Math.sin(Math.PI * Math.min(1, u * 0.93 + 0.05)) ** 0.62 * (1 - 0.25 * u) + (i % 4 === 0 ? 0.008 : 0); pr.push(new THREE.Vector2(i === 0 ? 0.035 : Math.max(0.001, r), -0.42 * (1 - u))); } return new THREE.LatheGeometry(pr, 22).translate(0, 0.21, 0); }), own(patchLM(new THREE.MeshLambertMaterial({ map: bgHiveTex() }))), HIVE_N);
+  const hole = IM(geo('bg5hole', () => new THREE.SphereGeometry(0.036, 12, 8).scale(1, 0.75, 0.6)), own(patchLM(new THREE.MeshLambertMaterial({ color: '#140d06' }))), HIVE_N);
+  const stem = IM(geo('bg5stem', () => new THREE.CylinderGeometry(0.018, 0.028, 0.4, 6).rotateZ(Math.PI / 2 - 0.35)), lm('#5e4a36'), HIVE_N);
+  const honey = IM(geo('bg5honey', () => { const a = new THREE.SphereGeometry(0.03, 10, 8).scale(1, 0.7, 1).toNonIndexed(), b = new THREE.SphereGeometry(0.013, 8, 10).scale(1, 4.2, 1).translate(0.008, -0.045, 0).toNonIndexed(); return mergeGeos([a, b]); }), own(patchLM(new THREE.MeshPhongMaterial({ color: '#e89a1c', specular: '#fff0c0', shininess: 90, transparent: true, opacity: 0.92 }))), HIVE_N);
+  const beeTex = canvasTex(32, 32, (c, w, h) => { c.fillStyle = '#d9921a'; c.fillRect(0, 0, w, h); c.fillStyle = '#1d140a'; for (const y of [0, 9, 17, 25]) c.fillRect(0, y, w, 4); });
+  const bee = IM(geo('bg5bee', () => { const a = new THREE.SphereGeometry(0.011, 8, 10).scale(1, 1.75, 1).rotateX(Math.PI / 2).translate(0, 0, -0.008).toNonIndexed(), b = new THREE.SphereGeometry(0.009, 8, 6).translate(0, 0.001, 0.018).toNonIndexed(); return mergeGeos([a, b]); }), own(patchLM(new THREE.MeshLambertMaterial({ map: beeTex }))), HIVE_N * BG5_BEES);
+  const beeW = IM(geo('bg5beew', () => { const q = s => new THREE.CircleGeometry(0.013, 8).scale(1, 0.5, 1).rotateX(-Math.PI / 2).rotateY(s * 0.5).translate(s * 0.014, 0.011, -0.004).toNonIndexed(); return mergeGeos([q(1), q(-1)]); }), own(new THREE.MeshBasicMaterial({ color: '#f4f6ff', transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })), HIVE_N * BG5_BEES);
+  const wing = geo('bg5wing', () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).rotateY(Math.PI).scale(-1, 1, 1).translate(0.5, 0, 0));
+  const wings = [0, 1, 2].map(k => IM(wing, own(patchLM(new THREE.MeshLambertMaterial({ map: bgWingTex(k), alphaTest: 0.4, side: THREE.DoubleSide }))), Math.ceil(BG5_FLY / 3) * 2));
+  const bodyF = IM(geo('bg5body', () => { const a = new THREE.CapsuleGeometry(0.07, 0.62, 3, 6).rotateX(Math.PI / 2).toNonIndexed(); return a; }), lm('#241c18'), BG5_FLY);
+  scene.add(g);
+  // 每隻蝴蝶自己的幾朵花：一朵家、附近 7 公尺內的 4 朵
+  const fl = FURN.filter(f => f.type === 'flower5'), rr = seeded(5512), flies = [];
+  for (let i = 0; i < BG5_FLY && fl.length; i++) {
+    const h = fl[Math.floor(rr() * fl.length)], near = fl.filter(f => f !== h && Math.hypot(f.x - h.x, f.y - h.y) < 7).sort(() => rr() - 0.5).slice(0, 4);
+    flies.push({ pts: [h, ...near].map(f => ({ x: f.x + 0.5 + (rr() - 0.5) * 0.12, y: f.y + 0.5 + (rr() - 0.5) * 0.12, z: 1.0 * (f.big || 1) + 0.1 })), ph: rr() * 100, T: 5 + rr() * 4, s: 0.1 + rr() * 0.04, r: rr() * 6 });
+  }
+  return { g, hive, hole, stem, honey, bee, beeW, wings, bodyF, flies, house: houseGroup, on: 0 };
+}
+function syncBugs5(t) {
+  const v = typeof bugsView5 === 'function' ? bugsView5() : null;
+  if (!v || (bugs5 && bugs5.house !== houseGroup)) { if (bugs5) { disposeGroup(bugs5.g); bugs5 = null; } if (!v) return; }
+  if (!bugs5) bugs5 = buildBugs5();
+  const B = bugs5, set = (im, i, x, y, z, yaw, s = 1, pitch = 0) => im.setMatrixAt(i, _bgM.compose(_bgP.set(x, y, z), _bgQ.setFromEuler(_bgE.set(pitch, yaw, 0)), _bgS.setScalar(s)));
+  // 只送附近的去畫（count 是這一幀畫幾個，0 個就整個不畫）：遠的看不清楚，平板可以省下來
+  let nb = 0, nh = 0, nn = 0;
+  const near = (x, y, d) => Math.hypot(x - G.p.x, y - G.p.y) < d;
+  for (let i = 0; i < HIVE_N; i++) {
+    const q = v.hives[i];
+    if (q && q.up && near(q.pos.x, q.pos.y, 45)) {
+      const a = q.h.a, sw = Math.sin(t * 1.1 + i) * 0.03, yaw = Math.PI / 2 - a, ox = Math.cos(a), oz = Math.sin(a);
+      set(B.hive, nh, q.pos.x, HIVE_H, q.pos.y, yaw + sw); set(B.stem, nh, q.pos.x - ox * 0.16, HIVE_H + 0.2, q.pos.y - oz * 0.16, -a);
+      set(B.hole, nh, q.pos.x + ox * 0.125, HIVE_H - 0.1, q.pos.y + oz * 0.125, yaw);
+      if (q.h.n > 0) set(B.honey, nn++, q.pos.x + ox * 0.135, HIVE_H - 0.13, q.pos.y + oz * 0.135, yaw, 0.7 + 0.35 * q.h.n);
+      nh++;
+    }
+    if (q && q.out && near(q.h.x, q.h.y, 26)) for (let j = 0; j < BG5_BEES; j++) {
+      const mad = q.h.mad > 0, w = (mad ? 5.2 : 1.7) * (j % 2 ? 1 : -1) * (0.8 + 0.07 * j), th = t * w + j * 2.4 + i, r = (mad ? 0.28 : 0.3) + 0.2 * Math.sin(t * 1.3 + j * 1.9) + (j % 3) * 0.08;
+      const x = q.h.x + Math.cos(th) * r, z = q.h.y + Math.sin(th) * r, y = floorH(q.h.x, q.h.y) + (mad ? 1.35 : HIVE_H) + Math.sin(t * 2.3 + j * 3.1) * 0.22 + Math.sin(t * 9 + j) * 0.02, yaw = -th + (w > 0 ? 0 : Math.PI);
+      set(B.bee, nb, x, y, z, yaw, 1.25); set(B.beeW, nb, x, y + Math.sin(t * 90 + j) * 0.002, z, yaw, 1.25); nb++;
+    }
+  }
+  const cnt = (im, n) => { im.count = n; im.visible = n > 0; if (n) im.instanceMatrix.needsUpdate = true; };
+  for (const im of [B.hive, B.hole, B.stem]) cnt(im, nh);
+  cnt(B.honey, nn); cnt(B.bee, nb); cnt(B.beeW, nb);
+  // 蝴蝶：在花上停一下（翅膀慢慢開合），再一上一下拍著翅膀飄到下一朵
+  B.on += ((v.fly ? 1 : 0) - B.on) * 0.03;
+  const nw = [0, 0, 0]; let nf = 0;
+  B.flies.forEach((f, i) => {
+    const im = B.wings[i % 3], u = (t + f.ph) / f.T, k = Math.floor(u), q = u - k, m = f.pts.length, A = f.pts[k % m], C = f.pts[(k + 1) % m];
+    if (B.on < 0.05 || !near(A.x, A.y, 34)) return;
+    const n = nw[i % 3]; nw[i % 3] += 2;
+    const fly = q > 0.45 && m > 1, e = fly ? (q - 0.45) / 0.55 : 0, s = e * e * (3 - 2 * e), arc = Math.sin(Math.PI * e);
+    const x = A.x + (C.x - A.x) * s + Math.sin(t * 3.1 + i) * 0.25 * arc, z = A.y + (C.y - A.y) * s + Math.cos(t * 2.7 + i) * 0.25 * arc, y = A.z + (C.z - A.z) * s + arc * (0.5 + 0.3 * Math.sin(i)) + Math.sin(t * 7 + i * 2) * 0.09 * arc;
+    const yaw = fly ? Math.atan2(C.x - A.x, C.y - A.y) + Math.sin(t * 2.2 + i) * 0.5 : f.r + k, wa = fly ? 0.35 + Math.sin(t * 21 + i) * 0.95 : 0.75 + Math.sin(t * 1.6 + i) * 0.6, sc = f.s * B.on;
+    _bgA.compose(_bgP.set(x, y, z), _bgQ.setFromEuler(_bgE.set(fly ? -0.25 : -0.1, yaw, 0)), _bgS.setScalar(1));
+    for (const sd of [1, -1]) im.setMatrixAt(n + (sd > 0 ? 0 : 1), _bgM.compose(_bgP.set(0, 0, 0), _bgQ.setFromEuler(_bgE.set(0, 0, sd * wa)), _bgS.set(sd * sc, sc, sc)).premultiply(_bgA));
+    B.bodyF.setMatrixAt(nf++, _bgM.compose(_bgP.set(0, 0, 0), _bgQ.identity(), _bgS.setScalar(sc)).premultiply(_bgA));
+  });
+  B.wings.forEach((im, k) => cnt(im, nw[k])); cnt(B.bodyF, nf);
+  B.bees = nb;
+}
+window.bugPos5 = i => { const f = bugs5 && bugs5.flies[i]; if (!f) return null; const t = G.time, k = Math.floor((t + f.ph) / f.T), A = f.pts[k % f.pts.length]; return { x: A.x, y: A.y, z: A.z }; };   // 截圖用：第 i 隻蝴蝶現在停在哪朵花
+window.bugs3dInfo = () => (bugs5 ? { bees: bugs5.bees, flies: bugs5.flies.length, on: +bugs5.on.toFixed(2) } : null);

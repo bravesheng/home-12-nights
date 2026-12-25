@@ -790,7 +790,7 @@ function takeRoof4(r) {
 }
 function takeFurn4(f) {
   if (G.hand) { toast('✋ 手上已經拿著東西了。'); return; }
-  liftFurn4(f); net4('lift', { id: f.id });
+  liftFurn4(f); net4('lift', { id: f.id }); dexFurn(f);
   holdThing({ k: 'furn', f });
   Sound.play('pickup');
   if (G.containers[f.id] && G.containers[f.id].items.length && !G.ev.carryTip) { G.ev.carryTip = 1; toast('📦 櫃子裡的東西會跟著一起搬。'); }
@@ -989,6 +989,32 @@ function shelfSlots4(f) {
   return (f._slots = slots);
 }
 // 每天早上補貨：每個架子補到大約三～四成滿（第 1 天多一點）
+// 設計師第十二次紙條 14：「所有物品（水果、床）拿走，每 3 天更新一次再補齊」→ 第 4、7、10 天早上：架上的東西補到跟第一天一樣滿、
+// 櫃子重新有東西、板材堆補滿，被搬走的家具在原來的地方再擺一件新的（id 是 rs天數_原本的id，跟自己做的家具一樣是 dyn，照樣存檔）
+const RESTOCK4 = d => curWorld === 4 && d > 1 && d % 3 === 1;
+const rsHome4 = id => { const m = /^rs\d+_(.+)$/.exec(id); return m ? W4MAP.furn.find(q => q.id === m[1]) : null; };
+function rsFurn4(id, put) {
+  const o = rsHome4(id);
+  if (!o || FURN_BY_ID[id]) return null;
+  const f = { ...o, id, dyn: o.type, held: true, w0: o.w, h0: o.h, side0: o.side || 's' };
+  FURN.push(f); FURN_BY_ID[id] = f;
+  if (f.loot && G.containers && !G.containers[id]) G.containers[id] = { items: [] };
+  if (put) addFurn4(f);
+  return f;
+}
+function restockFurn4(d) {
+  const ids = [], p = G.p, near = (f, x, y, r) => x > f.x - r && x < f.x + f.w + r && y > f.y - r && y < f.y + f.h + r;
+  const flat = FURN.filter(f => f.solid === false && !f.held && !(f.z > 0));   // 地毯那種踩得過去的不佔格子，另外看
+  for (const o of W4MAP.furn) {
+    if (!o.move || (FURN_BY_ID[o.id] && FURN_BY_ID[o.id].special)) continue;
+    let ok = !near(o, p.x, p.y, 0.6) && !nearHome4(o.x, o.y, 3);
+    for (let y = o.y; y < o.y + o.h && ok; y++) for (let x = o.x; x < o.x + o.w; x++) if (furnGrid[y][x] || isWall(x, y) || G.b4.ramps.has(x + ',' + y) || G.b4.cells.has(x + ',' + y)) { ok = false; break; }
+    if (ok && o.solid === false && flat.some(f => f.type === o.type && f.x < o.x + o.w && f.x + f.w > o.x && f.y < o.y + o.h && f.y + f.h > o.y)) ok = false;
+    if (ok && G.b4.n) for (let y = o.y; y < o.y + o.h && ok; y++) for (let x = o.x; x < o.x + o.w; x++) if ((x > o.x && wallV(x, y)) || (y > o.y && wallH(x, y))) { ok = false; break; }   // 你蓋的牆從中間穿過去
+    if (ok && rsFurn4(`rs${d}_${o.id}`, true)) ids.push(`rs${d}_${o.id}`);
+  }
+  return ids;
+}
 function stockShelves4(first) {
   const on = new Map();
   for (const pk of G.pickups) if (pk.s) { if (!on.has(pk.s)) on.set(pk.s, new Set()); on.get(pk.s).add(pk.si); }
@@ -1448,7 +1474,13 @@ function startDay4(d) {
     if (G.cold && !isW6()) toast('❄️ 寒寂之境：今天整天下雪，體溫歸零就會死。在工作台做火爐搬回家、丟木柴進去燒；拿著蠟燭、躺在家裡的床上也會暖起來。', 'warn');
     return;
   }
-  if (!isGuest4()) { refillPiles4(d === 1); stockShelves4(d === 1); }   // 跟朋友一起玩的客人照房主的補貨（net4Day）
+  G.rsNew4 = [];
+  if (RESTOCK4(d)) {   // 每 3 天全部補齊
+    if (!isGuest4()) G.rsNew4 = restockFurn4(d);
+    refillContainers(1);
+    toast('📦 賣場昨晚全部補貨了：架上的東西和被搬走的家具都補齊了！（第 4、7、10 天早上）', 'good');
+  }
+  if (!isGuest4()) { refillPiles4(d === 1 || RESTOCK4(d)); stockShelves4(d === 1 || RESTOCK4(d)); }   // 跟朋友一起玩的客人照房主的補貨（net4Day）
   // 偶爾出現的特別板材堆：岩漿（傳說）或玻璃（神話），只有 1 片
   if (d >= 3 && !isGuest4() && Math.random() < 0.4) {
     const sp = randomSpot4(14);
@@ -1536,7 +1568,7 @@ function ambient4(dt) {
   }
   document.body.classList.toggle('fwh', !!G && !isW4() && typeof Net !== 'undefined' && !!Net.active);
   const on = G && curWorld === 4 && (mode === 'play' || mode === 'modal');
-  if (!on) { if (G) G.altFx = 0; Sound.setAlt(0); Sound.setWind(0); if (!G || curWorld !== 5) Sound.setRain(0); return; }
+  if (!on) { if (G) G.altFx = 0; Sound.setAlt(0); Sound.setWind(G && isW2() && mode === 'play' && snowNow2() ? 0.9 : 0); if (!G || curWorld !== 5) Sound.setRain(0); return; }
   const p = G.p, z = p.z || 0;
   Sound.setRain(acidOn4() ? (sheltered4(p.x, p.y) ? 0.5 : 1) : 0);
   Sound.setWind(G.cold ? 0.85 : 0);
@@ -1881,6 +1913,7 @@ function loadFurn4(s) {
   for (const sf of s.furn || []) {
     let f = FURN_BY_ID[sf.id];
     if (!f && sf.sp) { f = { id: sf.id, type: 'plankpile', name: '板材堆', w: 1, h: 1, tier: sf.sp[0], special: true }; FURN.push(f); FURN_BY_ID[f.id] = f; }
+    if (!f) f = rsFurn4(String(sf.id), false);   // 補貨補出來的家具（restockFurn4）：照原本那一件
     if (!f && sf.dyn && FURN4[sf.dyn]) { f = { id: sf.id, type: sf.dyn, name: FURN4[sf.dyn].name, x: sf.x, y: sf.y, w: sf.w || 1, h: sf.h || 1, side: 's', move: true, dyn: sf.dyn, held: true }; if (FURN4[sf.dyn].solid === false) f.solid = false; FURN.push(f); FURN_BY_ID[f.id] = f; }
     if (!f) continue;
     if (f.move || f.special) { liftFurn4(f); Object.assign(f, { x: sf.x, y: sf.y, w: sf.w || f.w, h: sf.h || f.h, side: sf.side || f.side, yaw: sf.yaw || 0, tx: sf.tx || 0, tz: sf.tz || 0, z: sf.z > 0 ? sf.z : 0 }); if (!sf.held) addFurn4(f); }
@@ -1997,9 +2030,124 @@ function patrolPoints4() {
   }
   return patrol4;
 }
+// ====================================================================
+// 有腳的怪物爬上來（設計師第十二次紙條 15）：你站在斜坡、屋頂（躺平的板子）上面的時候，店員、紅涎偽人、Hubert
+// 沿著斜的板子跑上來、一階一階（一次 2 公尺）跳上來。從你站的那一塊往外找路（climbNav4，14 格內、每一格的每一個高度是一個點），
+// 怪物照著路走（climbTo4，e.z 是腳的高度、e.hop 是正在跳）；沒有路的（貨架上、隔太遠、太高）照舊上不去。你下去了牠們也會跳下來
+// ====================================================================
+const CLIMB4 = new Set(['staff', 'mimic', 'hubert']), CLIMB_UP = 2.3, CLIMB_DOWN = 6.3, CLIMB_R = 14;
+// 這一格可以站的高度（地上、斜坡中間、每一層屋頂）
+function stand4(x, y) {
+  if (!inMap(x, y) || isWall(x, y)) return [];
+  const rp = G.b4.ramps.get(x + ',' + y), H = isSolid(x, y) || (rp && rp.lv < 0.5) ? [] : [0];
+  if (rp) H.push(rampH4(rp, x + 0.5, y + 0.5));
+  if (G.b4.roofs.size) for (const r of roofsAt4(x, y)) H.push(roofH4(r) + 0.04);
+  return H;
+}
+const nearH4 = (H, z, tol) => { let b = null; for (const h of H) if (Math.abs(h - z) <= tol && (b === null || Math.abs(h - z) < Math.abs(b - z))) b = h; return b; };
+// 從 (ax, ay) 高度 ha 走或跳到隔壁 (bx, by) 高度 hb：中間沒有牆擋在那個高度、頭上沒有屋頂壓著
+function canStep4(ax, ay, ha, bx, by, hb) {
+  if (hb - ha > CLIMB_UP || ha - hb > CLIMB_DOWN) return false;
+  const top = Math.max(ha, hb);
+  if (G.b4.n) {
+    const s = bx !== ax ? stackAt('v', Math.max(ax, bx), ay) : stackAt('h', ax, Math.max(ay, by));
+    if (s) for (const q of s) if (!(q.door && q.open) && q.lv < top + 1.4 && q.lv + pieceH(q) > top + 0.12) return false;
+    if (G.b4.cells.size && top < 2 && (wallClosed(freeIn(bx, by)) || wallClosed(freeIn(ax, ay)))) return false;
+  }
+  if (G.b4.roofs.size) for (const [x, y, h] of [[ax, ay, ha], [bx, by, hb]]) for (const r of roofsAt4(x, y)) { const q = roofH4(r); if (q > h + 0.3 && q < top + 1.2) return false; }
+  return true;
+}
+let climbNav = null;
+function climbNav4() {
+  const p = G.p, x0 = Math.floor(p.x), y0 = Math.floor(p.y), s = surf4(p.x, p.y, p.z || 0), h0 = nearH4(stand4(x0, y0), s, 1.05);
+  const key = x0 + ',' + y0 + ',' + (h0 === null ? '-' : h0.toFixed(1));
+  if (climbNav && climbNav.g === G && climbNav.key === key && climbNav.ver === G.b4.ver) return climbNav;
+  const m = new Map();
+  if (h0 !== null && !(s < 0.3 && (p.z || 0) > 1.2)) {   // 站在貨架、家具上面的不算
+    const q = [[x0, y0, h0, 0]];
+    m.set(x0 + ',' + y0 + ',' + h0.toFixed(1), { d: 0 });
+    for (let i = 0; i < q.length && i < 4000; i++) {
+      const [x, y, h, d] = q[i];
+      for (const [dx, dy] of DIRS4) {
+        const ax = x + dx, ay = y + dy;
+        if (Math.abs(ax - x0) > CLIMB_R || Math.abs(ay - y0) > CLIMB_R) continue;
+        for (const ha of stand4(ax, ay)) {
+          const k = ax + ',' + ay + ',' + ha.toFixed(1);
+          if (m.has(k) || !canStep4(ax, ay, ha, x, y, h)) continue;
+          m.set(k, { d: d + 1, x, y, h }); q.push([ax, ay, ha, d + 1]);
+        }
+      }
+    }
+  }
+  return (climbNav = { g: G, key, ver: G.b4.ver, m, h: h0 || 0 });
+}
+function hopTo4(e, x, y, z, wind = 0.32) {
+  const d = Math.hypot(x - e.x, y - e.y), dz = z - (e.z || 0);
+  e.hop = { wind, t: 0, dur: 0.34 + d * 0.06 + Math.abs(dz) * 0.07, x0: e.x, y0: e.y, z0: e.z || 0, x1: x, y1: y, z1: z, up: Math.max(0.25, dz * 0.25 + 0.3) };
+}
+// 在板子上走、跳：回傳離你多遠；null 是這時候不用爬（照平常走地上）。chase：正在追你
+function climbTo4(e, sp, dt, chase) {
+  if (!CLIMB4.has(e.kind) || !G.b4 || e.leap) return null;
+  const p = G.p, far = () => Math.hypot(p.x - e.x, p.y - e.y);
+  if (e.hop) {
+    const o = e.hop; e.wallAhead = null;
+    if (o.wind > 0) { o.wind -= dt; if (o.wind <= 0) Sound.play('whoosh', nearVol(far()) * 0.6); return far(); }
+    o.t += dt;
+    const k = Math.min(1, o.t / o.dur);
+    e.x = o.x0 + (o.x1 - o.x0) * k; e.y = o.y0 + (o.y1 - o.y0) * k; e.z = Math.max(0, o.z0 + (o.z1 - o.z0) * k + Math.sin(k * Math.PI) * o.up);
+    e.face = Math.atan2(o.y1 - o.y0, o.x1 - o.x0);
+    if (k >= 1) { e.z = o.z1; e.hop = null; Sound.play('thump', nearVol(far()) * 0.6); }
+    return far();
+  }
+  const has = G.b4.roofs.size || G.b4.ramps.size, high = (e.z || 0) > 0.05;
+  if (!has && !high) return null;
+  const pUp = surf4(p.x, p.y, p.z || 0) > 0.3;
+  if (!high && !(chase && pUp)) return null;
+  const x = Math.floor(e.x), y = Math.floor(e.y), H = stand4(x, y), here = nearH4(H, e.z || 0, 1.1);
+  e.wallAhead = null;
+  if (here === null) {   // 腳下的板子不見了（被拿走、被推出去）：掉下來
+    const z = Math.max(0, ...H.filter(h => h < (e.z || 0)));
+    if (H.length) { hopTo4(e, e.x, e.y, z, 0); return far(); }
+    const s = groundNear4(x, y); if (s) hopTo4(e, s.x, s.y, 0, 0); else e.z = 0;
+    return far();
+  }
+  const nav = climbNav4(), n = nav.m.get(x + ',' + y + ',' + here.toFixed(1));
+  if (!n || (!chase && !(pUp && n.d < 3))) {   // 沒有路（或沒在追你了）
+    if (!high) return null;
+    if (here > 0.3 || H.length > 1) { const s = groundNear4(x, y); if (s) { hopTo4(e, s.x, s.y, 0); return far(); } }
+    e.z = 0; return null;
+  }
+  // 地上那一段：還要走一段才到斜坡、第一階的，也照這張路線走（會繞到斜坡的底下）
+  const rp = G.b4.ramps.get(x + ',' + y), step = sp * dt * (rp ? 0.9 : 1);
+  let gx = p.x, gy = p.y;
+  if (n.d > 0) {
+    const flat = Math.abs(n.h - here) <= 0.75 || (rp && G.b4.ramps.get(n.x + ',' + n.y) === rp);
+    if (!flat) { if (Math.hypot(x + 0.5 - e.x, y + 0.5 - e.y) > 0.3) { gx = x + 0.5; gy = y + 0.5; } else { hopTo4(e, n.x + 0.5, n.y + 0.5, n.h); return far(); } }
+    else { gx = n.x + 0.5; gy = n.y + 0.5; }
+  } else if (far() < 0.55) return far();
+  const l = Math.hypot(gx - e.x, gy - e.y) || 1, mv = Math.min(step, l);
+  e.x += (gx - e.x) / l * mv; e.y += (gy - e.y) / l * mv; e.face = Math.atan2(gy - e.y, gx - e.x);
+  // 腳貼著現在這一格的板子（斜坡照位置算高度）
+  const cx = Math.floor(e.x), cy = Math.floor(e.y), r2 = G.b4.ramps.get(cx + ',' + cy);
+  let to = nearH4(stand4(cx, cy), here, 1.1);
+  if (to === null) to = here;
+  if (r2 && Math.abs(rampH4(r2, e.x, e.y) - (e.z || 0)) < 1.1) to = rampH4(r2, e.x, e.y);
+  e.z = (e.z || 0) + clamp(to - (e.z || 0), -7 * dt, 7 * dt);
+  return far();
+}
+// 旁邊最近的空地（從板子上跳下來的地方）
+function groundNear4(x, y) {
+  for (let r = 0; r <= 4; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+    if (stand4(x + dx, y + dy).includes(0) && !(r === 0 && stand4(x, y).length > 1)) return { x: x + dx + 0.5, y: y + dy + 0.5 };
+  }
+  return null;
+}
 // 走向某一點（沿著算上牆的路線）；回傳離目標多遠
 function walkTo4(e, tx, ty, sp, dt, f = null) {
   if (!Number.isFinite(tx) || !Number.isFinite(ty)) return Infinity;
+  const cl = climbTo4(e, sp * monK, dt, f !== null && f === flow);
+  if (cl !== null) return f === flow ? cl : Math.hypot(tx - e.x, ty - e.y);
   const fl = f || flowTo(Math.floor(tx), Math.floor(ty), e.kind === 'blob' ? 'blob' : '');
   const ox = e.x, oy = e.y, dir = pathDir(e, fl, tx, ty, 0.12);
   move(e, dir.x * sp * dt, dir.y * sp * dt, ENEMY_R);
@@ -2045,9 +2193,10 @@ function leap4(e, dt, dmg, name) {
     if (k < 0.5) { L.tx += (p.x - L.tx) * Math.min(1, dt * 1.5); L.ty += (p.y - L.ty) * Math.min(1, dt * 1.5); }
     const nx = L.x0 + (L.tx - L.x0) * k, ny = L.y0 + (L.ty - L.y0) * k;
     if (!isWall(Math.floor(nx), Math.floor(ny))) { e.x = nx; e.y = ny; }
-    e.z = Math.sin(k * Math.PI) * L.h;
+    const pz = CLIMB4.has(e.kind) && (p.z || 0) <= CLIMB_UP + 0.1 ? surf4(e.x, e.y, p.z || 0) : 0;   // 你站在一層高的板子上：跳到板子上面
+    e.z = Math.max(k > 0.5 ? pz : 0, Math.sin(k * Math.PI) * L.h);
     if (k >= 1) {
-      e.z = 0; e.leap = null; e.leapCd = 3.2; e.landT = 0.5;
+      e.z = pz; e.leap = null; e.leapCd = 3.2; e.landT = 0.5;
       const dd = Math.hypot(e.x - p.x, e.y - p.y);
       Sound.play('stompBig', nearVol(dd)); G.shake = Math.max(G.shake, dd < 6 ? 0.35 : 0.08); puff(e.x, e.y, [120, 120, 120], 10, 0.2);
       if (!e.rm && dd < 1.25 && p.inv <= 0 && mode === 'play') {
@@ -2060,7 +2209,7 @@ function leap4(e, dt, dmg, name) {
   }
   e.landT = Math.max(0, (e.landT || 0) - dt);
   const [lo, hi] = G.ev.blood ? LEAP4.blood : LEAP4.near;
-  if (e.spawn <= 0 && e.leapCd <= 0 && !e.pose && d > 2.2 && d <= hi && (p.z || 0) < 9 && seesPlayer4(e, hi + 1, 1.6) && !wallBetweenPts4(e.x, e.y, p.x, p.y)) {
+  if (e.spawn <= 0 && e.leapCd <= 0 && !e.pose && !e.hop && !((e.z || 0) > 0.3) && d > 2.2 && d <= hi && (p.z || 0) < 9 && seesPlayer4(e, hi + 1, 1.6) && !wallBetweenPts4(e.x, e.y, p.x, p.y)) {
     e.leap = { wind: 0.4, t: 0, dur: 0.5 + d * 0.045, h: Math.max(1.6, d * 0.4) + (p.z || 0), x0: e.x, y0: e.y, tx: p.x, ty: p.y, lo };
     Sound.play('hubertRaise', nearVol(d) * 0.8);
     if (!G.ev.leapTip) { G.ev.leapTip = 1; toast(`${name}蹲下來了……牠要跳到你頭上！往旁邊跑！`, 'warn'); }
@@ -2097,14 +2246,15 @@ function updateStaff(e, dt) {
     walkTo4(e, e.pt.x, e.pt.y, 1.4, dt);
   }
   if (e.stepT > (e.state === 'chase' ? 0.32 : 0.55) && d < 13) { e.stepT = 0; Sound.play('step', nearVol(d) * 0.45); }
-  if (d < 1.0 && e.cd <= 0 && e.spawn <= 0 && p.inv <= 0 && !wallBetweenPts4(e.x, e.y, p.x, p.y)) {
+  if (d < 1.0 && e.cd <= 0 && e.spawn <= 0 && p.inv <= 0 && !wallBetweenPts4(e.x, e.y, p.x, p.y, e.z)) {
     damage(17 + n * 0.15, 10); p.inv = 1.2; e.cd = 1.6;
     const a = Math.atan2(p.y - e.y, p.x - e.x); move(p, Math.cos(a) * 0.8, Math.sin(a) * 0.8, PLAYER_R);
     Sound.play('punch'); toast('👔 店員一拳打在你身上！', 'warn');
   }
 }
 // 兩點中間有沒有擋路的牆（隔著牆打不到）
-const wallBetweenPts4 = (x0, y0, x1, y1) => b4On() && moveBlocked4(x0, y0, x1, y1);
+// 站在屋頂上的（z 是怪物腳的高度）：底下的牆不算
+const wallBetweenPts4 = (x0, y0, x1, y1, z = 0) => z < 1.5 && b4On() && moveBlocked4(x0, y0, x1, y1);
 
 // ---------- 葵氏奶昔：平常闔著眼躺著（像一盒奶昔），晚上你走到 3 格內眼睛睜開、一跳一跳衝過來，每 4 秒從吸管噴酸掉的奶 ----------
 function updateShake(e, dt) {
@@ -2182,7 +2332,7 @@ function updateMimic(e, dt) {
     if (!e.pt || Math.hypot(e.pt.x - e.x, e.pt.y - e.y) < 1) e.pt = pick(patrolPoints4());
     walkTo4(e, e.pt.x, e.pt.y, 1.3, dt);
   }
-  if (d < 0.8 && e.cd <= 0 && e.spawn <= 0 && p.inv <= 0 && !wallBetweenPts4(e.x, e.y, p.x, p.y)) {
+  if (d < 0.8 && e.cd <= 0 && e.spawn <= 0 && p.inv <= 0 && !wallBetweenPts4(e.x, e.y, p.x, p.y, e.z)) {
     damage(20 + n * 0.15, 14); p.inv = 1.3; e.cd = 2; e.retreat = 1.2;
     Sound.play('chomp'); toast('🩸 紅涎偽人咬住了你，紅色的口水滴了你一身！', 'warn');
   }
@@ -2255,7 +2405,7 @@ function updateHubert(e, dt) {
     }
   } else walkTo4(e, p.x, p.y, Math.min(1.4 + n * 0.005, 1.8) * (e.spawn > 0 ? 0.3 : 1), dt, flow);
   e.swing = Math.max(0, (e.swing || 0) - dt);
-  if (d < 1.0 && e.spawn <= 0 && p.inv <= 0 && !wallBetweenPts4(e.x, e.y, p.x, p.y)) { damage(20 + n * 0.15, 8); p.inv = 1.2; Sound.play('punch'); toast('🕷️ Hubert 把你撞飛了！', 'warn'); const a = Math.atan2(p.y - e.y, p.x - e.x); move(p, Math.cos(a) * 1.2, Math.sin(a) * 1.2, PLAYER_R); }
+  if (d < 1.0 && e.spawn <= 0 && p.inv <= 0 && !wallBetweenPts4(e.x, e.y, p.x, p.y, e.z)) { damage(20 + n * 0.15, 8); p.inv = 1.2; Sound.play('punch'); toast('🕷️ Hubert 把你撞飛了！', 'warn'); const a = Math.atan2(p.y - e.y, p.x - e.x); move(p, Math.cos(a) * 1.2, Math.sin(a) * 1.2, PLAYER_R); }
 }
 // Hubert 要拆的牆：家附近、打得破、離牠最近的外牆
 function homeTarget4(e) {
@@ -2592,7 +2742,8 @@ function markGot(kind, n) {
   const p = readProg();
   p[kind] = p[kind] || {}; p[kind][n] = 1;
   writeProg(p);
-  addXp(XP_GAIN[kind], { flash: '拿到新的手電筒', planks: '找到新的木板', bulbs: '拿到新的燈泡' }[kind]);   // 人的 LV（game.js）
+  addXp(xpTier(n, { flash: FLASH_MAX, planks: PLANK_MAX, bulbs: MAX_TIER }[kind]), { flash: '拿到新的手電筒', planks: '找到新的木板', bulbs: '拿到新的燈泡' }[kind]);   // 人的 LV（dex.js）
+  checkSets();
 }
 const markBulb = t => markGot('bulbs', t), markFlash = lv => markGot('flash', lv), markPlank = t => markGot('planks', t);
 const gotIt = (kind, n) => TEST_MODE || gotSets()[kind].has(n);
@@ -2772,6 +2923,9 @@ function showBulbPage(tab) {
       const rar = lv <= 1 ? 'common' : lv === 2 ? 'rare' : lv === 3 ? 'legend' : lv <= 5 ? 'epic' : lv === 6 ? 'legend' : 'mythic';
       html += card(gotIt('flash', lv), rar, ic, f.name, [`第 ${lv} 級・傷害 ${f.dmg} 倍・照 ${f.range} 格`, f.desc || (lv === 1 ? '一開始就有的舊手電筒。' : lv === 2 ? '打怪物的傷害變 2 倍、照得更遠。' : '傷害 3 倍、照得最遠，光圈也更寬。'), lv >= 4 ? '<small>第四世界：神秘店員賣下一級、寶藏星星、很好的早晨禮物</small>' : ''], f.beam ? `flk${lv} ${0.7 * flashCardCols(lv).length}s linear infinite` : '');
     }
+  } else if (tab === 'fruit') {
+    note = '第二世界種的水果。常見、優良的一開始就看得到；熱帶以上的要種下去過，才看得到長什麼樣子。乾旱、古雪、血月的晚上，水果有機會變異，賣得更貴。';
+    html = fruitPage();   // dex.js
   } else {
     note = '第四世界的房子要自己蓋：板子分五級，等級越高越耐打。板子不能放進背包，一次只能拿一片。木門可以開關。';
     for (let t = 1; t <= PLANK_MAX; t++) {
@@ -2779,6 +2933,7 @@ function showBulbPage(tab) {
       html += card(gotIt('planks', t), pk.rar, plankIcon(t), pk.name, [`耐打 ${t === GLASS_TIER ? '∞（打不破）' : pk.hp}・神秘店員 🪙 ${pk.price}`, pk.desc]);
     }
   }
+  $('bulbBook').querySelector('h2').textContent = tab === 'fruit' ? '水果圖鑑' : '燈泡圖鑑';
   $('bulbNote').textContent = note;
   $('bulbList').innerHTML = html;
 }
@@ -2887,7 +3042,7 @@ function net4ApplyFull(d) {
 // 每天早上：房主補好貨以後，把架上的東西、板材堆、神秘店員的位置送給客人
 function net4Day() {
   if (!net4On() || !Net.isHost) return;
-  Net.send('day4', { pks: shelfList4(), piles: FURN.filter(f => (f.type === 'plankpile' && !f.special) || f.type === 'rack4').map(f => [f.id, f.type === 'rack4' ? f.lad || 0 : f.count || 0]), merchant: { x: MERCHANT_POS.x, y: MERCHANT_POS.y },
+  Net.send('day4', { rs: (G.rsNew4 || []).slice(0, 400), pks: shelfList4(), piles: FURN.filter(f => (f.type === 'plankpile' && !f.special) || f.type === 'rack4').map(f => [f.id, f.type === 'rack4' ? f.lad || 0 : f.count || 0]), merchant: { x: MERCHANT_POS.x, y: MERCHANT_POS.y },
     sp: FURN.filter(f => f.special && f.type === 'plankpile').map(f => [f.id, f.x, f.y, f.tier, f.count || 0, f.held ? 1 : 0]),   // 特別板材堆（岩漿、玻璃）
     cut: isW5() ? save5().cut : undefined,   // 第五世界：砍倒的樹（長回來的就不在裡面）
     w6: isW6() ? net6State() : undefined });
@@ -2896,6 +3051,7 @@ function net4ApplyDay(d) {
   if (!isW4() || !G) return;
   G.pickups = G.pickups.filter(p => !p.s).concat((d.pks || []).map(p => ({ ...p, t: Math.random() * 6, keep: 1 })));
   for (const [id, n] of d.piles || []) { const f = FURN_BY_ID[id]; if (!f) continue; if (f.type === 'rack4') { if (f.lad !== n) { f.lad = n; if (window.Renderer && Renderer.furn4) Renderer.furn4(f); } } else f.count = n; }
+  for (const id of Array.isArray(d.rs) ? d.rs : []) rsFurn4(String(id), true);   // 補貨補出來的家具
   if (d.merchant) Object.assign(MERCHANT_POS, d.merchant);
   // 特別板材堆：房主那邊有、這邊沒有的就放上去（今天新出現的跳提示）；房主那邊沒有了的拿掉
   const sp = Array.isArray(d.sp) ? d.sp : [];

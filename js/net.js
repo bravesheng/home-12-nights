@@ -33,7 +33,7 @@
 //     '@start' { world, day }（客人進到房主的世界；房主換世界時客人跟著換，會再發一次）、'@close' { why }（自己離開房間或斷線）
 //   type 不能用 _ 或 @ 開頭（內部用）；data 要能 JSON 化；大的訊息會自動切塊（PeerJS 一次只能送 16KB）
 
-const NET_VER = 11;                     // 連線的訊息格式版本：改了就加 1（版本不一樣的平板會被擋下來，請它更新）
+const NET_VER = 12;                     // 連線的訊息格式版本：改了就加 1（版本不一樣的平板會被擋下來，請它更新）
 const NET_PREFIX = 'home12-';           // PeerJS 的 id：home12-ABCD
 const NET_MAX = 4;                      // 一個房間最多幾個人（房主加 3 個客人）
 // 派對大廳（lobby.js）：一個固定 id 的房間（不是 4 個字的代碼，朋友輸入代碼不會撞到），第一個連上的人當大廳主人；滿了就開第 2、3… 個大廳
@@ -639,7 +639,7 @@ const Net = (() => {
     S.downed = null;
     hideDown();
     const p = G.p, who = by && rosterOf(by);
-    Object.assign(p, { hp: who ? 40 : 60, san: Math.max(p.san, 60), hunger: Math.max(p.hunger, 50), temp: Math.max(p.temp || 0, 80), camDrop: 0, pitch: 0, pose: null, grabbed: null, stunT: 0, slowT: 0, z: 0, vz: 0, inv: 3, hurt: 0 });
+    Object.assign(p, { hp: who ? 40 : 60, san: Math.max(p.san, 60), hunger: Math.max(p.hunger, 50), temp: Math.max(p.temp || 0, 80), heat2: 0, camDrop: 0, pitch: 0, pose: null, grabbed: null, stunT: 0, slowT: 0, z: 0, vz: 0, inv: 3, hurt: 0 });
     if (S.role === 'host') { if (!walkable(p.x, p.y)) Object.assign(p, startPos()); }   // 房主在原地醒來
     else if (!who || !walkable(p.x, p.y)) { if (!placeNearHost(false)) Object.assign(p, startPos()); }
     mode = 'play';
@@ -682,7 +682,7 @@ const Net = (() => {
     } else f.snap = true;
     const wasDown = !!f.down;
     Object.assign(f, { sx: d.x, sy: d.y, sz: +d.z || 0, sf: +d.f || 0, sp: +d.p || 0, at: t, world, day: d.d | 0, crouch: !!d.c, flash: d.fl > 0, flashLv: d.fl || 1, down: !!d.dn, busy: !!d.b, pose: d.ps || null,
-      hp: typeof d.h === 'number' ? d.h : 100, hand: typeof d.hd === 'string' ? d.hd.slice(0, 12) : '', swing: !!d.sw, lv: clamp(d.lv | 0, 1, 999), ck: typeof d.ck === 'string' ? d.ck.slice(0, 40) : '', last: d });
+      hp: typeof d.h === 'number' ? d.h : 100, hand: typeof d.hd === 'string' ? d.hd.slice(0, 12) : '', swing: !!d.sw, lv: clamp(d.lv | 0, 1, 999), ck: typeof d.ck === 'string' ? d.ck.slice(0, 64) : '', last: d });
     if (f.down && !wasDown) note(`💀 ${f.name}倒下了……天亮時會醒來`);
     else if (!f.down && wasDown) note(`✨ ${f.name}醒過來了`);
   }
@@ -876,7 +876,7 @@ const Net = (() => {
       try { await join(el('fCode').value); } catch (e) { refreshUI(e.msg || errText(e)); }
     };
     el('fLeave').onclick = () => { const guest = S.role === 'guest'; leave('left'); S.titleNote = ''; refreshUI(guest ? '已經離開房間' : '房間關掉了'); };
-    el('fStartCont').onclick = () => { hidePanel(); el('title').classList.remove('hidden'); el('btnContinue').onclick(); };
+    el('fStartCont').onclick = () => { hidePanel(); el('title').classList.remove('hidden'); continueRun(); };
     el('fStartNew').onclick = () => { hidePanel(); el('title').classList.remove('hidden'); el('btnNew').onclick(); };
     el('netDownQuit').onclick = () => { if (S.role) leave('left'); else { hideDown(); toTitle(); } };   // 自己玩倒下的時候（game.js 的 gameOver）：回主選單
     addEventListener('online', () => refreshUI());

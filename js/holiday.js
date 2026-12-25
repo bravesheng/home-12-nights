@@ -104,14 +104,15 @@ function holUnlock(r) {
   saveHol();
   toast(`🎁 拿到限定獎勵：${R.icon} ${R.name}（${HOL_TYPE_NAME[R.type]}）！按 J 或點「節日」可以換`, 'good');
   Sound.play('cardEpic');
+  dexLimited(r);   // 限定的有比較多經驗、寵物圖鑑（dex.js）
   return true;
 }
 const holidaySlot5 = () => (holHas('slot4') ? 1 : 0);   // 聖誕的「寵物收養 +1」（pets5.js 的 petMax5）
-// 朋友看得到的外觀：「外觀|特效|寵物」（net.js 的 myPos 送出去，render3d.js 的朋友那一段用 holidayLook 解開）
-const holidayCk = () => { const P = holProg(); return (P.wear || P.fx || P.pet) ? `${P.wear}|${P.fx}|${P.pet}` : ''; };
+// 朋友看得到的外觀：「外觀|特效|寵物|騎著或帶著的寵物」（net.js 的 myPos 送出去，render3d.js 的朋友那一段用 holidayLook 解開；第四段是 mount.js 的 mountCk）
+const holidayCk = () => { const P = holProg(), m = mountCk(); return (P.wear || P.fx || P.pet || m) ? `${P.wear}|${P.fx}|${P.pet}${m ? '|' + m : ''}` : ''; };
 function holidayLook(ck) {
   const a = String(ck || '').split('|'), ok = (v, t) => (HOL_REWARDS[v] && HOL_REWARDS[v].type === t ? v : '');
-  return { wear: ok(a[0], 'wear'), fx: ok(a[1], 'fx'), pet: ok(a[2], 'pet') };
+  return { wear: ok(a[0], 'wear'), fx: ok(a[1], 'fx'), pet: ok(a[2], 'pet'), m: mountLook(a[3]) };
 }
 
 // ---------- 排位置（照世界、節日、天數算的亂數：同一個房間的人算出來一樣） ----------
@@ -507,7 +508,7 @@ function holidayView() {
   if (!H.id && !P.pet && !P.fx) return null;
   const ents = H.ents.slice();
   if (H.nian) ents.push(H.nian);
-  if (H.pet && playing) ents.push({ id: 'mypet', k: 'pet_' + H.pet.k, x: H.pet.x, y: H.pet.y, face: H.pet.face, moving: H.pet.moving, prank: P.fx === 'prank' });
+  if (H.pet && playing && !(G.mount && G.mount.src === 'hol') && !(isLobby() && G.showPet && G.showPet.k === H.pet.k)) ents.push({ id: 'mypet', k: 'pet_' + H.pet.k, x: H.pet.x, y: H.pet.y, face: H.pet.face, moving: H.pet.moving, prank: P.fx === 'prank' });
   return { id: H.id, world: curWorld, key: `${H.id}|${curWorld}|${holProg().kids}|${H.rev}`, props: H.props, items: playing ? H.items : [], ents, trail: playing ? H.trail : [],
     particles: H.particles, fireworks: H.fireT > 0, moon: H.moon, bigHead: H.bigHead, giant: H.giant, me: { wear: P.wear, fx: P.fx, pet: P.pet } };
 }
@@ -681,7 +682,7 @@ function holFishEnd(a) {
 (function holStyle() {
   const st = document.createElement('style');
   st.textContent = `
-#holHud{position:fixed;right:8px;top:34%;z-index:6;background:rgba(18,14,26,.72);border:1px solid rgba(255,255,255,.25);border-radius:12px;padding:5px 9px;color:#fff;font-size:14px;line-height:1.25;text-align:center;pointer-events:auto;cursor:pointer;touch-action:manipulation}
+#holHud{position:fixed;right:max(8px,31vw);top:max(6px,env(safe-area-inset-top));z-index:6;background:rgba(18,14,26,.72);border:1px solid rgba(255,255,255,.25);border-radius:12px;padding:5px 9px;color:#fff;font-size:14px;line-height:1.25;text-align:center;pointer-events:auto;cursor:pointer;touch-action:manipulation}#holHud.drag{opacity:.85;border-color:#ffd77a;box-shadow:0 0 14px rgba(255,215,122,.6)}
 #holHud small{display:block;font-size:11px;opacity:.8}#holHud b{font-size:15px}
 #holMenu{position:fixed;inset:0;z-index:60;background:rgba(6,5,10,.86);display:flex;align-items:center;justify-content:center;padding:10px}
 #holMenu.hidden,#holHud.hidden,#holFish.hidden{display:none}
@@ -708,6 +709,35 @@ function holFishEnd(a) {
 #holFish .hf-end.hidden{display:none}#holFish .hf-end b{font-size:20px}#holFish .hf-end .btns{display:flex;gap:10px;justify-content:center;margin:8px 0}`;
   document.head.appendChild(st);
 })();
+// 節日牌子可以拖走（設計師第十二次紙條 25）：按住拖到哪裡就放在哪裡，每台平板自己記住（OPTS.holPos，畫面寬高的比例）；沒有拖、只是點一下就打開節日選單
+// 一開始在畫面上方（小地圖和右上角的暫停按鈕中間），不會擋到右邊的按鈕
+function holPlace(el) {
+  const q = OPTS.holPos;
+  if (!q) { el.style.left = el.style.top = el.style.right = ''; return; }
+  const w = el.offsetWidth || 90, h = el.offsetHeight || 60;
+  el.style.right = 'auto'; el.style.left = clamp(q.x * innerWidth - w / 2, 2, Math.max(2, innerWidth - w - 2)) + 'px'; el.style.top = clamp(q.y * innerHeight - h / 2, 2, Math.max(2, innerHeight - h - 2)) + 'px';
+}
+function holDrag(el) {
+  let d = null;
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    const r = el.getBoundingClientRect();
+    d = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: r.left + r.width / 2, cy: r.top + r.height / 2, moved: false };
+    try { el.setPointerCapture(e.pointerId); } catch (err) { /* 舊瀏覽器 */ }
+  });
+  el.addEventListener('pointermove', e => {
+    if (!d || e.pointerId !== d.id) return;
+    e.stopPropagation();
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 9) return;
+    d.moved = true; el.classList.add('drag');
+    OPTS.holPos = { x: clamp((d.cx + e.clientX - d.x) / innerWidth, 0, 1), y: clamp((d.cy + e.clientY - d.y) / innerHeight, 0, 1) };
+    holPlace(el);
+  });
+  const up = e => { if (!d || e.pointerId !== d.id) return; e.stopPropagation(); const mv = d.moved; d = null; el.classList.remove('drag'); if (mv) saveOpts(); else if (e.type === 'pointerup') openHolMenu(); };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  addEventListener('resize', () => holPlace(el));
+  holPlace(el);
+}
 let holHudEl = null, holHudKey = '';
 function syncHolHud(force) {
   if (typeof G === 'undefined' || !G) return;
@@ -715,13 +745,14 @@ function syncHolHud(force) {
   if (!holHudEl) {
     if (!show) return;
     holHudEl = document.createElement('div'); holHudEl.id = 'holHud';
-    holHudEl.onclick = () => openHolMenu();
     (document.getElementById('hud') || document.body).appendChild(holHudEl);
+    holDrag(holHudEl);
   }
   const key = show ? hd.id + holTokens() : '';
   if (key === holHudKey && !force) return;
   holHudKey = key;
   holHudEl.classList.toggle('hidden', !show);
+  if (show) setTimeout(() => holPlace(holHudEl), 0);
   if (show) holHudEl.innerHTML = `${hd.icon} <small>${hd.name}</small><b>${hd.tico} ${holTokens()}</b><small>J：節日</small>`;
 }
 let holMenuFrom = '';

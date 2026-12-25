@@ -13,14 +13,15 @@
 // 跟朋友一起玩：每個人的動物和寵物各自算、不同步（朋友看不到你的寵物，草原上的動物每台平板各自出現），客人不存檔。
 // 3D（動物的模型、等級顏色的光圈、遠處的賣場大樓、透明牆）在 render3d.js 最後面「第五關的寵物」那一段，每種動物一個 build 函式。
 // ====================================================================
-// 六個等級：顏色、出現的權重、對決時每秒要點幾下才撐得住（越高級力氣越大）、賣多少
+// 六個等級：顏色、出現的權重、對決時每秒要點幾下才撐得住（越高級力氣越大）、賣多少；
+// yank 是牠突然用力一扯拉回去多少、every 是平均幾秒扯一次（設計師第十二次紙條 17：拉更久、會突然扯、越高級越難）
 const PET_TIERS = [null,
-  { name: '普通', col: '#A8E6CF', w: 62, cps: 1.5, sell: 4 },
-  { name: '稀有', col: '#00E5FF', w: 24, cps: 2.5, sell: 10 },
-  { name: '史詩', col: '#E040FB', w: 9, cps: 3.5, sell: 25 },
-  { name: '傳說', col: '#FF6E40', w: 3.5, cps: 4.5, sell: 60 },
-  { name: '神話', col: '#FF1744', col2: '#FFD54F', w: 1.2, cps: 5.5, sell: 150 },   // 彩色（全息極光 #FF1744 → #FFD54F）
-  { name: '秘密', col: '#FFFFFF', col2: '#000000', w: 0.3, cps: 6.5, sell: 400 },   // 黑白交錯
+  { name: '普通', col: '#A8E6CF', w: 62, cps: 1.8, yank: 0.04, every: 3.6, sell: 4 },
+  { name: '稀有', col: '#00E5FF', w: 24, cps: 2.8, yank: 0.055, every: 3.3, sell: 10 },
+  { name: '史詩', col: '#E040FB', w: 9, cps: 3.9, yank: 0.07, every: 3, sell: 25 },
+  { name: '傳說', col: '#FF6E40', w: 3.5, cps: 5, yank: 0.085, every: 2.7, sell: 60 },
+  { name: '神話', col: '#FF1744', col2: '#FFD54F', w: 1.2, cps: 6, yank: 0.1, every: 2.4, sell: 150 },   // 彩色（全息極光 #FF1744 → #FFD54F）
+  { name: '秘密', col: '#FFFFFF', col2: '#000000', w: 0.3, cps: 7, yank: 0.12, every: 2.1, sell: 400 },   // 黑白交錯
 ];
 // 15 種動物。fly：飄在半空中的高度；up：3 隻合成變成哪一隻（更高一級）；pow：能力（裝備著才有效）；tbd：設計師還沒給、我們先訂的
 const PETS5 = [
@@ -41,7 +42,7 @@ const PETS5 = [
   { n: 15, k: 'whale', name: '星塵織夢鯨', t: 6, icon: '🐋', fly: 1.5, pow: '全能終極祝福：對決自動連點（每秒 4 下）、賣動物多 50%、在空中可以再跳一次而且慢慢飄下來（不會摔傷）。' },
 ];
 const PET5 = Object.fromEntries(PETS5.map(a => [a.k, a]));
-const PET_MAX = 3, PET_WILD_MAX = 14, PET_PUSH = 0.04, PET_SECS = 12;   // 最多裝備幾隻、草原上最多幾隻、點一下推多少、對決幾秒
+const PET_MAX = 3, PET_WILD_MAX = 14, PET_PUSH = 0.032, PET_SECS = 20;   // 最多裝備幾隻、草原上最多幾隻、點一下推多少、對決幾秒
 const PET_BAG_BONUS = 4, PET_TP_CD = 60;
 const petMax5 = () => PET_MAX + (typeof holidaySlot5 === 'function' ? holidaySlot5() : 0);   // 聖誕節的限定獎勵「寵物收養 +1」（holiday.js）
 const petWorld5 = () => typeof curWorld !== 'undefined' && curWorld === 5;   // 只有第五關（第六關的 isW5() 也是 true，不能用）
@@ -178,7 +179,7 @@ function wildAI5(a, dt, spd) {
   }
 }
 // 裝備的寵物跟在你旁邊：左前、右前、再前面一點（第一人稱才看得到牠們，在畫面的兩邊），離太遠就直接跟上來
-const FOL5 = [[1.7, -1.1], [1.7, 1.1], [2.5, 0.35]];
+const FOL5 = [[1.7, -1.1], [1.7, 1.1], [2.5, 0.35], [2.3, -0.5]];   // 第 4 個位置：聖誕節的「寵物收養 +1」
 function followPets5(dt) {
   const P = pets5(), p = G.p;
   P.fol.length = P.eq.length;
@@ -196,9 +197,9 @@ function followPets5(dt) {
 // 給 3D 畫面的清單（render3d.js 的 syncPets5）：草原上的和跟著你的
 function petsView5() {
   if (!G || !G.pets || !petWorld5()) return [];
-  const P = G.pets, out = [];
+  const P = G.pets, out = [], rid = G.mount && G.mount.src === 'p5' ? P.eq.indexOf(G.mount.k) : -1;   // 正在騎的那一隻由 mount.js 畫
   for (const a of P.wild) out.push({ id: a.id, k: a.k, x: a.x, y: a.y, face: a.face, moving: a.moving, flee: a.st === 'flee' });
-  P.eq.forEach((k, i) => { const f = P.fol[i]; if (f) out.push({ id: 'e' + i + k, k, x: f.x, y: f.y, face: f.face, moving: f.moving, mine: true }); });
+  P.eq.forEach((k, i) => { const f = P.fol[i]; if (f && i !== rid) out.push({ id: 'e' + i + k, k, x: f.x, y: f.y, face: f.face, moving: f.moving, mine: true }); });
   return out;
 }
 
@@ -217,6 +218,7 @@ function updatePets5(dt) {
     if (!G.ev.petNightTip) { G.ev.petNightTip = 1; toast('🌙 天黑了，草原上的動物都躲進霧裡了，明天早上才會再出來。'); }
   }
   for (const a of P.wild) wildAI5(a, dt, spd);
+  dexWatchPets(P.wild, dt);   // 寵物圖鑑：看過了（dex.js）
   followPets5(dt);
   // 風鈴蒲公英雀：附近有稀有以上的動物，風鈴響一下（一隻只響一次）
   if (hasPet5('bird')) for (const a of P.wild) {
@@ -275,7 +277,7 @@ function startDuel5(a) {
   const A = PET5[a.k], T = PET_TIERS[A.t];
   const secs = PET_SECS + (hasPet5('turtle') && A.t >= 4 ? 6 : 0);   // 琉璃沙漏龜：對決傳說以上的動物多 6 秒
   const auto = (hasPet5('rabbit') ? 4 : 0) + (hasPet5('whale') ? 4 : 0);   // 鐘錶發條兔、星塵織夢鯨：自動連點
-  duel5 = { a, k: a.k, v: hasPet5('frog') ? 0.58 : 0.5, left: secs, max: secs, pull: T.cps * PET_PUSH, auto, autoAcc: 0, crit: hasPet5('cat') ? 0.25 : 0, idle: 0, grace: 1, taps: 0, done: null, last: performance.now() };
+  duel5 = { a, k: a.k, v: hasPet5('frog') ? 0.53 : 0.45, yt: rand(1.6, 2.6), warn: 0, yk: 0, left: secs, max: secs, pull: T.cps * PET_PUSH, auto, autoAcc: 0, crit: hasPet5('cat') ? 0.25 : 0, idle: 0, grace: 1, taps: 0, done: null, last: performance.now() };
   if (document.pointerLockElement) document.exitPointerLock();
   for (const k in keys) keys[k] = false;
   mode = 'modal'; modalRender = () => ''; modalAct = null;   // 跟開著視窗一樣：遊戲先停著
@@ -305,12 +307,20 @@ function duelTick5(dt) {
   else {
     D.left -= dt;
     D.v -= D.pull * dt;
+    duelYank5(D, dt);
     if (D.auto) { D.autoAcc += D.auto * dt; while (D.autoAcc >= 1 && !D.done) { D.autoAcc--; duelPush5(1, true); } }
   }
   D.idle += dt;
   if (D.done) return;
   if (D.v <= 0 || D.left <= 0) { D.v = Math.max(0, D.v); endDuel5(false); return; }
   drawDuel5();
+}
+// 突然扯：先抖一下（0.45 秒，看得出來牠要用力了），再一口氣往回拉
+function duelYank5(D, dt) {
+  const T = PET_TIERS[PET5[D.k].t], el = duelEl5();
+  if (D.yk > 0) { const s = Math.min(dt, D.yk); D.yk -= s; D.v -= T.yank * s / 0.28; if (D.yk <= 0) el.classList.remove('d5yank'); return; }
+  if (D.warn > 0) { if ((D.warn -= dt) <= 0) { D.yk = 0.28; D.yanks = (D.yanks || 0) + 1; el.classList.remove('d5warn'); el.classList.add('d5yank'); Sound.play('thump', 0.5); } return; }
+  if ((D.yt -= dt) <= 0) { D.warn = 0.45; D.yt = T.every * rand(0.6, 1.4); el.classList.add('d5warn'); }
 }
 function duelPush5(n, auto) {
   const D = duel5;
@@ -384,7 +394,7 @@ function duelEl5() {
   const man = '<svg viewBox="0 0 60 100" class="d5man"><circle cx="24" cy="14" r="9"/><path d="M22 24 L34 30 L40 52 L33 54 L30 44 L28 60 L40 96 L31 98 L22 72 L14 98 L5 96 L16 60 L15 36 Z"/><path d="M30 30 L56 40 L55 46 L28 40 Z"/></svg>';
   el.innerHTML = `<div class="d5top"><div class="d5me">me</div><div class="d5bar"><div class="d5fill"></div><div class="d5knot"></div></div><div class="d5an"></div></div>
     <div class="d5info"><span class="d5name"></span><span class="d5time"></span></div>
-    <div class="d5stage">${man}<div class="d5rope"></div><div class="d5pet"></div><div class="d5crit">暴擊 ×2</div></div>
+    <div class="d5stage">${man}<div class="d5rope"></div><div class="d5pet"></div><div class="d5crit">暴擊 ×2</div><div class="d5pull">牠用力一扯！</div></div>
     <div class="d5tap"><span>👆</span><b>點擊！</b></div>
     <div class="d5result"></div>
     <div class="d5help"></div>
@@ -523,6 +533,7 @@ function openPets5() {
       P.eq.map((e, i) => `<div class="p5row t${PET5[e].t}">${petIcon5(e, '1.6em')}<div class="p5tx"><b>${PET5[e].name}</b>${petTag5(PET5[e].t)}<small>${PET5[e].pow}</small></div><button data-act="swap:${i}">換掉牠</button></div>`).join('') +
       `</div><div class="btns"><button class="ghost" data-act="back">返回</button></div>`;
     const eq = P.eq.map((k, i) => `<div class="p5row t${PET5[k].t}">${petIcon5(k, '1.6em')}<div class="p5tx"><b>${PET5[k].name}</b>${petTag5(PET5[k].t)}<small>${PET5[k].pow}${PET5[k].tbd ? '（暫定）' : ''}</small></div>` +
+      (canRide('p5', k) ? `<button data-act="ride:${k}">${G.mount && G.mount.k === k ? '下來' : '騎'}</button>` : '') +
       `<button data-act="off:${i}" ${bagFits('pet_' + k) ? '' : 'disabled'}>收</button><button data-act="selle:${i}">賣出 🪙${petPrice5(k)}</button></div>`).join('') || '<p class="hint">還沒有裝備寵物。白天在草原上找動物，看著牠按 E「對決」。</p>';
     const bag = PETS5.filter(a => G.inv['pet_' + a.k] > 0).map(a => `<div class="p5row t${a.t}">${petIcon5(a.k, '1.6em')}<div class="p5tx"><b>${a.name} ×${G.inv['pet_' + a.k]}</b>${petTag5(a.t)}<small>${a.pow}${a.tbd ? '（暫定）' : ''}</small></div>` +
       `<button data-act="on:${a.k}">${P.eq.length >= petMax5() ? '跟換' : '裝備'}</button><button data-act="sellb:${a.k}">賣出 🪙${petPrice5(a.k)}</button></div>`).join('') || '<p class="hint">背包裡沒有寵物。</p>';
@@ -535,6 +546,7 @@ function openPets5() {
   }, act => {
     const [a, v] = act.split(':');
     if (a === 'back') swap = null;
+    else if (a === 'ride') { closeModal(); if (G.mount) mountDown(); else mountUp('p5', v); }
     else if (a === 'off') unequipPet5(+v);
     else if (a === 'selle') { const k = P.eq[+v]; if (k) { P.eq.splice(+v, 1); P.fol.splice(+v, 1); sellPet5(k); } }
     else if (a === 'sellb') { if (G.inv['pet_' + v] > 0) { removeItem('pet_' + v, 1); sellPet5(v); } }
@@ -650,6 +662,11 @@ function testPets5(q) {
 .d5rope{position:absolute;bottom:42%;left:26%;right:26%;height:5px;background:repeating-linear-gradient(90deg,#c8a86a 0 8px,#8a6a3a 8px 12px);border-radius:3px;transform:translateX(calc((var(--v) - .5) * 16%))}
 .d5crit{position:absolute;left:50%;top:10%;transform:translateX(-50%);font-size:1.6em;font-weight:bold;color:#ffe14a;text-shadow:0 0 8px #f60;opacity:0;pointer-events:none}
 .d5crit.show{animation:d5crit .6s ease-out}
+.d5pull{position:absolute;right:12%;top:2%;font-size:1.4em;font-weight:bold;color:#ff8a7a;text-shadow:0 0 8px #700;opacity:0;pointer-events:none}
+#duel5.d5warn .d5pull,#duel5.d5yank .d5pull{opacity:1}
+#duel5.d5warn .d5pet{animation:d5shiver .09s linear infinite}#duel5.d5yank .d5bar{box-shadow:0 0 0 3px #ff5a4a}#duel5.d5yank .d5stage{animation:d5jerk .28s ease-out}
+@keyframes d5shiver{0%{margin-right:-4px}50%{margin-right:4px}100%{margin-right:-4px}}
+@keyframes d5jerk{0%{transform:none}35%{transform:translateX(26px)}100%{transform:none}}
 #duel5.d5hit .d5man{animation:d5tug .12s}#duel5.d5hit .d5knot{animation:d5pulse .12s}
 .d5tap{position:absolute;left:50%;top:60%;transform:translate(-50%,-50%);display:none;flex-direction:column;align-items:center;pointer-events:none;text-shadow:0 2px 8px #000}
 .d5tap.show{display:flex}

@@ -1187,7 +1187,8 @@ function markSeen(key) {
   const p = readProg();
   p.seen = p.seen || {}; p.seen[key] = 1;
   writeProg(p);
-  addXp(XP_GAIN.seen, '看到新的怪物');   // 人的 LV（game.js）
+  addXp(dexMonXp(key), '看到新的怪物');   // 人的 LV：越高級的怪物越多（dex.js）
+  checkSets();
 }
 const seenKeyOf = t => (t.kind ? (t.kind === 'balloon' ? 'clown' : t.kind) : 'f:' + (t.ptype || 'eye'));
 const bookKey = m => (m.kind ? m.kind : 'f:' + m.flower);

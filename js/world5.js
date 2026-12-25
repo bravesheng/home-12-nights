@@ -58,7 +58,7 @@ function fellTree5(f, mine) {
   // 設計師第七次紙條：樹幹是水泥、黃金、岩漿、玻璃方塊的樹，倒了另外掉 ORE_BLOCKS 個那種方塊
   const ore = f.ore ? { x: f.x + 0.5 + Math.cos(a + 2) * 0.8, y: f.y + 0.5 + Math.sin(a + 2) * 0.8, id: 'blk' + f.ore, n: ORE_BLOCKS, keep: 1, t: Math.random() * 6 } : null;
   if (ore) G.pickups.push(ore);
-  dropFruit5(f);
+  dropFruit5(f); hiveBroken5(f.id);
   if (window.Renderer && Renderer.tree5) Renderer.tree5(f);
   // 跟朋友一起玩：掉在地上的板子和木柴照 uid 送過去（朋友撿走時兩邊一起消失）
   net4('fell5', { id: f.id, loose: loose.map(l => ({ x: l.x, y: l.y, a: l.a, tier: 1, uid: uidOf4(l) })), wood: pkSpec4(wood), blk: pkSpec4(blk), ore: ore ? pkSpec4(ore) : undefined });
@@ -258,6 +258,7 @@ function addTargets5(cands) {
   blockTargets5(cands);
   if (isW6()) { addTargets6(cands); return; }   // 第六關：沒有砍樹、釣魚、工作台，換成寶箱和遊樂園裡的東西（world6.js）
   addTargetsPets5(cands);   // 草原上的動物（對決）、自己的寵物（pets5.js）
+  addTargetsBees5(cands);   // 樹上的蜂窩（bees5.js）
   for (const f of FURN) {
     if (f.held || f.cut) continue;
     const rd = rectDist(p.x, p.y, f);
@@ -289,6 +290,7 @@ const fog5 = () => (wxOn5('fog') ? 1 : 0);
 function startDay5(d) {
   if (isW6()) { startDay6(d); return; }   // 第六關（world6.js）
   if (!isGuest4()) { regrow5(); stock5(d === 1); }   // 跟朋友一起玩的客人：樹和樹上的東西照房主的（day4）
+  if (d > 1) restockHives5();   // 蜂窩每天早上多一罐蜂蜜（bees5.js）
   const w = W5_WEATHER[d] || [];
   G.ev.boltT = rand(4, 9);
   const say = [];
@@ -347,6 +349,7 @@ function update5(dt) {
   updateBath5(dt);
   if (G.bolt5 && (G.bolt5.t -= dt) <= 0) G.bolt5 = null;
   updateMotes5(dt);
+  updateBees5(dt);   // 蜂窩和蜜蜂（bees5.js）
   updatePets5(dt);   // 草原上的動物、跟著你的寵物、北邊的透明牆（pets5.js）
   if (mode === 'play' && G.phase === 'day') {
     if (G.day === 1) dayTips5();
@@ -442,7 +445,7 @@ const dist5 = e => Math.hypot(e.x - G.p.x, e.y - G.p.y);
 const losTo5 = e => { const d = dist5(e); return castRay(e.x, e.y, Math.atan2(G.p.y - e.y, G.p.x - e.x), d) >= d - 0.05; };
 // 直接飄過去（不管牆，飛在天上的、雲一樣的）
 function drift5(e, tx, ty, sp, dt) {
-  const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy) || 1, s = Math.min(d, sp * dt);
+  const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy) || 1, s = Math.min(d, sp * monK * dt);
   e.x = clamp(e.x + dx / d * s, 1.5, MAP_W - 1.5); e.y = clamp(e.y + dy / d * s, 1.5, MAP_H - 1.5);
   e.face = Math.atan2(dy, dx);
 }
@@ -627,6 +630,7 @@ function updateMotes5(dt) {
 // 釣魚的水花（fx5）、閃電（bolt5，房主決定）、記憶的光點（motes5）。砍倒的樹每天早上和剛加入時照房主的清單（applyCut5）
 // ====================================================================
 function net5Apply(d) {
+  if (d.a === 'hive5') { const h = G.hives && G.hives.find(q => q.id === d.id); if (h) h.n = clamp(d.n | 0, 0, HIVE_MAX); return; }   // 朋友拿走了蜂蜜（bees5.js）
   const near = (x, y) => nearVol(Math.hypot(x - G.p.x, y - G.p.y));
   switch (d.a) {
     case 'chop5': {
@@ -809,7 +813,7 @@ function loadVox5(list) {
 
 // ====================================================================
 function save5() {
-  return { cut: FURN.filter(f => f.type === 'tree5' && f.cut).map(f => [f.id, f.cut, f.chops || 0]), mk: G.mk5 || 0, mv: W5_MAP_VER, vox: voxList5(), pets: isW6() ? undefined : savePets5() };   // vox：放好的方塊；pets：裝備的寵物（pets5.js）
+  return { cut: FURN.filter(f => f.type === 'tree5' && f.cut).map(f => [f.id, f.cut, f.chops || 0]), mk: G.mk5 || 0, mv: W5_MAP_VER, vox: voxList5(), pets: isW6() ? undefined : savePets5(), hive: isW6() ? undefined : saveHives5() };   // vox：放好的方塊；pets：裝備的寵物（pets5.js）
 }
 function load5(s) {
   if (!isW6()) loadPets5(s && s.pets);   // 裝備的寵物（舊存檔沒有就是空的）
@@ -823,6 +827,7 @@ function load5(s) {
     if (furnGrid[f.y][f.x] === f) { furnGrid[f.y][f.x] = null; solid[f.y][f.x] = tiles[f.y][f.x] === 0; }
   }
   b4Changed();
+  if (!isW6()) loadHives5(s.hive);   // 蜂窩還剩幾罐蜂蜜（舊存檔沒有就是滿的）
 }
 // 小地圖：水是藍色的、樹是綠色的點
 function drawMinimap5(c) {
