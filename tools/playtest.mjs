@@ -128,6 +128,12 @@ const titleReady = async guest => {
   await guest.waitForSelector('#btnFriends', { timeout: 60000 });
   await guest.evaluate(() => new Promise(r => { let n = 0; const f = () => (++n > 5 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }));   // 標題的 3D 畫面真的畫出來了
 };
+// 不是從選難度的畫面進來的（破關走進下一關、派對大廳帶頭的人、試玩網址）：會先跳出「這一關要多長？」，按「開始」才玩
+const closeLen = async (page, timeout = 30000) => {
+  await page.waitForFunction(() => mode === 'modal' && document.getElementById('mTitle').textContent.includes('多長'), null, { timeout });
+  await page.click('#mClose');
+  await page.waitForFunction(() => mode === 'play', null, { timeout: 15000 });
+};
 const skipToDusk = page => page.evaluate(() => { if (G.phase === 'day') G.t = DAY_LEN - 0.3; });   // 已經天黑了就不跳：第二世界白天比晚上長，設下去會直接天亮
 // 已經在天黑前幾秒（例如 ?night=2 從天黑前 3 秒開始）：直接撥到天黑前一瞬間，不用等低 FPS 慢慢走完
 const skipToNight = page => page.evaluate(() => { if (G.phase === 'day') G.t = Math.max(G.t, DAY_LEN - 0.05); });
@@ -1067,6 +1073,19 @@ await scenario('cut', '破關開門動畫（?cut=1）', {}, async ({ page, shot,
   const s = await state(page);
   check(s.mode === 'cutscene' && !(await page.$('#cutscene.hidden')), `要在播動畫（現在 mode：${s.mode}）`);
   await shot('1-cutscene');
+  // 走進第二世界：先跳出來設定白天和晚上多長，開著的時候時間停著
+  await page.evaluate(() => { CUT.t = CUT_SWITCH; });
+  await page.waitForFunction(() => curWorld === 2 && CUT && CUT.switched, null, { timeout: 40000 });
+  await page.evaluate(() => { CUT.t = CUT_END; });
+  await page.waitForFunction(() => mode === 'modal', null, { timeout: 30000 });
+  const t0 = await page.evaluate(() => ({ t: G.t, len: [DAY_LEN, NIGHT_LEN] }));
+  await page.click('#mBody [data-act="len:min"]');
+  await sleep(600);
+  await shot('2-len');
+  const t1 = await page.evaluate(() => ({ t: G.t, len: [DAY_LEN, NIGHT_LEN], def: DAY_SECS[2] }));
+  check(t0.len.join() === '180,150' && t1.len.join() === '90,90' && t1.t === t0.t, `走進下一關時可以設定白天和晚上多長，設定的時候時間停著（${JSON.stringify([t0, t1])}）`);
+  await closeLen(page);
+  check(await page.evaluate(() => JSON.parse(localStorage.getItem('home99_save_v1')).len.join() === '90,90'), '設定的時間要存進存檔');
 });
 
 await scenario('cut2', '第二到第三世界的過場動畫（?cut=2）：月台上車（乘客活著）、睡著、醒來乘客都死了、進第三世界第 1 天', {}, async ({ page, shot, check }) => {
@@ -1090,7 +1109,7 @@ await scenario('cut2', '第二到第三世界的過場動畫（?cut=2）：月�
   check(dead2, '醒來那一段車上的乘客要都死了（閉著眼、臉色灰白）');
   await shot('2-wake');
   await page.evaluate(() => { CUT.t = CUT2.end - 0.2; });
-  await page.waitForFunction(() => mode === 'play', null, { timeout: 30000 });
+  await closeLen(page);
   s = await state(page);
   check(s.day === 1 && s.phase === 'day' && s.hud, `動畫結束要進第三世界第 1 天早上（現在：${s.label}）`);
   check(await page.evaluate(() => w3Unlocked() && G.inv.pan >= 1 && Object.keys(G.inv).length >= 2), '第三世界要解鎖、背包要帶過去（平底鍋和裝在燈座上的燈泡）');
@@ -3079,7 +3098,7 @@ await scenario('try', '設計師第十一次紙條 35：測試版「複製試玩
   const snap = () => page.evaluate(() => ['home99_save_v1', 'home99_progress_v1', 'home99_saves_v1', 'home99_rank_v1'].map(k => localStorage.getItem(k)).join('§'));
   const before = await snap();
   await page.goto(BASE + '?try=6', { waitUntil: 'load' });
-  await page.waitForFunction(() => mode === 'play', null, { timeout: 90000 });
+  await closeLen(page, 90000);
   await sleep(1000);
   const p1 = await page.evaluate(() => { markSeen('smile6'); addXp(500, '測試'); addCoins(50); G.t = 5; startDay(2); saveGame(); return { w: curWorld, run: noSaveRun, noSave: noSave(), noProg: noProg(), locked: !w2Unlocked(), day: G.day, lv: playerLv().lv }; });
   await shot('2-try6');
@@ -3096,7 +3115,7 @@ await scenario('try', '設計師第十一次紙條 35：測試版「複製試玩
   // 測試版不吃 ?try=（本來就全開）；亂寫的關卡數字不會壞
   const before2 = await snap();
   await page.goto(BASE + '?try=99', { waitUntil: 'load' });
-  await page.waitForFunction(() => mode === 'play', null, { timeout: 90000 });
+  await closeLen(page, 90000);
   const p3 = await page.evaluate(() => ({ w: curWorld, run: noSaveRun }));
   check(p3.w === 6 && p3.run === 'try' && (await snap()) === before2, `?try= 的數字超過範圍就當成最後一關，照樣不存檔（${JSON.stringify(p3)}）`);
 });
@@ -3174,7 +3193,7 @@ await scenario('cut3', '第三到第四世界（?cut=3）：第三世界的結�
   check(c.world === 4 && c.text.includes('燈'), `動畫要在第四世界、燈一排一排亮起來（世界 ${c.world}、字幕「${c.text}」）`);
   await shot('2-lights');
   await page.evaluate(() => { CUT.t = CUT4.end - 0.1; });
-  await page.waitForFunction(() => mode === 'play', null, { timeout: 30000 });
+  await closeLen(page);
   const s = await state(page);
   check(s.day === 1 && s.phase === 'day' && s.hud, `動畫結束要進第四世界第 1 天早上（現在：${s.label}）`);
   check(await page.evaluate(() => curWorld === 4 && bagUsed() > 0), '要進第四世界、背包要帶過去');
@@ -3226,6 +3245,7 @@ await scenario('lobby', '派對大廳（?nettest）：主選單「👥 朋友」
   for (const pg of [page, b]) await pg.evaluate(() => { const F = LOBBY0.frames[2]; Object.assign(G.p, { x: F.x + (Net.isHost ? -0.4 : 0.4), y: F.y, face: -Math.PI / 2 }); });
   await page.waitForFunction(() => Lobby.view()[2].n === 2, null, { timeout: 8000 }).catch(() => {});
   await b.waitForFunction(() => Lobby.view()[2].n === 2, null, { timeout: 8000 }).catch(() => {});
+  await b.waitForFunction(() => document.getElementById('lobbyHud').textContent.includes('🔒') && window.lobby0Info().frames[2].startsWith('2|'), null, { timeout: 8000 }).catch(() => {});   // 提示是定時更新的，背景分頁會慢一拍
   const lk = await b.evaluate(() => ({ v: Lobby.view()[2], hud: document.getElementById('lobbyHud').textContent, sign: window.lobby0Info().frames[2] }));
   check(lk.v.n === 2 && lk.v.left === -1 && lk.v.locked && lk.v.mine && lk.hud.includes('🔒'), `兩個人都沒解鎖的框：顯示 2 個人、🔒、不倒數（${JSON.stringify(lk)}）`);
   await bshot('2-locked');
@@ -3261,6 +3281,12 @@ await scenario('lobby', '派對大廳（?nettest）：主選單「👥 朋友」
   await shot('3-countdown');
   // 沒有 GPU 的時候蓋世界要十幾秒：多等一下
   for (const pg of [page, b]) await pg.waitForFunction(() => curWorld === 2 && mode !== 'title' && Net.active && !Net.lobby && Net.ready, null, { timeout: 120000 }).catch(() => {});
+  // 帶頭的人（先站進框的）設定這一關多長：客人不會跳出來，照房主設的
+  await b.evaluate(() => { document.querySelector('#mBody [data-act="len:min"]').click(); });
+  await closeLen(b);
+  await page.waitForFunction(() => DAY_LEN === 90 && NIGHT_LEN === 90, null, { timeout: 15000 }).catch(() => {});
+  const ln = { b: await b.evaluate(() => [DAY_LEN, NIGHT_LEN].join()), a: await page.evaluate(() => [DAY_LEN, NIGHT_LEN, mode].join()) };
+  check(ln.b === '90,90' && ln.a.startsWith('90,90') && !ln.a.includes('modal'), `派對大廳出發：帶頭的人設定白天和晚上多長，大家都一樣（${JSON.stringify(ln)}）`);
   await unpause(page); await unpause(b);
   const ga = await page.evaluate(() => ({ w: curWorld, host: Net.isHost, guest: Net.guest, code: Net.code, n: Net.roster().length, ns: noSaveRun, st: Lobby.state, day: G.day }));
   const gb = await b.evaluate(() => ({ w: curWorld, host: Net.isHost, guest: Net.guest, code: Net.code, n: Net.roster().length, ns: noSaveRun, st: Lobby.state, day: G.day }));
@@ -3606,8 +3632,11 @@ await scenario('net', '跟朋友一起玩（?nettest：同一個瀏覽器開兩�
   await page.waitForFunction(() => document.querySelectorAll('#fRoster li').length === 2);
   await page.click('#fStartNew');
   await page.click('#worldPick .worldbtn.w1');
+  await page.click('#lenPick [data-act="len:0:1"]'); await page.click('#lenPick [data-act="len:1:1"]'); await page.click('#lenPick [data-act="len:1:1"]');   // 房主設白天 3 分鐘、晚上 3 分 30 秒
   await page.click('#diffPick .diffbtn.easy');
   await guest.waitForFunction(() => mode === 'play' && curWorld === 1, null, { timeout: 30000 }).catch(() => {});
+  const gl = await guest.evaluate(() => [DAY_LEN, NIGHT_LEN].join());
+  check(gl === '180,210', `客人的白天和晚上多長要照房主設定的（${gl}）`);
   const w1 = await guest.evaluate(() => ({ mode, world: curWorld, day: G.day, diff: G.diff, ready: Net.ready }));
   check(w1.mode === 'play' && w1.world === 1 && w1.day === 1 && w1.diff === 'easy' && w1.ready, `房主開新遊戲時，在主選單等的客人要跟著進去（${JSON.stringify(w1)}）`);
   await sleep(1200);
@@ -3962,6 +3991,59 @@ await scenario('dex', '設計師第十二次紙條 21～27：寵物和水果圖�
   const drag = await page.evaluate(() => { const b = document.getElementById('holHud').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, pos: OPTS.holPos, saved: JSON.parse(localStorage.getItem('home99_opts_v1') || '{}').holPos, mode }; });
   check(Math.abs(drag.x - 400) < 40 && Math.abs(drag.y - 420) < 40 && !!drag.saved && drag.mode === 'play', `節日牌子要能拖到別的地方、記住位置（${JSON.stringify(drag)}）`);
   await shot('4-drag');
+});
+
+await scenario('len', '進入世界時設定白天和晚上多長：最短各 1 分 30 秒、記得上次設的、存檔和存檔清單的 ⏱️、晚上倒下照樣多 5 秒、舊存檔照原本的時間、寫死秒數的事件和酸雨在短的晚上也會發生、第三世界的燃料跟著晚上變長', { limit: 240000 }, async ({ page, shot, check }) => {
+  await page.goto(BASE, { waitUntil: 'load' });
+  await page.waitForSelector('#btnNew');
+  const pickW1 = async () => { await page.click('#btnNew'); await page.click('#worldPick .worldbtn.w1'); };
+  const ui = () => page.evaluate(() => ({ t: [...document.querySelectorAll('#lenPick .len-row b')].map(e => e.textContent).join('｜'), off: [...document.querySelectorAll('#lenPick button:disabled')].map(b => b.dataset.act).join() }));
+  await pickW1();
+  const u0 = await ui();
+  check(u0.t === '2 分 30 秒｜2 分 30 秒' && u0.off === 'len:def', `一開始是這一關原本的時間（${JSON.stringify(u0)}）`);
+  for (const a of ['0:-1', '0:-1', '1:-1', '1:-1']) await page.click(`#lenPick [data-act="len:${a}"]`);
+  const u1 = await ui();
+  check(u1.t === '1 分 30 秒｜1 分 30 秒' && u1.off === 'len:0:-1,len:1:-1,len:min', `最短是白天、晚上各 1 分 30 秒，不能再短（${JSON.stringify(u1)}）`);
+  await shot('1-pick');
+  await page.click('#diffPick .diffbtn.easy');
+  await page.waitForFunction(() => mode === 'play');
+  const s1 = await page.evaluate(() => ({ len: [DAY_LEN, NIGHT_LEN].join(), save: readSave().len.join(), left: Math.ceil(DAY_LEN - G.t) }));
+  check(s1.len === '90,90' && s1.save === '90,90' && s1.left <= 90, `開始之後照設定的時間走，也存進存檔（${JSON.stringify(s1)}）`);
+  // 天黑、晚上倒下兩次（每次多 5 秒）、天亮
+  await page.evaluate(() => { G.t = DAY_LEN - 0.05; });
+  await page.waitForFunction(() => G.phase === 'night', null, { timeout: 20000 });
+  const die = [];
+  for (let i = 0; i < 2; i++) die.push(await page.evaluate(() => { mode = 'play'; soloDowned = false; G.t = 40; gameOver('shadow'); return G.t; }));
+  check(die.join() === '35,35', `自己設定的晚上，倒下一次照樣多 5 秒（從 40 秒退回 ${die.join('、')} 秒）`);
+  await page.waitForFunction(() => mode === 'play', null, { timeout: 60000 });
+  await page.evaluate(() => { G.p.hp = 100; G.t = NIGHT_LEN - 0.05; });
+  await page.waitForFunction(() => G.day === 2 && G.phase === 'day', null, { timeout: 20000 });
+  // 存檔清單：看得到、改得到這一局的時間
+  await page.evaluate(() => { if (mode === 'modal') closeModal(); toTitle(); });
+  await page.click('#btnContinue');
+  const row = await page.evaluate(() => document.querySelector('.save-row .save-tx').innerText);
+  check(row.includes('白天 1 分 30 秒、晚上 1 分 30 秒'), `存檔清單要寫這一局的時間（${row.replace(/\s+/g, ' ')}）`);
+  await page.click('.save-row [data-act="time"]');
+  await page.click('.save-row [data-act="len:1:1"]');
+  await shot('2-saves');
+  await page.click('.save-row [data-act="go"]');
+  await page.waitForFunction(() => mode === 'play', null, { timeout: 20000 });
+  const s2 = await page.evaluate(() => ({ len: [DAY_LEN, NIGHT_LEN].join(), day: G.day }));
+  check(s2.len === '90,120' && s2.day === 2, `在存檔清單改了時間再接著玩，要照新的（${JSON.stringify(s2)}）`);
+  // 舊存檔沒有這個設定：原本的時間；亂寫的數字會被擋住
+  const old = await page.evaluate(() => { const s = readSave(), go = len => { s.len = len; if (!len) delete s.len; localStorage.setItem(SAVE_KEY, JSON.stringify(s)); loadGame(); return [DAY_LEN, NIGHT_LEN].join(); }; return [go(null), go([5, 99999]), go(['x', null])]; });
+  check(old.join('／') === '150,150／90,600／150,150', `舊存檔照原本的時間，太短太長的要擋住（${old.join('／')}）`);
+  // 新遊戲記得這一關上次設的
+  await page.evaluate(() => toTitle());
+  await pickW1();
+  const u2 = await ui();
+  check(u2.t === '1 分 30 秒｜1 分 30 秒', `再開新遊戲要記得上次設的時間（${JSON.stringify(u2)}）`);
+  // 最短的晚上：每一夜排好的事件都要在天亮前發生；酸雨也是
+  const sch = await page.evaluate(() => { const out = {}; for (const w of [1, 3, 4, 5]) { newGame('normal', w, null, [90, 90]); let n = 0, lo = 99, hi = 0; for (let d = 1; d <= LAST_NIGHT; d++) { G.day = d; G.phase = 'day'; startNight(); for (const s of G.ev.schedule) { n++; lo = Math.min(lo, s.at); hi = Math.max(hi, s.at); } } out[w] = { n, ok: lo >= 2 && hi <= 70, acid: ((G.wx4 && G.wx4.acid) || []).every(a => acidAt4(a) >= 0 && acidAt4(a) <= 20) }; } return out; });
+  check(Object.values(sch).every(v => v.n > 10 && v.ok && v.acid), `晚上只有 1 分 30 秒時，排好的事件、酸雨都要來得及（${JSON.stringify(sch)}）`);
+  // 第三世界：晚上變長，燃料照比例耐燒；變短不變
+  const fuel = await page.evaluate(() => { const f = n => { newGame('normal', 3, null, [150, n]); G.fire.queue = [{ id: 'wood', left: 25 }]; const a = fuelLeft(); G.phase = 'night'; updateFire3(1); return [a, Math.round(fuelLeft())].join(); }; return [f(90), f(150), f(600)].join('／'); });
+  check(fuel === '25,24／25,24／100,99', `第三世界的木柴：晚上 10 分鐘時要耐燒 4 倍（${fuel}）`);
 });
 
 await scenario('offline', '離線（快取後斷網，重新打開並開新遊戲）', {}, async ({ page, ctx, shot, check }) => {

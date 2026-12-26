@@ -33,7 +33,7 @@
 //     '@start' { world, day }（客人進到房主的世界；房主換世界時客人跟著換，會再發一次）、'@close' { why }（自己離開房間或斷線）
 //   type 不能用 _ 或 @ 開頭（內部用）；data 要能 JSON 化；大的訊息會自動切塊（PeerJS 一次只能送 16KB）
 
-const NET_VER = 12;                     // 連線的訊息格式版本：改了就加 1（版本不一樣的平板會被擋下來，請它更新）
+const NET_VER = 13;                     // 連線的訊息格式版本：改了就加 1（版本不一樣的平板會被擋下來，請它更新）
 const NET_PREFIX = 'home12-';           // PeerJS 的 id：home12-ABCD
 const NET_MAX = 4;                      // 一個房間最多幾個人（房主加 3 個客人）
 // 派對大廳（lobby.js）：一個固定 id 的房間（不是 4 個字的代碼，朋友輸入代碼不會撞到），第一個連上的人當大廳主人；滿了就開第 2、3… 個大廳
@@ -384,7 +384,7 @@ const Net = (() => {
   const hostMode = () => (mode === 'cutscene' ? 'cut' : mode === 'over' ? 'over' : mode === 'play' || mode === 'down' ? 'play' : mode === 'modal' ? 'menu' : 'pause');
   function hostState() {
     if (!inGame()) return { ig: 0 };
-    return { ig: 1, m: S.lobby ? 'play' : hostMode(), w: curWorld, day: G.day, ph: G.phase, t: r2(G.t), diff: G.diff, rate: r2(S.rate), pz: S.pz };
+    return { ig: 1, m: S.lobby ? 'play' : hostMode(), w: curWorld, day: G.day, ph: G.phase, t: r2(G.t), ln: [DAY_LEN, NIGHT_LEN], diff: G.diff, rate: r2(S.rate), pz: S.pz };
   }
   const stateKey = () => (inGame() ? [hostMode(), curWorld, G.day, G.phase].join('|') : 'title');
   // 房主的時間走多快（遊戲時間／真實時間）：平板很卡的時候遊戲時間也會走得比較慢，客人照這個速度往前推
@@ -470,6 +470,7 @@ const Net = (() => {
     if (h.m === 'pause' && S.entered && mode !== 'pause') noteOnce('pause', `⏸ ${S.pz.on && S.pz.by !== S.myId ? S.pz.name : hostName()}暫停了，時間先停住`);
     else if (S.notes.pause || S.notes.title || S.notes.over || S.notes.cut) S.notes = {};
     if (!S.entered || h.w !== curWorld || mode === 'title') { enterWorld(h); return; }
+    if (Array.isArray(h.ln)) setLens(h.ln);   // 白天和晚上多長照房主設定的
     if (h.diff && h.diff !== G.diff && DIFFS[h.diff]) G.diff = h.diff;   // 房主讀了另一個難度的存檔
     if (h.day !== G.day || h.ph !== G.phase) syncPhase(h);
     if (mode !== 'play') G.t = clock(G.t);   // 暫停、商店的視窗、倒下的時候，時間也照樣跟著房主走
@@ -483,7 +484,7 @@ const Net = (() => {
     hidePanel(); hideDown(); S.downed = null; S.notes = {};
     el('modal').classList.add('hidden');
     busy(60);   // 蓋世界加上第一次畫，慢的平板（和沒有 GPU 的測試）會卡很久：先跟房主說久一點
-    newGame(h.diff, h.w, carry);   // 客人：saveGame 不會存檔
+    newGame(h.diff, h.w, carry, Array.isArray(h.ln) ? h.ln : null);   // 客人：saveGame 不會存檔
     if (h.day > 1) startDay(h.day);
     if (h.ph === 'night') startNight();
     G.t = clock(0);

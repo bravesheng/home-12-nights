@@ -39,7 +39,7 @@ function makeWeather2() {
 const saveWx2 = () => (G.wx2 && !G.forceDry && !G.forceSnow ? G.wx2 : undefined);
 function loadWx2(s) {
   const n = v => Number.isFinite(+v);
-  G.wx2 = s && n(s.d) && Array.isArray(s.snow) ? { d: +s.d, dry: s.dry ? 1 : 0, snow: s.snow.filter(o => o && (o.ph === 'day' || o.ph === 'night') && n(o.at) && n(o.dur)).slice(0, 3).map(o => ({ ph: o.ph, at: +o.at, dur: clamp(+o.dur, 1, 60) })) } : null;
+  G.wx2 = s && n(s.d) && Array.isArray(s.snow) ? { d: +s.d, dry: s.dry ? 1 : 0, snow: s.snow.filter(o => o && (o.ph === 'day' || o.ph === 'night') && n(o.at) && n(o.dur)).slice(0, 3).map(o => { const dur = clamp(+o.dur, 1, 60); return { ph: o.ph, at: Math.min(+o.at, Math.max(5, (o.ph === 'day' ? DAY_LEN : NIGHT_LEN) - dur - 15)), dur }; }) } : null;
 }
 
 // ---------- 每一幀 ----------

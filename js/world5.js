@@ -281,7 +281,7 @@ function addTargets5(cands) {
 function makeWeather5() {
   if (isW6()) return { acid: [] };   // 第六關沒有酸雨
   const acid = [];
-  for (let d = 1; d <= LAST_NIGHT; d++) if (wx5(d, 'acid')) { const night = d === 10; acid.push({ day: d, night, at: Math.round(rand(50, (night ? NIGHT_SECS[5] : DAY_SECS[5]) - 120)), dur: randi(60, 90) }); }
+  for (let d = 1; d <= LAST_NIGHT; d++) if (wx5(d, 'acid')) { const night = d === 10; acid.push({ day: d, night, at: Math.round(rand(50, Math.max(55, (night ? NIGHT_LEN : DAY_LEN) - 120))), dur: randi(60, 90) }); }
   return { acid };
 }
 const wxOn5 = k => !!G && (wx5(G.day, k) || !!(G.force5 && G.force5.includes(k)));   // 今天有沒有這種天氣（測試用的 &storm 也算）
@@ -358,7 +358,7 @@ function update5(dt) {
 }
 function dayTips5() {
   const ev = G.ev, t = G.t;
-  if (t > 3 && !ev.w5tip1) { ev.w5tip1 = 1; toast('🌫️ 這裡是世界夾層：沒有天花板的草原，四周是白白的霧。白天 6 分鐘、晚上 5 分鐘。白天砍樹、找吃的、蓋房子；晚上夢裡的東西會出來。'); }
+  if (t > 3 && !ev.w5tip1) { ev.w5tip1 = 1; toast('🌫️ 這裡是世界夾層：沒有天花板的草原，四周是白白的霧。' + lenText(DAY_LEN, NIGHT_LEN) + '。白天砍樹、找吃的、蓋房子；晚上夢裡的東西會出來。'); }
   if (t > 15 && !ev.w5tip2) { ev.w5tip2 = 1; toast('🪓 看著樹按住 E 砍 3 下，樹會倒：掉木頭方塊和木柴。背包裡有 12 個木頭方塊：選它按 Q 放在你看著的地方，疊兩層圍一圈、頭上再放一層就是家。'); }
   if (t > 30 && !ev.w5tip3) { ev.w5tip3 = 1; toast('🍎 食物、飲料、餅乾、電池、檯燈都長在樹上和花上：看著它按 E 摘下來。每天早上會再長。'); }
   if (t > 48 && !ev.w5tip4) { ev.w5tip4 = 1; toast('📖 起點旁邊有工作台：打開書就能合成，木柴可以做成 1 公尺的方塊、火爐、床、釣竿，還能烤魚。'); }

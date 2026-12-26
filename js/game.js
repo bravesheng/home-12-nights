@@ -2,7 +2,7 @@
 // ===== 在家生存 12 夜（3D 第一人稱）— 遊戲邏輯與介面 =====
 
 const T = TILE;
-// 白天和晚上多長：跟著世界換（applyWorld 設定；第四世界早上 5 分鐘、晚上 6 分鐘）
+// 現在這一局的白天和晚上多長（秒）：原本是 data.js 的 DAY_SECS／NIGHT_SECS，進入世界時可以自己設定（setLens）
 let DAY_LEN = 150, NIGHT_LEN = 150;
 const DUSK = 20, DAWN = 8;
 const LAST_NIGHT = 12;
@@ -106,7 +106,45 @@ function applyWorld(w) {
   if (window.Renderer && Renderer.setWorld) Renderer.setWorld(w);
   if (NET_OK) Net.busy();   // 蓋好之後第一次畫（準備新的材質）也會卡一下，再說一次，朋友才不會在這時候把你當成斷線
 }
-// 設定（每台平板自己的，測試版也會記；跟存檔、進度分開）：pickTips 拿到東西的提示要不要顯示
+// ====================================================================
+// 進入世界時可以設定白天和晚上多長（2026/12/26）：最短各 1 分 30 秒。選難度的畫面、破關走進下一關、派對大廳出發、試玩時都可以設，
+// 存檔清單的 ⏱️ 也可以改（存檔的 len）；上次每一關設多長記在 OPTS.len。晚上倒下照樣每次多 NET_DIE_SECS 秒。跟朋友一起玩照房主的（net.js 的 ln）
+// ====================================================================
+const LEN_MIN = 90, LEN_MAX = 600, LEN_STEP = 30;
+const lenDef = w => [DAY_SECS[worldOf(w)], NIGHT_SECS[worldOf(w)]];   // 這一關原本多長
+const lenFix = (w, len) => lenDef(w).map((d, i) => { const v = Math.round(+(len && len[i])); return v > 0 ? clamp(v, LEN_MIN, LEN_MAX) : d; });   // 沒有設（舊存檔）就是原本的
+function setLens(len) { [DAY_LEN, NIGHT_LEN] = lenFix(curWorld, len); }
+const lenPref = w => lenFix(w, (OPTS.len || {})[worldOf(w)]);
+function saveLenPref(w, len) { OPTS.len = { ...OPTS.len, [worldOf(w)]: len }; saveOpts(); }
+const fmtLen = s => { const m = Math.floor(s / 60), r = s % 60; return (m ? m + (r ? ' 分 ' : ' 分鐘') : '') + (r || !m ? r + ' 秒' : ''); };
+const lenText = (d, n) => `白天 ${fmtLen(d)}、晚上 ${fmtLen(n)}`;
+// 調時間的那一塊（選難度的畫面、存檔清單、遊戲裡的視窗共用）；按鈕是 data-act="len:…"，lenAct 算出新的時間
+function lenHTML(w, len) {
+  const def = lenDef(w), is = (a, b) => a[0] === b[0] && a[1] === b[1], min = [LEN_MIN, LEN_MIN];
+  const row = (i, name) => `<div class="len-row"><span>${name}</span><button data-act="len:${i}:-1" aria-label="${name}短一點"${len[i] <= LEN_MIN ? ' disabled' : ''}>−</button><b>${fmtLen(len[i])}</b><button data-act="len:${i}:1" aria-label="${name}長一點"${len[i] >= LEN_MAX ? ' disabled' : ''}>＋</button></div>`;
+  return `<div class="lenbox">${row(0, '☀️ 白天')}${row(1, '🌙 晚上')}<div class="len-set"><button data-act="len:min" class="ghost"${is(len, min) ? ' disabled' : ''}>最短</button><button data-act="len:def" class="ghost"${is(len, def) ? ' disabled' : ''}>原本的時間</button></div></div>`;
+}
+function lenAct(w, len, act) {
+  const [k, a, b] = String(act || '').split(':');
+  if (k !== 'len') return len;
+  if (a === 'min') return [LEN_MIN, LEN_MIN];
+  if (a === 'def') return lenDef(w);
+  return len.map((v, i) => (i === +a ? clamp(v + LEN_STEP * +b, LEN_MIN, LEN_MAX) : v));
+}
+// 不是從選難度的畫面進來的（破關走進下一關、派對大廳出發、試玩網址）：進到世界後先跳出來設定，開著的時候時間停著
+function askLen() {
+  if (isGuest() || isLobby() || G.phase !== 'day') return;
+  const w = curWorld;
+  let len = lenPref(w);
+  setLens(len);
+  openModal('⏱️ 這一關要多長？', () => `<p class="hint">設定每一天的白天和晚上。晚上倒下的話，今晚照樣多 ${NET_DIE_SECS} 秒。</p>` + lenHTML(w, len),
+    act => { len = lenAct(w, len, act); setLens(len); saveLenPref(w, len); }, '開始');
+  modalEnd = () => {
+    if (G.ev.deliveryAt > DAY_LEN - 50) G.ev.deliveryAt = rand(20, DAY_LEN - 50);   // 送貨員是照原本的長度排的
+    saveGame();
+  };
+}
+// 設定（每台平板自己的，測試版也會記；跟存檔、進度分開）：pickTips 拿到東西的提示要不要顯示、len 上次每一關設的白天和晚上多長
 const OPTS_KEY = 'home99_opts_v1';
 const OPTS = (() => { try { return { pickTips: true, ...JSON.parse(localStorage.getItem(OPTS_KEY) || '{}') }; } catch (e) { return { pickTips: true }; } })();
 function saveOpts() { try { localStorage.setItem(OPTS_KEY, JSON.stringify(OPTS)); } catch (e) { /* 無法存的時候忽略 */ } }
@@ -298,9 +336,10 @@ function freshState(world = curWorld) {
   };
 }
 
-// carry：從第一世界破關走進第二世界時，帶過去的東西
-function newGame(diff = 'normal', world = 1, carry = null) {
+// carry：從第一世界破關走進第二世界時，帶過去的東西；len：[白天, 晚上] 多長（秒，沒有就是原本的）
+function newGame(diff = 'normal', world = 1, carry = null, len = null) {
   applyWorld(world);
+  setLens(len);
   G = freshState(world);
   G.diff = DIFFS[diff] ? diff : 'normal';
   if (world === 0) { Object.assign(G.p, LOBBY0.start); G.p.x += rand(-2.5, 2.5); G.p.y += rand(-1, 1); G.t = 40; }   // 派對大廳：站在中間附近（大家不要疊在一起），時間停在白天
@@ -382,7 +421,7 @@ function recordSave(s, shot) {
 function saveGame() {
   if (noSave() || isGuest() || isLobby()) return;   // 測試版、試玩的一局不存檔；派對大廳也不存；跟朋友一起玩的客人也不存（玩的是房主的世界，自己的存檔不變）
   const s = {
-    v: 1, day: G.day, diff: G.diff, world: G.world || 1,
+    v: 1, day: G.day, diff: G.diff, world: G.world || 1, len: [DAY_LEN, NIGHT_LEN],   // len：這一局的白天、晚上多長（舊存檔沒有就是原本的）
     p: { x: G.p.x, y: G.p.y, hp: G.p.hp, san: G.p.san, hunger: G.p.hunger, bat: G.p.bat, flashLv: G.p.flashLv, candleLeft: G.p.candleLeft },   // candleLeft：手上那根蠟燭還能燒幾秒
     deaths: G.deathN || 0,   // 倒下過幾次（結束畫面寫「死掉第幾次」）
     run: G.run || (G.run = newRunId()),   // 這一局的編號（存檔清單的一筆紀錄；開新遊戲、換世界就是新的一局）
@@ -417,6 +456,7 @@ function loadGame() {
   const world = worldOf(s.world);                // 舊存檔沒有世界，當成第一世界
   if (world === 5) unlockW5(); else if (world === 4) unlockW4(); else if (world === 3) unlockW3(); else if (world === 2) unlockW2();
   applyWorld(world);
+  setLens(s.len);
   G = freshState(world);
   G.diff = DIFFS[s.diff] ? s.diff : 'normal'; // 舊存檔沒有難度，當成普通
   G.day = Math.min(s.day, LAST_NIGHT);
@@ -2909,12 +2949,12 @@ function openChest(f) {
 // ====================================================================
 // 視窗（工作台、商人、扭蛋、獎勵共用）
 // ====================================================================
-let modalRender = null, modalAct = null;
+let modalRender = null, modalAct = null, modalEnd = null;   // modalEnd：這個視窗關掉的時候要做的事（只做一次）
 function openModal(title, render, onAct, closeLabel = '離開') {
   if (document.pointerLockElement) document.exitPointerLock();
   for (const k in keys) keys[k] = false;
   mode = 'modal';
-  modalRender = render; modalAct = onAct;
+  modalRender = render; modalAct = onAct; modalEnd = null;
   $('mTitle').textContent = title;
   $('mClose').textContent = closeLabel;
   refreshModal();
@@ -2930,6 +2970,9 @@ function closeModal() {
   mode = 'play';
   invDirty = true;
   lockPointer();
+  const end = modalEnd;
+  modalEnd = null;
+  if (end) end();
 }
 function showReward(title, sub, items) {
   const merged = {};
@@ -2967,7 +3010,7 @@ function startNight() {
   // 第 6 夜和最後一夜：第一世界是血月，第二世界是萬物甦醒（一樣怪物更多、等級更高）；第三世界只有第 6 夜是紅月
   // 第四世界：第 5、11 夜紅月
   ev.schedule = []; ev.blood = isW6() ? RED_MOON_W6.includes(night) || !!G.forceRed : isW5() ? RED_MOON_W5.includes(night) || !!G.forceRed : w4 ? RED_MOON_W4.includes(night) || !!G.forceRed : w3 ? night === RED_MOON_NIGHT : night % 6 === 0;
-  const add = (type, a, b) => ev.schedule.push({ type, at: rand(a, b) });
+  const add = (type, a, b) => ev.schedule.push({ type, at: clamp(rand(a, b), 2, NIGHT_LEN - 20) });   // 晚上設得很短時，寫死秒數的也要在天亮前出來
   const hz = D().hazard;
   // 第二、三世界：第一世界的怪物大家都認識了，第 1 夜就可能出現（機率低一點，讓新怪物當主角）
   const intro = k => (w2 || w3 ? 0 : INTRO[k]);
@@ -4241,6 +4284,7 @@ function endCutscene() {
   showBig('第 1 天', '白天趕快找燈泡');
   toast('🌸 第二世界解鎖了！之後在主選單「新遊戲」也可以直接選第二世界。', 'good');
   toast('⤒ 學會新技能「跳」！按空白鍵（平板按「跳」按鈕）就能跳起來。', 'good');
+  askLen();
 }
 
 // ====================================================================
@@ -4659,7 +4703,7 @@ function pauseGame() {
 function enterPause() {
   if (mode !== 'play') return false;
   mode = 'pause';
-  $('pauseDiff').textContent = `${WORLD_NAMES[G.world || 1]}・難度：${diffName(G.diff)}`;
+  $('pauseDiff').textContent = `${WORLD_NAMES[G.world || 1]}・難度：${diffName(G.diff)}` + (isLobby() ? '' : `・${lenText(DAY_LEN, NIGHT_LEN)}`);
   Sound.setDrone(0);
   releaseInputs();
   if (document.pointerLockElement) document.exitPointerLock();
@@ -4883,6 +4927,7 @@ function enterBig2() {
   clearTimeout(big2Timer); big2Timer = setTimeout(endBig2Anim, 3400);
 }
 const curRun = () => { const s = readSave(); return s ? s.run || 'legacy' : ''; };   // 「繼續遊戲」那一局在清單裡的編號
+let savesLen = '';   // 存檔清單裡正在改時間的那一筆
 function renderSaves() {
   const list = readSaves(), cur = curRun();
   $('savesNote').textContent = TEST_MODE ? '測試版不會存檔，所以這裡是空的。' : list.length ? `之前玩的紀錄（每天早上自動存檔，最多留 ${SAVES_MAX} 筆）。按「繼續」接著玩。` : '還沒有紀錄。開始新遊戲，每天早上會自動存一筆。';
@@ -4890,14 +4935,15 @@ function renderSaves() {
     const d = new Date(r.at), when = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     return `<div class="save-row${r.id === cur ? ' cur' : ''}" data-id="${r.id}">` +
       (r.shot ? `<img class="save-shot" src="${r.shot}" alt="">` : `<div class="save-shot">${WORLD_ICON[r.world] || '🏠'}</div>`) +
-      `<div class="save-tx"><b>第 ${r.world} 關</b>　${WORLD_NAMES[r.world] || ''}<br>第 ${Math.min(r.day, LAST_NIGHT)} 天　${r.secs} 秒<small>${diffName(r.diff)}・${when}</small></div>` +
-      `<button data-act="go">繼續</button><button class="del" data-act="del">🗑</button></div>`;
+      `<div class="save-tx"><b>第 ${r.world} 關</b>　${WORLD_NAMES[r.world] || ''}<br>第 ${Math.min(r.day, LAST_NIGHT)} 天　${r.secs} 秒<small>${diffName(r.diff)}・${when}</small><small>⏱️ ${lenText(...lenFix(r.world, r.save.len))}</small></div>` +
+      `<button data-act="time" class="ghost" aria-label="設定白天和晚上多長">⏱️</button><button data-act="go">繼續</button><button class="del" data-act="del">🗑</button>` +
+      (savesLen === r.id ? lenHTML(r.world, lenFix(r.world, r.save.len)) : '') + '</div>';
   }).join('');
 }
 $('btnBig2').onclick = enterBig2;
 $('btnBig1').onclick = () => { Sound.init(); Sound.play('click'); setBig(1); };
 $('big2Anim').addEventListener('pointerdown', endBig2Anim);
-const openSaves = () => { $('title').classList.add('hidden'); $('saves').classList.remove('hidden'); renderSaves(); };
+const openSaves = () => { savesLen = ''; $('title').classList.add('hidden'); $('saves').classList.remove('hidden'); renderSaves(); };
 $('btnSaves').onclick = openSaves;
 $('btnSavesBack').onclick = () => { $('saves').classList.add('hidden'); $('title').classList.remove('hidden'); refreshTitle(); };
 $('savesList').addEventListener('click', e => {
@@ -4905,6 +4951,15 @@ $('savesList').addEventListener('click', e => {
   if (!b || !row) return;
   const list = readSaves(), rec = list.find(r => r.id === row.dataset.id);
   if (!rec) return;
+  if (b.dataset.act === 'time') { savesLen = savesLen === rec.id ? '' : rec.id; renderSaves(); return; }
+  if (b.dataset.act.startsWith('len:')) {   // 接著玩之前改這一局的時間（存檔都是早上存的，下次進去就照新的）
+    rec.save.len = lenAct(rec.world, lenFix(rec.world, rec.save.len), b.dataset.act);
+    writeSaves(list);
+    const s = readSave();
+    if (s && curRun() === rec.id) { s.len = rec.save.len; try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (err) { /* 存不了就算了 */ } }
+    renderSaves();
+    return;
+  }
   if (b.dataset.act === 'del') {
     if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '再按一次刪除'; return; }   // 按兩次才刪
     writeSaves(list.filter(r => r !== rec));
@@ -4918,7 +4973,7 @@ $('savesList').addEventListener('click', e => {
 });
 // 圖鑑：兩個大世界的主選單都是同一個「圖鑑」（四種：怪物、燈泡、手電筒、牆壁；設計師第十一次紙條 33）
 // 生存12夜2 的「開始」：新遊戲，第六關「褪色遊園」（設計師第九次紙條）
-$('btnStart2').onclick = () => { Sound.init(); pickWorld = 6; $('title').classList.add('hidden'); $('diffPick').classList.remove('hidden'); };
+$('btnStart2').onclick = () => { Sound.init(); pickWorld = 6; $('title').classList.add('hidden'); openDiffPick(); };
 $('btnSoonBack').onclick = () => { $('soon2').classList.add('hidden'); $('title').classList.remove('hidden'); };
 $('btnDex').onclick = () => { $('title').classList.add('hidden'); $('dex2').classList.remove('hidden'); };
 $('btnDexBack').onclick = () => { $('dex2').classList.add('hidden'); $('title').classList.remove('hidden'); };
@@ -4971,12 +5026,22 @@ for (const b of document.querySelectorAll('#worldPick .worldbtn')) b.onclick = (
   Sound.init();
   pickWorld = +b.dataset.w;
   $('worldPick').classList.add('hidden');
-  $('diffPick').classList.remove('hidden');
+  openDiffPick();
 };
+// 選時間和難度（pickWorld 是剛才選的世界）：時間照這台平板上次這一關設的，選了難度就開始
+function renderLenPick() { $('lenPick').innerHTML = lenHTML(pickWorld, lenPref(pickWorld)); }
+function openDiffPick() { renderLenPick(); $('diffPick').classList.remove('hidden'); }
+$('lenPick').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]');
+  if (!b || b.disabled) return;
+  Sound.init(); Sound.play('click');
+  saveLenPref(pickWorld, lenAct(pickWorld, lenPref(pickWorld), b.dataset.act));
+  renderLenPick();
+});
 $('btnWorldBack').onclick = () => { $('worldPick').classList.add('hidden'); $('title').classList.remove('hidden'); };
 for (const b of document.querySelectorAll('#diffPick .diffbtn')) b.onclick = () => {
   Sound.init();
-  newGame(b.dataset.d, pickWorld);
+  newGame(b.dataset.d, pickWorld, null, lenPref(pickWorld));
   if (TEST_MODE) testSetup(pickWorld, +$('testNight').value, $('testKit').checked);   // 測試版：從選的那一夜開始、帶齊裝備
 };
 // 測試版的選單：從第幾夜開始（1～12）
@@ -5043,7 +5108,7 @@ refreshMuteBtn();
 $('btnQuit').onclick = toTitle;
 $('btnGoMenu').onclick = toTitle;
 // 第三世界破關之後：走進對面的賣場（第四世界），背包裡的東西帶過去
-$('btnNextWorld').onclick = () => { Sound.init(); if (nextCarry && nextCarry.to === 5) { $('gameover').classList.add('hidden'); newGame(nextCarry.diff, 5, nextCarry); } else if (nextCarry) startCutscene4(nextCarry); };   // 第四世界破關：直接走進第五世界
+$('btnNextWorld').onclick = () => { Sound.init(); if (nextCarry && nextCarry.to === 5) { $('gameover').classList.add('hidden'); newGame(nextCarry.diff, 5, nextCarry); askLen(); } else if (nextCarry) startCutscene4(nextCarry); };   // 第四世界破關：直接走進第五世界
 $('btnRetry').onclick = () => {
   if (!loadGame()) return;
   startPlay();
@@ -5209,6 +5274,7 @@ function startTry(w) {
   w = clamp(Math.floor(w) || 1, 1, 6);
   noSaveRun = 'try';
   newGame('normal', w);
+  askLen();
   toast(`🧪 試玩「${TRY_NAMES[w]}」：這一局不會存檔，也不會改到你原本的存檔和進度`, 'good');
 }
 const tryUrl = w => new URL('./?try=' + w, location.href).href;

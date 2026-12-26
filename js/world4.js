@@ -1523,7 +1523,7 @@ function startNight4() {
 }
 function dayTips4() {
   const ev = G.ev, t = G.t;
-  if (t > 3 && !ev.w4tip1) { ev.w4tip1 = 1; toast('🏬 歡迎來到無盡賣場。這裡沒有出口……白天 5 分鐘、晚上 6 分鐘。白天要蓋房子、找食物；晚上燈會全部熄掉，店員會出來。'); }
+  if (t > 3 && !ev.w4tip1) { ev.w4tip1 = 1; toast('🏬 歡迎來到無盡賣場。這裡沒有出口……' + lenText(DAY_LEN, NIGHT_LEN) + '。白天要蓋房子、找食物；晚上燈會全部熄掉，店員會出來。'); }
   if (t > 14 && !ev.w4tip2) { ev.w4tip2 = 1; toast('🧱 入口旁邊的地上有木頭板子：對著它按 E 拿起來，前面會出現預覽，再按 E（平板按「放」）放下，就變成一面牆。自助倉儲區（西北邊）有更多板材堆。'); }
   if (t > 28 && !ev.w4tip3) { ev.w4tip3 = 1; toast('🔄 拿著板子時：「轉」轉方向（X／Y／Z 選軸，繞 X 或 Z 轉就躺平變屋頂）、「遠」「近」調位置。把自己圍起來就是你的家！'); }
   if (t > 44 && !ev.w4tip4) { ev.w4tip4 = 1; toast('🎒 背包只有 16 格（一種東西一格），食物都要自己找：美食區在東南邊。板子和家具不能放進背包，一次搬一個。'); }
@@ -1594,7 +1594,7 @@ function makeWeather4() {
   for (let i = 0, n = randi(2, 3); i < n && days.length; i++) {
     const d = days.splice(Math.floor(Math.random() * days.length), 1)[0];
     const night = Math.random() < 0.5;
-    acid.push({ day: d, night, at: Math.round(rand(40, (night ? NIGHT_SECS[4] : DAY_SECS[4]) - 120)), dur: randi(60, 90) });
+    acid.push({ day: d, night, at: Math.round(rand(40, Math.max(45, (night ? NIGHT_LEN : DAY_LEN) - 120))), dur: randi(60, 90) });
   }
   return { acid: acid.sort((a, b) => a.day - b.day) };
 }
@@ -1606,6 +1606,8 @@ function sheltered4(x, y) {
   const r = roomGrid[ty][tx] || (doorGrid[ty][tx] && doorGrid[ty][tx].rooms[0]);
   return !!(r && r.ceil) || roofsAt4(tx, ty).length > 0 || voxRoof5(tx, ty);
 }
+// 酸雨幾秒開始：排好之後時間又設短了，也要在天黑（天亮）前下得完一大半
+const acidAt4 = a => Math.min(a.at, Math.max(20, (a.night ? NIGHT_LEN : DAY_LEN) - 70));
 const acidOn4 = () => !!(G.acid && G.acid.started && G.acidT > 0);
 function updateAcid4(dt) {
   const a = G.acid, p = G.p;
@@ -1614,8 +1616,8 @@ function updateAcid4(dt) {
   const ph = a.night ? 'night' : 'day';
   if (!a.started) {
     if (G.phase !== ph) return;
-    if (!a.warned && G.t >= a.at - 5) { a.warned = true; Sound.play('drip'); toast('🌧️ 天花板開始滴水……是綠色的。酸雨要來了！快躲到屋頂（躺平的板子）底下，或洗手間、員工專用區。', 'warn'); }
-    if (G.t >= a.at) { a.started = true; G.acidT = a.dur; Sound.play('acid'); showBig('🌧️ 酸雨', '躲到屋頂底下！沒遮著的木頭板子會被腐蝕'); }
+    if (!a.warned && G.t >= acidAt4(a) - 5) { a.warned = true; Sound.play('drip'); toast('🌧️ 天花板開始滴水……是綠色的。酸雨要來了！快躲到屋頂（躺平的板子）底下，或洗手間、員工專用區。', 'warn'); }
+    if (G.t >= acidAt4(a)) { a.started = true; G.acidT = a.dur; Sound.play('acid'); showBig('🌧️ 酸雨', '躲到屋頂底下！沒遮著的木頭板子會被腐蝕'); }
     return;
   }
   if (G.acidT <= 0) return;
@@ -2833,6 +2835,7 @@ function endCutscene4() {
   saveGame();
   showBig('第 1 天', '拿板子蓋一間房子、找食物');
   toast('🏬 第四世界解鎖了！之後在主選單「新遊戲」也可以直接選第四世界。', 'good');
+  askLen();
 }
 
 // ====================================================================

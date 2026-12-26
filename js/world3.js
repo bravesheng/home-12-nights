@@ -178,7 +178,7 @@ function addLights3(L) {
 // 介面：狀態列的提示、互動、小地圖、測試參數、結局
 // ====================================================================
 // 背包裡的燃料總共能燒幾秒
-const fuelInBag = () => Object.keys(G.inv).reduce((s, id) => s + (ITEMS[id] && ITEMS[id].kind === 'fuel' ? ITEMS[id].burn * G.inv[id] : 0), 0);
+const fuelInBag = () => Object.keys(G.inv).reduce((s, id) => s + (ITEMS[id] && ITEMS[id].kind === 'fuel' ? ITEMS[id].burn * G.inv[id] : 0), 0) * fuelK();
 // 狀態列最上面一行：今天的目標（設計師說第三世界沒目標）
 function goal3() {
   const left = LAST_NIGHT - G.day;
@@ -291,7 +291,9 @@ function testStart3(q, night) {
 // 火爐和燃料：對著火爐按 E 把燃料丟進去（一次最多 4 份，照放的順序燒）；晚上才會燒，白天只有餘火
 // 火熄了列車先減速，5 秒後停下來：車外的東西拍打車身、擠進來，每秒扣血；補燃料 4 秒後重新開動
 // ====================================================================
-const fuelLeft = () => G.fire.queue.reduce((s, q) => s + q.left, 0);
+// 晚上設得比原本長：燃料照比例比較耐燒（一個晚上要找的燃料還是一樣多，不然怎麼找都不夠）；設得比較短就不變
+const fuelK = () => Math.max(1, NIGHT_LEN / NIGHT_SECS[3]);
+const fuelLeft = () => G.fire.queue.reduce((s, q) => s + q.left, 0) * fuelK();
 const FUEL_ORDER = ['newspaper', 'cushion', 'wood', 'charcoal'];   // 最差的排前面
 const worstFuel = () => FUEL_ORDER.find(id => G.inv[id] > 0) || null;
 function nearFirebox() {
@@ -306,7 +308,7 @@ function addFuel(id) {
   G.fire.queue.push({ id, left: it.burn });
   Sound.play('fuelIn'); makeNoise(3);
   toast(`🔥 把${it.name}丟進了火爐（還能燒 ${Math.round(fuelLeft())} 秒）`, 'good');
-  if (!G.ev.fuelTip) { G.ev.fuelTip = 1; toast('🔥 狀態列的「火力」就是火還能燒幾秒。一個晚上 150 秒，大約要 6 根木柴或 3 塊木炭。'); }
+  if (!G.ev.fuelTip) { G.ev.fuelTip = 1; toast('🔥 狀態列的「火力」就是火還能燒幾秒。一個晚上 ' + NIGHT_LEN + ' 秒，大約要 ' + Math.ceil(NIGHT_LEN / fuelK() / ITEMS.wood.burn) + ' 根木柴或 ' + Math.ceil(NIGHT_LEN / fuelK() / ITEMS.charcoal.burn) + ' 塊木炭。'); }
   if (G.phase === 'night' && G.train.state !== 'run') restartTrain();
   return true;
 }
@@ -336,7 +338,7 @@ function restartTrain() {
 function updateFire3(dt) {
   const fr = G.fire, tr = G.train, ev = G.ev;
   if (fr.queue.length) {
-    fr.queue[0].left -= dt;
+    fr.queue[0].left -= dt / fuelK();
     if (fr.queue[0].left <= 0) { fr.queue.shift(); if (!fr.queue.length) toast('🔥 火熄了！快丟燃料進火爐，不然列車會停下來。', 'warn'); }
   }
   const left = fuelLeft();
@@ -1123,6 +1125,7 @@ function endCutscene2() {
   saveGame();
   showBig('第 1 天', '下車去車站找燃料和物資');
   toast('🚂 第三世界解鎖了！之後在主選單「新遊戲」也可以直接選第三世界。', 'good');
+  askLen();
 }
 
 // ====================================================================
