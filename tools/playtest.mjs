@@ -3772,6 +3772,23 @@ await scenario('net5', '跟朋友一起玩第五世界（?nettest）：客人進
   await page.waitForFunction(() => !voxAt5(46, 45, 0), null, { timeout: 15000 }).catch(() => {});
   const h2 = await page.evaluate(() => ({ left: voxList5().length, gone: !voxAt5(46, 45, 0) }));
   check(cube === 3 && g2.n === 3 && g2.wall && g2.got >= 1 && h2.gone && h2.left === 2, `房主放的方塊客人那邊也要有、客人拿走的房主那邊也要不見（${JSON.stringify({ cube, g2, h2 })}）`);
+  // 寵物：裝備的寵物朋友也看得到（兩邊都是），騎著的那一隻不會多畫一隻；換掉、走遠了就不見；節日限定的寵物也看得到
+  await page.evaluate(() => { Object.assign(G.p, { x: 40.5, y: 44.5, face: 0, pitch: -0.1 }); pets5().eq = ['fox', 'deer']; });
+  await guest.evaluate(() => { Object.assign(G.p, { x: 45.5, y: 44.5, face: Math.PI, pitch: -0.1 }); pets5().eq = ['whale']; holProg().pet = 'lion'; });
+  const seePets = (pg, ks) => pg.waitForFunction(ks => pets5Info().friends.map(o => o.k).sort().join() === ks, ks, { timeout: 60000 }).then(() => true).catch(() => false);   // 第一次畫這幾種寵物要準備材質，沒有 GPU 會卡二十幾秒
+  const pv = { host: await seePets(page, 'whale'), guest: await seePets(guest, 'deer,fox') };
+  await sleep(1500);
+  const near = await guest.evaluate(() => { const f = Net.friends()[0]; return pets5Info().friends.map(o => +Math.hypot(o.x - f.x, o.y - f.y).toFixed(1)); });
+  const hol = await page.waitForFunction(() => holiday3dInfo().actors.friends.some(f => f.pet === 'lion') && holiday3dInfo().actors.built.includes('pet_lion'), null, { timeout: 10000 }).then(() => true).catch(() => false);
+  check(pv.host && pv.guest && near.length === 2 && near.every(d => d > 0.5 && d < 4), `一起玩的朋友要看得到你裝備的寵物，跟在你旁邊（${JSON.stringify({ pv, near, h: await page.evaluate(() => pets5Info().friends), g: await guest.evaluate(() => pets5Info().friends) })}）`);
+  check(hol, '朋友的節日限定寵物也要看得到');
+  await page.screenshot({ path: path.join(OUT, 'net5-pets-host.png') }); await guest.screenshot({ path: path.join(OUT, 'net5-pets-guest.png') });
+  await page.evaluate(() => { G.mount = { src: 'p5', k: 'deer', air: 30, vy: 0, up: false }; });
+  const rideOk = await seePets(guest, 'fox') && await guest.waitForFunction(() => mounts3dInfo().some(m => m.k === 'deer' && m.ride), null, { timeout: 8000 }).then(() => true).catch(() => false);
+  await page.evaluate(() => { G.mount = null; pets5().eq = []; });
+  const gone = await seePets(guest, '');
+  check(rideOk && gone, `朋友騎上寵物時只畫騎著的那一隻，收起來就不見（${JSON.stringify({ rideOk, gone })}）`);
+  await guest.evaluate(() => { pets5().eq = []; holProg().pet = ''; });
   // 沐浴球：房主丟進水裡，客人看到冒泡、洗出來的東西也看得到
   const bath = await page.evaluate(() => {
     for (const k of W5MAP.water) { const [x, y] = k.split(',').map(Number); if (walkable(x + 0.5, y + 1.5)) { Object.assign(G.p, { x: x + 0.5, y: y + 1.5, face: -Math.PI / 2 }); break; } }

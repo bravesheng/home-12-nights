@@ -33,7 +33,7 @@
 //     '@start' { world, day }（客人進到房主的世界；房主換世界時客人跟著換，會再發一次）、'@close' { why }（自己離開房間或斷線）
 //   type 不能用 _ 或 @ 開頭（內部用）；data 要能 JSON 化；大的訊息會自動切塊（PeerJS 一次只能送 16KB）
 
-const NET_VER = 13;                     // 連線的訊息格式版本：改了就加 1（版本不一樣的平板會被擋下來，請它更新）
+const NET_VER = 14;                     // 連線的訊息格式版本：改了就加 1（版本不一樣的平板會被擋下來，請它更新）
 const NET_PREFIX = 'home12-';           // PeerJS 的 id：home12-ABCD
 const NET_MAX = 4;                      // 一個房間最多幾個人（房主加 3 個客人）
 // 派對大廳（lobby.js）：一個固定 id 的房間（不是 4 個字的代碼，朋友輸入代碼不會撞到），第一個連上的人當大廳主人；滿了就開第 2、3… 個大廳
@@ -660,7 +660,7 @@ const Net = (() => {
     const p = G.p;
     return { x: r2(p.x), y: r2(p.y), z: r2(p.z), f: r2(p.face), p: r2(p.pitch), w: curWorld, d: G.day, c: p.crouch ? 1 : 0,
       fl: !S.downed && flashOn() ? p.flashLv || 1 : 0, dn: S.downed ? 1 : 0, ps: p.pose ? p.pose.kind : 0, b: mode === 'play' || S.downed ? 0 : 1,
-      h: S.downed ? 0 : Math.round(clamp(p.hp, 0, 100)), hd: handCode(), sw: G.swingT > 0.05 ? 1 : 0, lv: playerLv().lv, ck: typeof holidayCk === 'function' ? holidayCk() : '' };   // ck：節日限定的外觀、特效、寵物（holiday.js）   // lv：人的 LV（朋友頭上顯示）
+      h: S.downed ? 0 : Math.round(clamp(p.hp, 0, 100)), hd: handCode(), sw: G.swingT > 0.05 ? 1 : 0, lv: playerLv().lv, ck: typeof holidayCk === 'function' ? holidayCk() : '', pt: petCk5() || undefined };   // pt：第五關裝備的寵物（pets5.js 的 petCk5）   // ck：節日限定的外觀、特效、寵物（holiday.js）   // lv：人的 LV（朋友頭上顯示）
   }
   function gotPos(id, d) {
     if (!id || id === S.myId || typeof d.x !== 'number' || typeof d.y !== 'number') return;
@@ -683,7 +683,7 @@ const Net = (() => {
     } else f.snap = true;
     const wasDown = !!f.down;
     Object.assign(f, { sx: d.x, sy: d.y, sz: +d.z || 0, sf: +d.f || 0, sp: +d.p || 0, at: t, world, day: d.d | 0, crouch: !!d.c, flash: d.fl > 0, flashLv: d.fl || 1, down: !!d.dn, busy: !!d.b, pose: d.ps || null,
-      hp: typeof d.h === 'number' ? d.h : 100, hand: typeof d.hd === 'string' ? d.hd.slice(0, 12) : '', swing: !!d.sw, lv: clamp(d.lv | 0, 1, 999), ck: typeof d.ck === 'string' ? d.ck.slice(0, 64) : '', last: d });
+      hp: typeof d.h === 'number' ? d.h : 100, hand: typeof d.hd === 'string' ? d.hd.slice(0, 12) : '', swing: !!d.sw, lv: clamp(d.lv | 0, 1, 999), ck: typeof d.ck === 'string' ? d.ck.slice(0, 64) : '', pets: typeof d.pt === 'string' ? d.pt.slice(0, 64) : '', last: d });
     if (f.down && !wasDown) note(`💀 ${f.name}倒下了……天亮時會醒來`);
     else if (!f.down && wasDown) note(`✨ ${f.name}醒過來了`);
   }
@@ -701,7 +701,7 @@ const Net = (() => {
     for (const f of S.friends.values()) {
       if (f.x === undefined) continue;
       out.push({ id: f.id, name: f.name, x: f.x, y: f.y, z: f.z, face: f.face, pitch: f.pitch, world: f.world, day: f.day, color: f.color, colorIdx: f.colorIdx, look: f.look,
-        crouch: f.crouch, flash: f.flash, flashLv: f.flashLv, pose: f.pose, down: f.down, busy: !!f.busy, hp: f.hp, lv: f.lv || 1, ck: f.ck || '', hand: f.hand, swing: f.swing, host: f.host, away: !!f.away, ingame: f.at > 0 && t - f.at < 2500 && !f.away });
+        crouch: f.crouch, flash: f.flash, flashLv: f.flashLv, pose: f.pose, down: f.down, busy: !!f.busy, hp: f.hp, lv: f.lv || 1, ck: f.ck || '', pets: f.pets || '', hand: f.hand, swing: f.swing, host: f.host, away: !!f.away, ingame: f.at > 0 && t - f.at < 2500 && !f.away });
     }
     return out;
   }

@@ -183,21 +183,51 @@ const FOL5 = [[1.7, -1.1], [1.7, 1.1], [2.5, 0.35], [2.3, -0.5]];   // 第 4 個
 function followPets5(dt) {
   const P = pets5(), p = G.p;
   P.fol.length = P.eq.length;
-  P.eq.forEach((k, i) => {
-    const [fb, lr] = FOL5[i], c = Math.cos(p.face), s = Math.sin(p.face);
-    const tx = p.x + c * fb - s * lr, ty = p.y + s * fb + c * lr;
-    let f = P.fol[i];
-    if (!f) f = P.fol[i] = { x: tx, y: ty, face: p.face, moving: false };
-    const dx = tx - f.x, dy = ty - f.y, d = Math.hypot(dx, dy);
-    if (d > 9) { f.x = tx; f.y = ty; }
-    else if (d > 0.25) { const sp = Math.min(d, (2.2 + d * 2.2) * dt); f.x += dx / d * sp; f.y += dy / d * sp; turnTo5(f, Math.atan2(dy, dx), dt * 8); f.moving = true; }
-    else { f.moving = false; turnTo5(f, p.face, dt * 2); }
-  });
+  P.eq.forEach((k, i) => { P.fol[i] = folStep5(P.fol[i], i, p, dt); });
 }
-// 給 3D 畫面的清單（render3d.js 的 syncPets5）：草原上的和跟著你的
-function petsView5() {
-  if (!G || !G.pets || !petWorld5()) return [];
-  const P = G.pets, out = [], rid = G.mount && G.mount.src === 'p5' ? P.eq.indexOf(G.mount.k) : -1;   // 正在騎的那一隻由 mount.js 畫
+// 第 i 隻跟著 p（你，或一起玩的朋友）走一步：f 是牠現在的位置，還沒有就直接站到旁邊
+function folStep5(f, i, p, dt) {
+  const [fb, lr] = FOL5[i], c = Math.cos(p.face), s = Math.sin(p.face);
+  const tx = p.x + c * fb - s * lr, ty = p.y + s * fb + c * lr;
+  if (!f) f = { x: tx, y: ty, face: p.face, moving: false };
+  const dx = tx - f.x, dy = ty - f.y, d = Math.hypot(dx, dy);
+  if (d > 9) { f.x = tx; f.y = ty; }
+  else if (d > 0.25) { const sp = Math.min(d, (2.2 + d * 2.2) * dt); f.x += dx / d * sp; f.y += dy / d * sp; turnTo5(f, Math.atan2(dy, dx), dt * 8); f.moving = true; }
+  else { f.moving = false; turnTo5(f, p.face, dt * 2); }
+  return f;
+}
+// ---------- 朋友看得到你的寵物（跟朋友一起玩） ----------
+// 位置封包（net.js 的 myPos）的 pt 是 petCk5()：裝備的寵物照順序用逗號隔開，正在騎的那一隻留空（騎著的由 mount.js 畫）；只送有哪幾隻，
+// 位置每台平板照朋友的位置和方向自己算（跟他自己畫面上站的地方一樣），不用一直送
+const PET_FAR = 40;   // 朋友離這麼遠（格）就不畫他的寵物，平板比較順
+const ridden5 = () => (G.mount && G.mount.src === 'p5' ? pets5().eq.indexOf(G.mount.k) : -1);
+function petCk5() {
+  if (!G || !G.pets || !petWorld5() || !G.pets.eq.length) return '';
+  const rid = ridden5();
+  return G.pets.eq.map((k, i) => (i === rid ? '' : k)).join();
+}
+const petLook5 = s => String(s || '').split(',').slice(0, FOL5.length).map(k => (Object.hasOwn(PET5, k) ? k : ''));   // 別人送來的：不認得的就不畫
+const friendFol5 = new Map();   // 「朋友 id:第幾隻」→ 牠現在的位置
+function friendPets5(dt) {
+  const out = [], seen = new Set();
+  if (typeof Net !== 'undefined' && Net.active) for (const f of Net.friends()) {
+    if (!f.pets || !f.ingame || f.world !== curWorld || Math.hypot(f.x - G.p.x, f.y - G.p.y) > PET_FAR) continue;
+    petLook5(f.pets).forEach((k, i) => {
+      if (!k) return;
+      const id = f.id + ':' + i, q = folStep5(friendFol5.get(id), i, f, dt);
+      friendFol5.set(id, q); seen.add(id);
+      out.push({ id: 'f' + id + k, k, x: q.x, y: q.y, face: q.face, moving: q.moving, mine: true, friend: f.id });   // mine：跟草原上的動物不一樣，沒有往上的光（不能對決）
+    });
+  }
+  for (const id of friendFol5.keys()) if (!seen.has(id)) friendFol5.delete(id);
+  return out;
+}
+// 給 3D 畫面的清單（render3d.js 的 syncPets5）：草原上的、跟著你的、跟著朋友的
+function petsView5(dt = 0) {
+  if (!G || !petWorld5()) return [];
+  const out = friendPets5(dt), P = G.pets;
+  if (!P) return out;
+  const rid = ridden5();   // 正在騎的那一隻由 mount.js 畫
   for (const a of P.wild) out.push({ id: a.id, k: a.k, x: a.x, y: a.y, face: a.face, moving: a.moving, flee: a.st === 'flee' });
   P.eq.forEach((k, i) => { const f = P.fol[i]; if (f && i !== rid) out.push({ id: 'e' + i + k, k, x: f.x, y: f.y, face: f.face, moving: f.moving, mine: true }); });
   return out;

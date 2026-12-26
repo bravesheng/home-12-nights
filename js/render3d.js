@@ -24119,7 +24119,10 @@ const PET5_COL = [null, '#A8E6CF', '#00E5FF', '#E040FB', '#FF6E40', '#FF1744', '
 const _p5a = new THREE.Color('#FF1744'), _p5b = new THREE.Color('#FFD54F');
 let pet5RingTex = null, pet5HaloTex = null;
 // 一隻動物：外面一組（位置、方向）、裡面一組模型（上下飄、跳）、地上的光圈和往上的光
+const pet5Met = new Set();   // 畫過哪幾種
 function buildPet5(k) {
+  // 每一種第一次畫要準備貼圖和材質，慢的平板會卡一下（一次好幾種更久）：先跟一起玩的朋友說一聲，才不會被當成斷線
+  if (!pet5Met.has(k)) { pet5Met.add(k); if (typeof Net !== 'undefined' && Net.active) Net.busy(); }
   const A = PET5[k], g = new THREE.Group(), body = new THREE.Group();
   g.add(body);
   PET5_BUILD[k](body);
@@ -24172,7 +24175,7 @@ function petStats5(k) {
 const petMap5 = new Map();
 let pets5G = null, mall5 = null, wall5 = null;
 function syncPets5(t, dt) {
-  const list = typeof petsView5 === 'function' && G && mode !== 'title' ? petsView5() : [];
+  const list = typeof petsView5 === 'function' && G && mode !== 'title' ? petsView5(dt) : [];
   if (!list.length && !petMap5.size) { syncMall5(t); return; }
   if (!pets5G || !pets5G.parent) { pets5G = new THREE.Group(); scene.add(pets5G); }
   const seen = new Set();
@@ -24294,7 +24297,7 @@ function syncMall5(t) {
   wall5.visible = a > 0.01;
   wall5.material.opacity = a * (0.5 + 0.15 * Math.sin(t * 4));
 }
-window.pets5Info = () => ({ n: petMap5.size, kinds: [...petMap5.values()].map(o => o.k), builders: Object.keys(PET5_BUILD), mall: !!(mall5 && mall5.parent), mallY: mall5 ? mall5.position.z : null, haze: mall5 ? mall5.material.uniforms.uHaze.value : null, wall: wall5 ? wall5.material.opacity : 0, rings: [...petMap5.values()].map(o => o.k + ':' + o.ring.material.color.getHexString()) });
+window.pets5Info = () => ({ friends: [...petMap5].filter(([id]) => id[0] === 'f').map(([, o]) => ({ k: o.k, x: +o.g.position.x.toFixed(1), y: +o.g.position.z.toFixed(1) })), n: petMap5.size, kinds: [...petMap5.values()].map(o => o.k), builders: Object.keys(PET5_BUILD), mall: !!(mall5 && mall5.parent), mallY: mall5 ? mall5.position.z : null, haze: mall5 ? mall5.material.uniforms.uHaze.value : null, wall: wall5 ? wall5.material.opacity : 0, rings: [...petMap5.values()].map(o => o.k + ':' + o.ring.material.color.getHexString()) });
 
 // ====================================================================
 // 節日限定（設計師第十一次紙條 36）。邏輯在 holiday.js，這裡每一幀照 holidayView() 畫：
